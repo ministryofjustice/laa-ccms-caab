@@ -85,9 +85,6 @@ server:
     max-http-form-post-size: 2MB
   servlet:
     session:
-      # Idle time before the session ends. Shorter in production: a session left alone after a
-      # logout at the identity provider stays usable for this long. A session still being used
-      # keeps resetting this, and is bounded only by session.absolute-timeout below.
       timeout: ${SESSION_IDLE_TIMEOUT:60m}
       cookie:
         # Lax, not Strict: the IdP returns the user by a cross-site redirect, and Strict withholds
