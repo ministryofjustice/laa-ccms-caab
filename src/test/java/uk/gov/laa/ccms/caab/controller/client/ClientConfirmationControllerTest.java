@@ -1,5 +1,6 @@
 package uk.gov.laa.ccms.caab.controller.client;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -25,6 +26,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.web.WebAppConfiguration;
 import org.springframework.test.web.servlet.MockMvc;
@@ -130,6 +132,57 @@ class ClientConfirmationControllerTest {
         .andExpect(redirectedUrl("/application/client/67791402/confirm"));
 
     verifyNoInteractions(applicationService);
+  }
+
+  @Test
+  void testTheRetryAfterAMismatchSucceedsInTheSameSession() throws Exception {
+    ApplicationFormData applicationFormData = buildApplicationDetails();
+    ClientDetail sessionClient = buildClientInformation();
+    ClientDetail submittedClient = new ClientDetail().clientReferenceNumber("67791402");
+    UserDetail user = buildUser();
+    MockHttpSession session = new MockHttpSession();
+
+    when(clientService.getClient("67791402")).thenReturn(Mono.just(submittedClient));
+    when(applicationService.createApplication(applicationFormData, submittedClient, user))
+        .thenReturn(Mono.empty());
+
+    // Submitted for a client the session no longer holds.
+    MvcResult mismatch =
+        this.mockMvc
+            .perform(
+                post("/application/client/confirmed")
+                    .param("confirmedClientReference", "67791402")
+                    .session(session)
+                    .sessionAttr(APPLICATION_FORM_DATA, applicationFormData)
+                    .sessionAttr("clientInformation", sessionClient)
+                    .sessionAttr(USER_DETAILS, user))
+            .andReturn();
+
+    this.mockMvc
+        .perform(asyncDispatch(mismatch))
+        .andExpect(redirectedUrl("/application/client/67791402/confirm"));
+
+    // Following that redirect must leave the submitted client in the session.
+    this.mockMvc
+        .perform(get("/application/client/67791402/confirm").session(session))
+        .andExpect(status().isOk());
+
+    assertEquals(
+        "67791402",
+        ((ClientDetail) session.getAttribute("clientInformation")).getClientReferenceNumber());
+
+    // So submitting again goes through.
+    MvcResult retry =
+        this.mockMvc
+            .perform(
+                post("/application/client/confirmed")
+                    .param("confirmedClientReference", "67791402")
+                    .session(session))
+            .andReturn();
+
+    this.mockMvc.perform(asyncDispatch(retry)).andExpect(redirectedUrl("/application/agreement"));
+
+    verify(applicationService).createApplication(applicationFormData, submittedClient, user);
   }
 
   @Test

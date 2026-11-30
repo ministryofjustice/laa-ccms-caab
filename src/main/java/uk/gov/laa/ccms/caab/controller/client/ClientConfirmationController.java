@@ -61,6 +61,9 @@ public class ClientConfirmationController {
     ClientDetail clientInformation = clientService.getClient(clientReferenceNumber).block();
 
     session.setAttribute(CLIENT_INFORMATION, clientInformation);
+    // Also in the model: the attribute is session scoped, so the model is written back to the
+    // session once this returns and would otherwise restore the client this just replaced.
+    model.addAttribute(CLIENT_INFORMATION, clientInformation);
     model.addAttribute("clientReferenceNumber", clientReferenceNumber);
     model.addAttribute("client", resultDisplayMapper.toClientResultRowDisplay(clientInformation));
 
