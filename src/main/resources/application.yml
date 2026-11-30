@@ -85,7 +85,9 @@ server:
     max-http-form-post-size: 2MB
   servlet:
     session:
-      timeout: 60m
+      # Idle time before the session ends. Shorter in production, where the window an identity
+      # provider logout is not propagated in is exactly this value.
+      timeout: ${SESSION_IDLE_TIMEOUT:60m}
       cookie:
         # Lax, not Strict: the IdP returns the user by a cross-site redirect, and Strict withholds
         # the cookie on that hop, losing the authorization request mid sign-in.
