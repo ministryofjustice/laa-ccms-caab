@@ -309,7 +309,7 @@ class AddressFragmentsRenderTest {
               .andExpect(content().string(containsString("name=\"postcode\"")))
               .andExpect(content().string(containsString("name=\"addressLine1\"")))
               .andExpect(content().string(containsString("name=\"careOf\"")))
-              .andExpect(content().string(not(containsString("id=\"find-address-button\""))))
+              .andExpect(content().string(containsString("id=\"find-address-button\"")))
               .andExpect(content().string(not(containsString("Enter address manually"))))
               .andReturn();
       assertEquals(1, formCount(otherAddressPage));
@@ -340,6 +340,39 @@ class AddressFragmentsRenderTest {
         .andExpect(
             content().string(containsString("Your address check has found 0 possible results.")))
         .andExpect(content().string(not(containsString("No address found"))));
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {"case", "non-case", "blank", "unselected", "validation-error", "unavailable"})
+  void correspondenceFindAddressIsAlwaysRenderedAsASubmitButton(final String state)
+      throws Exception {
+    for (final String context : List.of("application", "amendments")) {
+      final String html =
+          mockMvc
+              .perform(get("/test/correspondence-page/%s/%s".formatted(context, state)))
+              .andExpect(status().isOk())
+              .andExpect(
+                  content()
+                      .string(
+                          matchesPattern(
+                              "(?s).*<input\\b[^>]*\\bid=\"postcode\"[^>]*>.*<button\\b"
+                                  + "(?=[^>]*\\bid=\"find-address-button\")"
+                                  + "(?=[^>]*\\btype=\"submit\")"
+                                  + "(?=[^>]*\\bname=\"action\")"
+                                  + "(?=[^>]*\\bvalue=\"find_address\")[^>]*>.*"
+                                  + "<input\\b[^>]*\\bid=\"careOf\"[^>]*>.*")))
+              .andReturn()
+              .getResponse()
+              .getContentAsString();
+      if ("validation-error".equals(state)) {
+        assertThat(html, containsString("Enter a full UK postcode"));
+        assertThat(html, containsString("href=\"#postcode\""));
+      }
+      if ("unavailable".equals(state)) {
+        assertThat(html, containsString("Please enter the address manually."));
+      }
+    }
   }
 
   @ParameterizedTest
@@ -609,7 +642,13 @@ class AddressFragmentsRenderTest {
         final Model model) {
       final CaseContext context = CaseContext.fromPathValue(caseContext);
       final AddressFormData addressDetails = new AddressFormData();
-      addressDetails.setPreferredAddress("non-case".equals(state) ? "POST" : "CASE");
+      addressDetails.setPreferredAddress(
+          switch (state) {
+            case "non-case", "validation-error" -> "POST";
+            case "blank" -> "";
+            case "unselected" -> null;
+            default -> "CASE";
+          });
       addressDetails.setCareOf("Office");
       addressDetails.setCountry("GBR");
       addressDetails.setAddressLine1("10 Example Street");
@@ -626,9 +665,11 @@ class AddressFragmentsRenderTest {
           List.of(
               new CommonLookupValueDetail().code("CASE").description("Case address"),
               new CommonLookupValueDetail().code("POST").description("Post address")));
-      model.addAttribute(
-          BindingResult.MODEL_KEY_PREFIX + "addressDetails",
-          new BeanPropertyBindingResult(addressDetails, "addressDetails"));
+      final BindingResult errors = new BeanPropertyBindingResult(addressDetails, "addressDetails");
+      if ("validation-error".equals(state)) {
+        errors.rejectValue("postcode", "invalid.postcode", "Enter a full UK postcode");
+      }
+      model.addAttribute(BindingResult.MODEL_KEY_PREFIX + "addressDetails", errors);
       addLayoutAttributes(model);
       return "application/sections/correspondence-address-details";
     }

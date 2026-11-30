@@ -1,6 +1,7 @@
 package uk.gov.laa.ccms.caab.controller.application.section;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -45,6 +46,8 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mapstruct.factory.Mappers;
 import org.mockito.InjectMocks;
@@ -55,6 +58,8 @@ import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.web.WebAppConfiguration;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.ui.ExtendedModelMap;
 import org.springframework.validation.BeanPropertyBindingResult;
@@ -705,6 +710,159 @@ class EditGeneralDetailsSectionControllerTest {
     }
 
     @ParameterizedTest
+    @NullAndEmptySource
+    @ValueSource(strings = {"CASE", "POST"})
+    void findAddressWorksRegardlessOfPreferredAddress(final String preferredAddress)
+        throws Exception {
+      doAnswer(
+              invocation -> {
+                new FindAddressValidator()
+                    .validate(invocation.getArgument(0), invocation.getArgument(1));
+                return null;
+              })
+          .when(findAddressValidator)
+          .validate(any(), any());
+      final ResultsDisplay<AddressResultRowDisplay> results = new ResultsDisplay<>();
+      results.setContent(List.of(new AddressResultRowDisplay()));
+      when(addressService.getAddresses("SA5 8AB")).thenReturn(results);
+      when(addressService.filterByHouseNumber(any(), eq(results))).thenReturn(results);
+
+      for (final String context : List.of("application", "amendments")) {
+        for (final boolean populated : List.of(false, true)) {
+          final MockHttpSession session = new MockHttpSession();
+          final ApplicationDetail ebsCase = new ApplicationDetail();
+          ebsCase.setCaseReferenceNumber("case-ref");
+          final MockHttpServletRequestBuilder request =
+              post("/%s/sections/correspondence-address".formatted(context))
+                  .param("action", "find_address")
+                  .param("country", "GBR")
+                  .param("postcode", "SA5 8AB")
+                  .sessionAttr(APPLICATION_ID, "123")
+                  .sessionAttr(USER_DETAILS, new UserDetail())
+                  .sessionAttr(CASE, ebsCase)
+                  .session(session);
+          if (preferredAddress != null) {
+            request.param("preferredAddress", preferredAddress);
+          }
+          if (populated) {
+            request
+                .param("houseNameNumber", "10")
+                .param("careOf", "Client Services")
+                .param("addressLine1", "10 Existing Street")
+                .param("addressLine2", "Existing area")
+                .param("cityTown", "Swansea")
+                .param("county", "West Glamorgan");
+          }
+
+          mockMvc
+              .perform(request)
+              .andExpect(status().is3xxRedirection())
+              .andExpect(
+                  redirectedUrl("/%s/sections/correspondence-address/search".formatted(context)))
+              .andExpect(model().hasNoErrors());
+
+          final AddressLookupFlowData<?> flow =
+              assertInstanceOf(
+                  AddressLookupFlowData.class, session.getAttribute(CORRESPONDENCE_ADDRESS_FLOW));
+          final AddressFormData draft =
+              assertInstanceOf(AddressFormData.class, flow.getAddressDetails());
+          assertEquals(preferredAddress, draft.getPreferredAddress());
+          assertEquals("GBR", draft.getCountry());
+          assertEquals("SA5 8AB", draft.getPostcode());
+          assertEquals(populated ? "10" : null, draft.getHouseNameNumber());
+          assertEquals(populated ? "Client Services" : null, draft.getCareOf());
+          assertEquals(populated ? "10 Existing Street" : null, draft.getAddressLine1());
+          assertEquals(populated ? "Existing area" : null, draft.getAddressLine2());
+          assertEquals(populated ? "Swansea" : null, draft.getCityTown());
+          assertEquals(populated ? "West Glamorgan" : null, draft.getCounty());
+          assertSame(results, flow.getSearchResults());
+          assertEquals(AddressLookupFlowData.Step.RESULTS, flow.getStep());
+        }
+      }
+
+      verify(findAddressValidator, times(4)).validate(any(), any());
+      verify(correspondenceAddressValidator, never()).validate(any(), any());
+      verify(addressService, times(4)).getAddresses("SA5 8AB");
+      verify(addressService, times(4)).filterByHouseNumber(any(), eq(results));
+      verify(applicationService, never()).updateCorrespondenceAddress(any(), any(), any());
+      verify(amendmentService, never())
+          .submitQuickAmendmentCorrespondenceAddress(any(), any(), any());
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+      "GBR, , postcode, required.postcode",
+      "GBR, SA5, postcode, invalid.postcode",
+      "FRA, SA5 8AB, country, required.GBR"
+    })
+    void findAddressStillValidatesLookupDetails(
+        final String country, final String postcode, final String field, final String errorCode)
+        throws Exception {
+      doAnswer(
+              invocation -> {
+                new FindAddressValidator()
+                    .validate(invocation.getArgument(0), invocation.getArgument(1));
+                return null;
+              })
+          .when(findAddressValidator)
+          .validate(any(), any());
+      when(lookupService.getCountries()).thenReturn(Mono.just(mockCommonLookupDetail));
+      when(lookupService.getCommonValues(COMMON_VALUE_CASE_ADDRESS_OPTION))
+          .thenReturn(Mono.just(mockCommonLookupDetail));
+
+      for (final String context : List.of("application", "amendments")) {
+        for (final String preferredAddress : List.of("CASE", "POST", "")) {
+          final MockHttpSession session = new MockHttpSession();
+          final ApplicationDetail ebsCase = new ApplicationDetail();
+          ebsCase.setCaseReferenceNumber("case-ref");
+          final MockHttpServletRequestBuilder request =
+              post("/%s/sections/correspondence-address".formatted(context))
+                  .param("action", "find_address")
+                  .param("preferredAddress", preferredAddress)
+                  .param("country", country)
+                  .param("careOf", "Client Services")
+                  .sessionAttr(APPLICATION_ID, "123")
+                  .sessionAttr(USER_DETAILS, new UserDetail())
+                  .sessionAttr(CASE, ebsCase)
+                  .session(session);
+          if (postcode != null) {
+            request.param("postcode", postcode);
+          }
+
+          final MvcResult result =
+              mockMvc
+                  .perform(request)
+                  .andExpect(status().isOk())
+                  .andExpect(view().name("application/sections/correspondence-address-details"))
+                  .andExpect(model().attributeHasFieldErrorCode("addressDetails", field, errorCode))
+                  .andExpect(model().errorCount(1))
+                  .andExpect(model().attributeExists("countries", "caseAddressOptions"))
+                  .andReturn();
+
+          final AddressLookupFlowData<?> flow =
+              assertInstanceOf(
+                  AddressLookupFlowData.class, session.getAttribute(CORRESPONDENCE_ADDRESS_FLOW));
+          final AddressFormData draft =
+              assertInstanceOf(AddressFormData.class, flow.getAddressDetails());
+          assertEquals(preferredAddress, draft.getPreferredAddress());
+          assertEquals(country, draft.getCountry());
+          assertEquals(postcode, draft.getPostcode());
+          assertEquals("Client Services", draft.getCareOf());
+          assertNotNull(result.getModelAndView());
+          assertSame(draft, result.getModelAndView().getModel().get("addressDetails"));
+          assertNull(flow.getSearchResults());
+        }
+      }
+
+      verify(findAddressValidator, times(6)).validate(any(), any());
+      verify(correspondenceAddressValidator, never()).validate(any(), any());
+      verify(addressService, never()).getAddresses(any());
+      verify(applicationService, never()).updateCorrespondenceAddress(any(), any(), any());
+      verify(amendmentService, never())
+          .submitQuickAmendmentCorrespondenceAddress(any(), any(), any());
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = {"application", "amendments"})
     @DisplayName("Should redirect to find address screen")
     void shouldRedirectToFindAddressScreen(String caseContext) throws Exception {
@@ -944,6 +1102,10 @@ class EditGeneralDetailsSectionControllerTest {
         throws Exception {
       final ResultsDisplay<AddressResultRowDisplay> results = new ResultsDisplay<>();
       final AddressResultRowDisplay selectedAddress = new AddressResultRowDisplay();
+      selectedAddress.setCountry("GBR");
+      selectedAddress.setPostcode("SA5 8AB");
+      selectedAddress.setAddressLine1("10 Example Street");
+      selectedAddress.setCityTown("Swansea");
       final String applicationId = "123";
       final ApplicationDetail ebsCase = new ApplicationDetail();
       ebsCase.setCaseReferenceNumber("case-ref");
@@ -953,7 +1115,10 @@ class EditGeneralDetailsSectionControllerTest {
               : "application:%s".formatted(applicationId);
       final AddressLookupFlowData<AddressFormData> addressFlow =
           new AddressLookupFlowData<>(addressContext);
-      addressFlow.setAddressDetails(new AddressFormData());
+      final AddressFormData draft = new AddressFormData();
+      draft.setPreferredAddress("POST");
+      draft.setCareOf("Client Services");
+      addressFlow.setAddressDetails(draft);
       results.setContent(Collections.singletonList(selectedAddress));
       addressFlow.setSearchResults(results);
       final MockHttpSession session = new MockHttpSession();
@@ -983,6 +1148,37 @@ class EditGeneralDetailsSectionControllerTest {
           ((AddressLookupFlowData<AddressFormData>)
                   session.getAttribute(CORRESPONDENCE_ADDRESS_FLOW))
               .getSearchResults());
+
+      when(lookupService.getCountries()).thenReturn(Mono.just(mockCommonLookupDetail));
+      when(lookupService.getCommonValues(COMMON_VALUE_CASE_ADDRESS_OPTION))
+          .thenReturn(Mono.just(mockCommonLookupDetail));
+      final AddressFormDataMapper mapper = Mappers.getMapper(AddressFormDataMapper.class);
+      doAnswer(
+              invocation -> {
+                mapper.updateAddressFormData(invocation.getArgument(0), invocation.getArgument(1));
+                return null;
+              })
+          .when(addressService)
+          .updateAddressFormData(any(), any());
+
+      mockMvc
+          .perform(
+              get("/%s/sections/correspondence-address".formatted(caseContext)).session(session))
+          .andExpect(status().isOk())
+          .andExpect(view().name("application/sections/correspondence-address-details"))
+          .andExpect(model().attribute("addressDetails", draft));
+
+      assertEquals("POST", draft.getPreferredAddress());
+      assertEquals("Client Services", draft.getCareOf());
+      assertEquals("GBR", draft.getCountry());
+      assertEquals("SA5 8AB", draft.getPostcode());
+      assertEquals("10 Example Street", draft.getAddressLine1());
+      assertEquals("Swansea", draft.getCityTown());
+      assertNull(addressFlow.getSelectedAddress());
+      verify(addressService).updateAddressFormData(draft, selectedAddress);
+      verify(applicationService, never()).updateCorrespondenceAddress(any(), any(), any());
+      verify(amendmentService, never())
+          .submitQuickAmendmentCorrespondenceAddress(any(), any(), any());
     }
 
     @ParameterizedTest

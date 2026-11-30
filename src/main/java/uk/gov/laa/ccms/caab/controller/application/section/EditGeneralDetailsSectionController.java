@@ -224,13 +224,7 @@ public class EditGeneralDetailsSectionController {
     final String addressContext = correspondenceAddressContext(caseContext, ebsCase, applicationId);
     final AddressLookupFlowData<AddressFormData> addressFlow =
         getOrCreateCorrespondenceAddressFlow(session, addressContext);
-    final boolean caseSpecific = "CASE".equals(addressDetails.getPreferredAddress());
-
-    if (ACTION_FIND_ADDRESS.equals(action) && !caseSpecific) {
-      addressFlow.searchAgain();
-      bindingResult.rejectValue(
-          "preferredAddress", "address.lookup.caseOnly", "Choose the case address to search");
-    } else if (ACTION_FIND_ADDRESS.equals(action)) {
+    if (ACTION_FIND_ADDRESS.equals(action)) {
       addressFlow.beginSearch(addressDetails.getPostcode(), addressDetails.getHouseNameNumber());
       addressFlow.setAddressDetails(addressDetails);
       session.setAttribute(CORRESPONDENCE_ADDRESS_FLOW, addressFlow);
