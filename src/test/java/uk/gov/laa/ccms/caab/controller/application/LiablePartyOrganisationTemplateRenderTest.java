@@ -178,6 +178,7 @@ class LiablePartyOrganisationTemplateRenderTest {
             "Andover",
             "SP10 3AJ",
             "href=\"" + org("land") + "/ORG-1/select?journeyToken=" + token + "\"",
+            "<span class=\"govuk-visually-hidden\"> Test Valley Borough Council</span>",
             org("land") + "/search/results?journeyToken=" + token + "&amp;page=1",
             "href=\"" + org("land") + "/search?back=true&amp;journeyToken=" + token + "\"",
             "href=\"" + org("land") + "/create?journeyToken=" + token + "\"");
@@ -219,6 +220,7 @@ class LiablePartyOrganisationTemplateRenderTest {
         .contains(
             "action=\"" + org("financial-award") + "/select\"",
             "name=\"journeyToken\" value=\"" + token() + "\"",
+            "name=\"selectedPartyId\" value=\"ORG-1\"",
             "Test Valley Borough Council",
             "name=\"relationshipToCase\"",
             "name=\"relationshipToClient\"",
@@ -236,7 +238,8 @@ class LiablePartyOrganisationTemplateRenderTest {
     organisation.setOrganisationName("Test Valley Borough Council");
     flow.setSelectedOrganisation(organisation);
 
-    final String html = render(post(org("cost-award") + "/select"));
+    final String html =
+        render(post(org("cost-award") + "/select").param("selectedPartyId", "ORG-1"));
 
     assertThat(html).contains("govuk-error-summary", "href=\"#relationshipToCase\"", "Test Valley");
   }

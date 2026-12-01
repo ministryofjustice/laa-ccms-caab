@@ -818,9 +818,11 @@ public class LiablePartyController {
    * @param submitted the submitted relationship details
    * @param bindingErrors the binding and baseline validation result
    * @param journeyToken the token identifying the active draft
+   * @param selectedPartyId the party id of the organisation the submitted form was displaying
    * @param session the session holding the draft
    * @param model the model to populate on validation or save failure
-   * @return the confirmation view on failure, otherwise a redirect to the liable parties summary
+   * @return the confirmation view on failure, the results when the form is stale, otherwise a
+   *     redirect to the liable parties summary
    */
   @PostMapping("/organisation/select")
   public String confirmSharedOrganisation(
@@ -832,6 +834,7 @@ public class LiablePartyController {
           final OrganisationOpponentFormData submitted,
       final BindingResult bindingErrors,
       @RequestParam(required = false) final String journeyToken,
+      @RequestParam(required = false) final String selectedPartyId,
       final HttpSession session,
       final Model model) {
     synchronized (WebUtils.getSessionMutex(session)) {
@@ -842,6 +845,14 @@ public class LiablePartyController {
         return "redirect:"
             + organisationBasePath(awardPath, awardId)
             + "/search?back=true&journeyToken="
+            + flow.getJourneyToken();
+      }
+      // Another tab may have selected a different organisation since this form was displayed.
+      if (!Objects.equals(selectedPartyId, flow.getSelectedOrganisation().getPartyId())) {
+        log.warn("Stale organisation confirmation submitted for {} award {}", awardPath, awardId);
+        return "redirect:"
+            + organisationBasePath(awardPath, awardId)
+            + "/search/results?journeyToken="
             + flow.getJourneyToken();
       }
       // Bind the user's entries onto a copy of the searched organisation, so the summary is

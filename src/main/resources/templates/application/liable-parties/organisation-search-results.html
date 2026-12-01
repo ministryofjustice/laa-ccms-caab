@@ -38,8 +38,10 @@
         <td class="govuk-table__cell" th:text="${org.postcode}"></td>
         <td class="govuk-table__cell">
           <a class="govuk-link"
-             th:href="@{${organisationFormUrl + '/{partyId}/select'}(partyId=${org.partyId},journeyToken=${journeyToken})}"
-             th:text="#{site.useThisRecord}"></a>
+             th:href="@{${organisationFormUrl + '/{partyId}/select'}(partyId=${org.partyId},journeyToken=${journeyToken})}">
+            <span th:text="#{site.useThisRecord}"></span>
+            <span class="govuk-visually-hidden" th:text="${' ' + org.name}"></span>
+          </a>
         </td>
       </tr>
       </tbody>

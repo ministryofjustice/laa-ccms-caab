@@ -102,15 +102,19 @@ class LiablePartiesTemplateRenderTest {
     assertThat(html)
         .contains("Ms Jane Smith", "Acme &amp; Co", "Owner", "1 High Street AB1 2CD")
         .contains("href=\"/case/outcome-and-awards/land/7/liable-parties/individual/11/edit\"")
-        .contains("href=\"/case/outcome-and-awards/land/7/liable-parties/12/organisation\"")
         .contains("href=\"/case/outcome-and-awards/land/7/liable-parties/101/remove\"")
         .contains("href=\"/case/outcome-and-awards/land/7/liable-parties/102/remove\"")
+        .contains("<span>Acme &amp; Co</span>")
         .contains("<span>Imported party</span>")
         .contains("<span>Shared individual</span>")
         .contains("<span>Party details unavailable</span>")
         .contains("<span class=\"govuk-visually-hidden\"> Party details unavailable</span>")
         .contains("&lt;script&gt;alert(1)&lt;/script&gt;")
-        .doesNotContain("<script>alert(1)</script>", "/individual/13/edit", "/individual/14/edit");
+        .doesNotContain(
+            "<script>alert(1)</script>",
+            "/individual/13/edit",
+            "/individual/14/edit",
+            "/individual/12/edit");
   }
 
   @ParameterizedTest
@@ -339,7 +343,7 @@ class LiablePartiesTemplateRenderTest {
                       true,
                       false),
                   new LiablePartyDisplay(
-                      102, 12, "Acme & Co", "Organisation", "Owner", "", true, true),
+                      102, 12, "Acme & Co", "Organisation", "Owner", "", false, true),
                   new LiablePartyDisplay(
                       103,
                       13,

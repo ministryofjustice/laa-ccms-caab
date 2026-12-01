@@ -279,7 +279,11 @@ class LiablePartyOrganisationControllerTest {
   void confirmingASharedOrganisationRequiresRelationships() throws Exception {
     draft().setSelectedOrganisation(sharedOrganisation());
 
-    mvc.perform(post(ORG + "/select").session(session).param("journeyToken", token()))
+    mvc.perform(
+            post(ORG + "/select")
+                .session(session)
+                .param("journeyToken", token())
+                .param("selectedPartyId", "ORG-1"))
         .andExpect(view().name(ORGANISATION_SHARED_VIEW))
         .andExpect(
             model()
@@ -302,6 +306,7 @@ class LiablePartyOrganisationControllerTest {
             post(ORG + "/select")
                 .session(session)
                 .param("journeyToken", token())
+                .param("selectedPartyId", "ORG-1")
                 .param("relationshipToCase", "OPP")
                 .param("relationshipToClient", "OTHER")
                 .param("otherInformation", "Some info")
@@ -436,6 +441,15 @@ class LiablePartyOrganisationControllerTest {
   }
 
   @Test
+  void aConfirmationFormForAPreviouslySelectedOrganisationIsRejected() throws Exception {
+    draft().setSelectedOrganisation(sharedOrganisation());
+
+    mvc.perform(validSharedConfirm().param("selectedPartyId", "ORG-OTHER-TAB"))
+        .andExpect(redirectedUrl(ORG + "/search/results?journeyToken=" + token()));
+    verifyNotSaved();
+  }
+
+  @Test
   void cancelDiscardsTheDraft() throws Exception {
     draft();
 
@@ -449,6 +463,7 @@ class LiablePartyOrganisationControllerTest {
     return post(ORG + "/select")
         .session(session)
         .param("journeyToken", token())
+        .param("selectedPartyId", "ORG-1")
         .param("relationshipToCase", "OPP")
         .param("relationshipToClient", "OTHER");
   }

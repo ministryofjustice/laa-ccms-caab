@@ -16,6 +16,7 @@
     <form th:action="@{${organisationFormUrl + '/select'}}"
           th:object="${liablePartySharedOrganisation}" method="post">
       <input type="hidden" name="journeyToken" th:value="${journeyToken}">
+      <input type="hidden" name="selectedPartyId" th:value="*{partyId}">
       <div th:replace="~{partials/error-summary :: error-summary}"></div>
       <h1 class="govuk-heading-l">Opponents and other parties - organisation</h1>
       <p class="govuk-body-l" th:text="#{application.opponents.leadParagraph}"></p>
