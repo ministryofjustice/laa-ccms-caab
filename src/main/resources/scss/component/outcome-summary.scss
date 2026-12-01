@@ -1,0 +1,11 @@
+@use "govuk/base" as *;
+
+.ccms-outcome-summary-table {
+  @include govuk-media-query($from: tablet) {
+    table-layout: fixed;
+  }
+
+  .govuk-table__cell {
+    overflow-wrap: break-word;
+  }
+}
