@@ -28,12 +28,14 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
 import org.springframework.validation.Errors;
 import reactor.core.publisher.Mono;
 import uk.gov.laa.ccms.caab.bean.CaseSearchCriteria;
 import uk.gov.laa.ccms.caab.bean.validators.application.CaseSearchCriteriaValidator;
 import uk.gov.laa.ccms.caab.client.EbsApiClientException;
+import uk.gov.laa.ccms.caab.config.UserRole;
 import uk.gov.laa.ccms.caab.constants.SearchConstants;
 import uk.gov.laa.ccms.caab.controller.application.ApplicationTestUtils;
 import uk.gov.laa.ccms.caab.exception.CaabApplicationException;
@@ -78,7 +80,8 @@ public class ApplicationSearchControllerTest {
   @BeforeEach
   public void setup() {
     mockMvc = MockMvcTester.of(applicationSearchController);
-    user = ApplicationTestUtils.buildUser();
+    user =
+        ApplicationTestUtils.buildUser().functions(List.of(UserRole.VIEW_CASE_DETAILS.getCode()));
   }
 
   @Nested
@@ -109,6 +112,52 @@ public class ApplicationSearchControllerTest {
           .containsEntry("feeEarners", feeEarners)
           .containsEntry("offices", user.getProvider().getOffices())
           .containsEntry("statuses", caseStatuses.getContent());
+    }
+
+    @Test
+    @DisplayName("A search started afresh does not inherit the last search")
+    public void getApplicationSearchResetsCriteria() throws Exception {
+      CaseSearchCriteria previous = new CaseSearchCriteria();
+      previous.setCaseReference("300001");
+      MockHttpSession session = new MockHttpSession();
+      session.setAttribute(CASE_SEARCH_CRITERIA, previous);
+
+      assertThat(
+              mockMvc.perform(
+                  get("/application/search")
+                      .param("reset", "true")
+                      .session(session)
+                      .sessionAttr(USER_DETAILS, user)))
+          .hasStatus3xxRedirection()
+          .hasRedirectedUrl("/application/search");
+
+      assertThat((CaseSearchCriteria) session.getAttribute(CASE_SEARCH_CRITERIA))
+          .isNotSameAs(previous)
+          .extracting(CaseSearchCriteria::getCaseReference)
+          .isNull();
+    }
+
+    @Test
+    @DisplayName("Returning to the form keeps the criteria, so the back link can refine them")
+    public void getApplicationSearchKeepsCriteriaWithoutReset() throws Exception {
+      CaseSearchCriteria previous = new CaseSearchCriteria();
+      previous.setCaseReference("300001");
+      MockHttpSession session = new MockHttpSession();
+      session.setAttribute(CASE_SEARCH_CRITERIA, previous);
+
+      ProviderDetail providerDetail = new ProviderDetail();
+      when(providerService.getProvider(user.getProvider().getId()))
+          .thenReturn(Mono.just(providerDetail));
+      when(providerService.getAllFeeEarners(providerDetail)).thenReturn(List.of());
+      when(lookupService.getCaseStatusValues()).thenReturn(Mono.just(new CaseStatusLookupDetail()));
+
+      assertThat(
+              mockMvc.perform(
+                  get("/application/search").session(session).sessionAttr(USER_DETAILS, user)))
+          .hasStatusOk()
+          .hasViewName("application/application-search");
+
+      assertThat(session.getAttribute(CASE_SEARCH_CRITERIA)).isSameAs(previous);
     }
 
     @Test
@@ -460,6 +509,27 @@ public class ApplicationSearchControllerTest {
           .request()
           .sessionAttributes()
           .hasEntrySatisfying(CASE, value -> assertThat(value).isEqualTo(applicationDetail));
+    }
+
+    @Test
+    @DisplayName("A user without VC opening a submitted case does not get the case in the session")
+    public void selectCaseWithoutViewCaseDetailsDoesNotStoreCase() throws Exception {
+      final String selectedCaseRef = "2";
+      when(applicationService.getTdsApplicationSummary(any(), any())).thenReturn(null);
+      when(applicationService.getCase(any(), any(Long.class), any()))
+          .thenReturn(new ApplicationDetail().caseReferenceNumber(selectedCaseRef));
+
+      assertThat(
+              mockMvc.perform(
+                  get("/application/{case-reference-number}/view", selectedCaseRef)
+                      .sessionAttr(
+                          USER_DETAILS,
+                          user.functions(List.of(UserRole.VIEW_CASES_AND_APPLICATIONS.getCode())))))
+          .hasStatus3xxRedirection()
+          .hasRedirectedUrl("/case/overview")
+          .request()
+          .sessionAttributes()
+          .doesNotContainKeys(CASE, APPLICATION_SUMMARY);
     }
   }
 }

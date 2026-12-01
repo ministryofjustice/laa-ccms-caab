@@ -13,6 +13,13 @@ on:
       - 'feature-test/*'
 
 jobs:
+  test-secrets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Test secret checker
+        run: make test-secrets
+
   build:
     uses: ministryofjustice/laa-ccms-common-workflows/.github/workflows/gradle-build-and-publish.yml@v2
     permissions:
@@ -60,3 +67,4 @@ jobs:
       ecr_role_to_assume: ${{ secrets.ECR_ROLE_TO_ASSUME }}
       snyk_client_id: ${{ secrets.SNYK_CLIENT_ID }}
       snyk_client_secret: ${{ secrets.SNYK_CLIENT_SECRET }}
+      image_scan_slack_webhook_url: ${{ secrets.IMAGE_SCAN_SLACK_WEBHOOK_URL }}
