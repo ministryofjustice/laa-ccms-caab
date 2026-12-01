@@ -31,7 +31,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.function.Consumer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -506,12 +505,7 @@ class AwardControllerTest {
     @Test
     @DisplayName("Should release every claim when adding fails")
     void releasesClaimsOnFailure() {
-      doAnswer(
-              invocation -> {
-                final Consumer<OpponentDetail> onCreated = invocation.getArgument(6);
-                onCreated.accept(newFirst.opponent());
-                throw new CaabApplicationException("failed");
-              })
+      doThrow(new CaabApplicationException("failed"))
           .when(caseOutcomeService)
           .addLiableParties(any(), any(), any(), any(), any(), any());
 
@@ -531,12 +525,7 @@ class AwardControllerTest {
       when(partyListService.getCandidates(any(), any(), any(), any(), any()))
           .thenReturn(List.of(newFirst, newSecond))
           .thenThrow(new CaabApiClientException("unavailable"));
-      doAnswer(
-              invocation -> {
-                final Consumer<OpponentDetail> onCreated = invocation.getArgument(6);
-                onCreated.accept(newFirst.opponent());
-                throw new CaabApiClientException("failed");
-              })
+      doThrow(new CaabApiClientException("failed"))
           .when(caseOutcomeService)
           .addLiableParties(any(), any(), any(), any(), any(), any());
 
