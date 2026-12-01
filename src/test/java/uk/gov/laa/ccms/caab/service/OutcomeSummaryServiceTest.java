@@ -6,6 +6,8 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static uk.gov.laa.ccms.caab.constants.CommonValueConstants.COMMON_VALUE_RECOVERY_ASSET;
+import static uk.gov.laa.ccms.caab.constants.CommonValueConstants.COMMON_VALUE_RECOVERY_LAND;
 
 import java.math.BigDecimal;
 import java.util.Date;
@@ -64,6 +66,40 @@ class OutcomeSummaryServiceTest {
   @BeforeEach
   void setup() {
     service = new OutcomeSummaryService(lookup, client, mapper);
+  }
+
+  @Test
+  void resolvesSharedRecoveryCodeUsingLegacyAwardSpecificDescriptions() {
+    when(lookup.getCommonValues(COMMON_VALUE_RECOVERY_LAND))
+        .thenReturn(
+            Mono.just(
+                new CommonLookupDetail()
+                    .content(
+                        List.of(
+                            new CommonLookupValueDetail()
+                                .code("LOST")
+                                .description("Not Awarded")))));
+    when(lookup.getCommonValues(COMMON_VALUE_RECOVERY_ASSET))
+        .thenReturn(
+            Mono.just(
+                new CommonLookupDetail()
+                    .content(
+                        List.of(
+                            new CommonLookupValueDetail()
+                                .code("LOST")
+                                .description("Awarded to Opponent")))));
+
+    final var summary =
+        build(
+            new CaseOutcomeDetail()
+                .landAwards(List.of(new LandAwardDetail().recovery("LOST")))
+                .otherAssetAwards(List.of(new OtherAssetAwardDetail().recovery("LOST"))));
+
+    assertThat(
+            rows(summary).stream().filter(row -> row.labelKey().equals(key("recovery"))).toList())
+        .containsExactly(
+            new Row(key("recovery"), "Not Awarded"),
+            new Row(key("recovery"), "Awarded to Opponent"));
   }
 
   @Test
