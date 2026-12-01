@@ -11,7 +11,6 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.function.Consumer;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.BeanUtils;
@@ -367,8 +366,7 @@ public class CaseOutcomeService {
    * application-scoped CAAB id, which cannot be used to link directly to a different,
    * case-outcome-scoped opponent record, so every opponent is submitted with its CAAB id cleared;
    * the API reuses an existing outcome opponent with a matching EBS id rather than creating a
-   * duplicate. The callback is invoked as soon as each one succeeds, so earlier successes are still
-   * reported if a later one fails.
+   * duplicate.
    *
    * @param caseReferenceNumber the case reference number
    * @param providerId the provider id
@@ -376,7 +374,6 @@ public class CaseOutcomeService {
    * @param awardId the award to link the parties to
    * @param opponents the case/application opponents selected to add
    * @param loginId the login id of the user performing the update
-   * @param onOpponentLinked invoked with each opponent once created or reused and linked
    */
   public void addLiableParties(
       final String caseReferenceNumber,
@@ -384,8 +381,7 @@ public class CaseOutcomeService {
       final String awardPath,
       final Integer awardId,
       final List<OpponentDetail> opponents,
-      final String loginId,
-      final Consumer<OpponentDetail> onOpponentLinked) {
+      final String loginId) {
     final List<OpponentDetail> selected =
         Optional.ofNullable(opponents).orElse(List.of()).stream().filter(Objects::nonNull).toList();
     if (selected.isEmpty()) {
@@ -398,7 +394,6 @@ public class CaseOutcomeService {
           .createAwardLiableParty(
               caseOutcomeId, awardType, awardId, loginId, copyOpponentForAwardLink(opponent))
           .block();
-      onOpponentLinked.accept(opponent);
     }
   }
 
@@ -413,6 +408,44 @@ public class CaseOutcomeService {
     BeanUtils.copyProperties(source, copy);
     copy.setId(null);
     return copy;
+  }
+
+  /**
+   * Removes one liable-party link from an award after resolving its opponent id. A party that is no
+   * longer linked to the award (for example after a repeated submission) is treated as already
+   * removed.
+   */
+  public void removePartyFromAward(
+      final String caseReferenceNumber,
+      final Integer providerId,
+      final String awardPath,
+      final Integer awardId,
+      final Integer partyId,
+      final String loginId) {
+    final CaseOutcomeDetail caseOutcome = requireCaseOutcome(caseReferenceNumber, providerId);
+    final String awardType = awardTypeForPath(awardPath);
+    final BaseAwardDetail award = requireAward(caseOutcome, awardType, awardId);
+    final var party =
+        Optional.ofNullable(award.getLiableParties()).orElse(Collections.emptyList()).stream()
+            .filter(Objects::nonNull)
+            .filter(p -> partyId.equals(p.getId()))
+            .findFirst();
+    if (party.isEmpty()) {
+      log.info("Party {} is already removed from {} award {}", partyId, awardType, awardId);
+      return;
+    }
+    final Integer opponentId =
+        Optional.ofNullable(party.get().getOpponentId())
+            .orElseThrow(
+                () -> new CaabApplicationException("Party has no opponent id on the award"));
+    caabApiClient
+        .removeAwardParty(
+            requireCaseOutcomeId(caseOutcome, caseReferenceNumber),
+            awardType,
+            awardId,
+            opponentId,
+            loginId)
+        .block();
   }
 
   /**

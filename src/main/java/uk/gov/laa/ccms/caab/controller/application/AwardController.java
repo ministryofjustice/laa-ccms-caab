@@ -69,6 +69,7 @@ import uk.gov.laa.ccms.caab.model.OtherAssetAwardDetail;
 import uk.gov.laa.ccms.caab.model.OtherAssetAwardRequest;
 import uk.gov.laa.ccms.caab.model.TimeRecoveryDetail;
 import uk.gov.laa.ccms.caab.model.TimeRecoveryRequest;
+import uk.gov.laa.ccms.caab.model.sections.LiablePartyDisplay;
 import uk.gov.laa.ccms.caab.model.sections.PartyListRow;
 import uk.gov.laa.ccms.caab.service.CaseOutcomeService;
 import uk.gov.laa.ccms.caab.service.LookupService;
@@ -730,6 +731,64 @@ public class AwardController {
     return "application/liable-parties";
   }
 
+  /** Displays the confirmation screen for removing a party from an award. */
+  @GetMapping(
+      "/case/outcome-and-awards/{awardPath:cost-award|financial-award|land|asset}/{awardId}/liable-parties/{partyId}/remove")
+  public String removeParty(
+      @SessionAttribute(CASE) final ApplicationDetail ebsCase,
+      @SessionAttribute(USER_DETAILS) final UserDetail user,
+      @PathVariable final String awardPath,
+      @PathVariable final Integer awardId,
+      @PathVariable final Integer partyId,
+      final Model model) {
+    if (!hasOutcomeEditPermission(ebsCase)) {
+      log.warn("Rejecting party removal confirmation for a read-only case");
+      return "redirect:/case/outcome-and-awards";
+    }
+    final var award =
+        caseOutcomeService.getLiablePartiesDisplay(
+            ebsCase.getCaseReferenceNumber(),
+            user.getProvider().getId().intValue(),
+            awardPath,
+            awardId);
+    final var party = award.parties().stream().filter(p -> partyId.equals(p.id())).findFirst();
+    if (party.isEmpty()) {
+      log.info("Party {} is not linked to {} award {}", partyId, awardPath, awardId);
+      return "redirect:/case/outcome-and-awards/" + awardPath + "/" + awardId + "/liable-parties";
+    }
+
+    model.addAttribute("award", award);
+    model.addAttribute("awardPath", awardPath);
+    model.addAttribute("awardId", awardId);
+    model.addAttribute("partyId", partyId);
+    model.addAttribute("partyName", party.map(LiablePartyDisplay::name).orElse(null));
+
+    return "application/remove-party-confirmation-screen";
+  }
+
+  @PostMapping(
+      "/case/outcome-and-awards/{awardPath:cost-award|financial-award|land|asset}/{awardId}/liable-parties/{partyId}/remove")
+  public String confirmRemoveParty(
+      @SessionAttribute(CASE) final ApplicationDetail ebsCase,
+      @SessionAttribute(USER_DETAILS) final UserDetail user,
+      @PathVariable final String awardPath,
+      @PathVariable final Integer awardId,
+      @PathVariable final Integer partyId) {
+    if (!hasOutcomeEditPermission(ebsCase)) {
+      log.warn("Rejecting party removal for a read-only case");
+      return "redirect:/case/outcome-and-awards";
+    }
+    caseOutcomeService.removePartyFromAward(
+        ebsCase.getCaseReferenceNumber(),
+        user.getProvider().getId().intValue(),
+        awardPath,
+        awardId,
+        partyId,
+        user.getLoginId());
+
+    return "redirect:/case/outcome-and-awards/" + awardPath + "/" + awardId + "/liable-parties";
+  }
+
   /**
    * Displays the party list used to select existing case parties to add to the award.
    *
@@ -738,7 +797,6 @@ public class AwardController {
    * @param user the logged-in user
    * @param awardPath the award type's URL path segment
    * @param awardId the award to add parties to
-   * @param session the HTTP session holding the opponents already created for the award
    * @param model the model used by the view
    * @return the party list view, or a redirect to outcome and awards for a read-only case
    */
@@ -750,14 +808,13 @@ public class AwardController {
       @SessionAttribute(USER_DETAILS) final UserDetail user,
       @PathVariable final String awardPath,
       @PathVariable final Integer awardId,
-      final HttpSession session,
       final Model model) {
     if (!hasOutcomeEditPermission(ebsCase)) {
       log.warn("Rejecting party list for read-only case {}", ebsCase.getCaseReferenceNumber());
       return "redirect:/case/outcome-and-awards";
     }
     return renderPartyList(
-        getPartyListCandidates(ebsCase, currentApplication, user, awardPath, awardId, session),
+        getPartyListCandidates(ebsCase, currentApplication, user, awardPath, awardId),
         awardPath,
         awardId,
         model);
@@ -767,8 +824,9 @@ public class AwardController {
    * Links the selected parties to the award, then redirects to the liable parties summary.
    *
    * <p>Selected opponents without a CAAB id are created on the award, so they are validated first.
-   * Their EBS ids are claimed in the session before the remote calls, so that a concurrent or
-   * repeated submission cannot create the same opponent twice.
+   * Their EBS ids are claimed in the session only while the remote calls are in flight, so that a
+   * concurrent submission cannot create the same opponent twice. Once they complete, the award's
+   * own links determine which parties show as added, as in legacy PUI.
    *
    * @param ebsCase the case whose outcome owns the award
    * @param currentApplication the in-session application, if any
@@ -776,7 +834,7 @@ public class AwardController {
    * @param awardPath the award type's URL path segment
    * @param awardId the award to add parties to
    * @param selectedPartyKeys the keys of the selected party list rows
-   * @param session the HTTP session holding the opponents already created for the award
+   * @param session the HTTP session holding the in-flight claims for the award
    * @param model the model used by the view when the party list is redisplayed
    * @return a redirect to the liable parties summary, or the party list view with an error
    */
@@ -797,7 +855,7 @@ public class AwardController {
       return "redirect:/case/outcome-and-awards";
     }
     final List<PartyListCandidate> candidates =
-        getPartyListCandidates(ebsCase, currentApplication, user, awardPath, awardId, session);
+        getPartyListCandidates(ebsCase, currentApplication, user, awardPath, awardId);
     final Set<String> keys =
         Optional.ofNullable(selectedPartyKeys).orElse(List.of()).stream()
             .filter(StringUtils::hasText)
@@ -840,7 +898,6 @@ public class AwardController {
           "partyListErrorMessage", "case.partyListScreen.unresolvedSelectionErrorMessage");
       return renderPartyList(candidates, awardPath, awardId, model);
     }
-    final Set<String> createdEbsIds = new HashSet<>();
     try {
       caseOutcomeService.addLiableParties(
           ebsCase.getCaseReferenceNumber(),
@@ -848,20 +905,15 @@ public class AwardController {
           awardPath,
           awardId,
           toSubmit,
-          user.getLoginId(),
-          created -> createdEbsIds.add(created.getEbsId()));
+          user.getLoginId());
     } catch (final RuntimeException ex) {
-      // Any failure must release the claims of parties not created, or they stay hidden.
       log.warn("Failed to add liable parties to award {}", awardId, ex);
-      releaseCreatedEbsIds(
-          session,
-          awardKey,
-          claimedEbsIds.stream().filter(ebsId -> !createdEbsIds.contains(ebsId)).toList());
+      releaseCreatedEbsIds(session, awardKey, claimedEbsIds);
       model.addAttribute(
           "partyListErrorMessage", "case.partyListScreen.unresolvedSelectionErrorMessage");
       try {
         return renderPartyList(
-            getPartyListCandidates(ebsCase, currentApplication, user, awardPath, awardId, session),
+            getPartyListCandidates(ebsCase, currentApplication, user, awardPath, awardId),
             awardPath,
             awardId,
             model);
@@ -876,6 +928,7 @@ public class AwardController {
         return PARTY_LIST_VIEW;
       }
     }
+    releaseCreatedEbsIds(session, awardKey, claimedEbsIds);
     return "redirect:/case/outcome-and-awards/" + awardPath + "/" + awardId + "/liable-parties";
   }
 
@@ -884,15 +937,9 @@ public class AwardController {
       final ApplicationDetail currentApplication,
       final UserDetail user,
       final String awardPath,
-      final Integer awardId,
-      final HttpSession session) {
+      final Integer awardId) {
     return partyListService.getCandidates(
-        ebsCase,
-        currentApplication,
-        user.getProvider().getId().intValue(),
-        awardPath,
-        awardId,
-        getCreatedEbsIds(session, partyListAwardKey(ebsCase, awardPath, awardId)));
+        ebsCase, currentApplication, user.getProvider().getId().intValue(), awardPath, awardId);
   }
 
   private String renderPartyList(
@@ -917,12 +964,6 @@ public class AwardController {
   private static String partyListAwardKey(
       final ApplicationDetail ebsCase, final String awardPath, final Integer awardId) {
     return ebsCase.getCaseReferenceNumber() + ":" + awardPath + ":" + awardId;
-  }
-
-  private static Set<String> getCreatedEbsIds(final HttpSession session, final String awardKey) {
-    synchronized (WebUtils.getSessionMutex(session)) {
-      return Set.copyOf(createdEbsIdsByAward(session).getOrDefault(awardKey, Set.of()));
-    }
   }
 
   /**

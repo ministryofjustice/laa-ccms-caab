@@ -13,7 +13,6 @@ import static uk.gov.laa.ccms.caab.constants.CommonValueConstants.COMMON_VALUE_C
 
 import java.util.Arrays;
 import java.util.List;
-import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -74,9 +73,8 @@ class PartyListServiceTest {
         .thenReturn(List.of());
   }
 
-  private List<PartyListCandidate> candidates(
-      final ApplicationDetail currentApplication, final Set<String> createdEbsIds) {
-    return service.getCandidates(ebsCase, currentApplication, 123, "land", 7, createdEbsIds);
+  private List<PartyListCandidate> candidates(final ApplicationDetail currentApplication) {
+    return service.getCandidates(ebsCase, currentApplication, 123, "land", 7);
   }
 
   @Test
@@ -90,25 +88,38 @@ class PartyListServiceTest {
             new OpponentDetail().ebsId(" "),
             new OpponentDetail()));
 
-    assertThat(candidates(null, Set.of()))
+    assertThat(candidates(null))
         .extracting(PartyListCandidate::key, PartyListCandidate::alreadyAdded)
         .containsExactly(tuple("id-1", false), tuple("ebs-E2", false));
   }
 
   @Test
-  void marksOpponentsLinkedToTheAwardOrCreatedInThisSessionAsAdded() {
+  void marksOnlyOpponentsCurrentlyLinkedToTheAwardByEbsIdAsAdded() {
     ebsCase.setOpponents(
         List.of(
-            new OpponentDetail().id(1),
+            new OpponentDetail().id(1).ebsId("E1"),
             new OpponentDetail().ebsId("E2"),
-            new OpponentDetail().ebsId("E3"),
-            new OpponentDetail().ebsId("E4")));
+            new OpponentDetail().id(9).ebsId("E3")));
+    // Outcome opponent ids are a different scope from case opponent ids, so id 9 must not match.
     when(caseOutcomeService.getAwardLiableParties(CASE_REF, 123, "land", 7))
-        .thenReturn(List.of(new OpponentDetail().id(1), new OpponentDetail().id(9).ebsId("E2")));
+        .thenReturn(List.of(new OpponentDetail().id(50).ebsId("E1"), new OpponentDetail().id(9)));
 
-    assertThat(candidates(null, Set.of("E3")))
+    assertThat(candidates(null))
         .extracting(PartyListCandidate::alreadyAdded)
-        .containsExactly(true, true, true, false);
+        .containsExactly(true, false, false);
+  }
+
+  @Test
+  void showsARemovedPartyAsSelectableAgain() {
+    ebsCase.setOpponents(List.of(new OpponentDetail().id(1).ebsId("E1")));
+    when(caseOutcomeService.getAwardLiableParties(CASE_REF, 123, "land", 7))
+        .thenReturn(List.of(new OpponentDetail().id(50).ebsId("E1")))
+        .thenReturn(List.of());
+
+    assertThat(candidates(null)).extracting(PartyListCandidate::alreadyAdded).containsExactly(true);
+    assertThat(candidates(null))
+        .extracting(PartyListCandidate::alreadyAdded)
+        .containsExactly(false);
   }
 
   @Test
@@ -123,7 +134,7 @@ class PartyListServiceTest {
             List.of(
                 new OpponentDetail().id(9), new OpponentDetail().ebsId(" "), new OpponentDetail()));
 
-    assertThat(candidates(null, Set.of("", " ")))
+    assertThat(candidates(null))
         .extracting(PartyListCandidate::alreadyAdded)
         .containsExactly(false, false, false);
   }
@@ -137,9 +148,7 @@ class PartyListServiceTest {
     reloaded.setOpponents(List.of(new OpponentDetail().id(1)));
     when(applicationService.getApplication("5")).thenReturn(Mono.just(reloaded));
 
-    assertThat(candidates(draft, Set.of()))
-        .extracting(PartyListCandidate::key)
-        .containsExactly("id-1");
+    assertThat(candidates(draft)).extracting(PartyListCandidate::key).containsExactly("id-1");
   }
 
   @Test
@@ -148,7 +157,7 @@ class PartyListServiceTest {
     otherDraft.setId(5);
     ebsCase.setOpponents(List.of(new OpponentDetail().ebsId("E1")));
 
-    assertThat(candidates(otherDraft, Set.of()))
+    assertThat(candidates(otherDraft))
         .extracting(PartyListCandidate::key)
         .containsExactly("ebs-E1");
     verifyNoInteractions(applicationService);
@@ -160,7 +169,7 @@ class PartyListServiceTest {
     draft.setId(5);
     when(applicationService.getApplication("5")).thenReturn(Mono.empty());
 
-    assertThatThrownBy(() -> candidates(draft, Set.of()))
+    assertThatThrownBy(() -> candidates(draft))
         .isInstanceOf(CaabApplicationException.class)
         .hasMessageContaining("5");
   }

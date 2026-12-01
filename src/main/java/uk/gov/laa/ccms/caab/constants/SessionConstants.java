@@ -287,9 +287,10 @@ public class SessionConstants {
   public static final String APPLICATION_SECTIONS_BACK_URL = "applicationSectionsBackUrl";
 
   /**
-   * Session attribute holding, per case and award, the real EBS ids of opponents created and linked
-   * via the party list. The CAAB API gives such opponents a synthetic EBS id, so these are needed
-   * to recognise them as already added.
+   * Session attribute holding, per case and award, the EBS ids of party-list opponents whose
+   * submission is in flight, so that a concurrent submission cannot add the same party twice.
+   * Whether a party shows as already added comes from the award's own links, not from this
+   * attribute.
    */
   public static final String CREATED_LIABLE_PARTY_EBS_IDS = "createdLiablePartyEbsIds";
 }
