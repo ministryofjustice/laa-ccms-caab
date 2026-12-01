@@ -295,6 +295,7 @@ public class OutcomeSummaryService {
       if (r == null) {
         return;
       }
+      final BigDecimal awardAmount = partiesMapper.awardAmount(a);
       final BigDecimal total =
           sumAmounts(
               r.getSolicitorRecoveryAmount(),
@@ -305,7 +306,7 @@ public class OutcomeSummaryService {
           3,
           buildRow("awardType", a.getAwardType()),
           buildRow("awardDescription", a.getDescription()),
-          buildCurrencyRow("awardValue", r.getAwardAmount()));
+          buildCurrencyRow("awardValue", awardAmount));
       addSummaryTable(
           "recovery",
           List.of("recovery", "amount", "dateReceived", "paidToLaa"),
@@ -328,7 +329,7 @@ public class OutcomeSummaryService {
           "recovery",
           0,
           buildCurrencyRow("totalRecovered", total),
-          buildCurrencyRow("unrecoveredAmount", sumAmounts(r.getAwardAmount()).subtract(total)),
+          buildCurrencyRow("unrecoveredAmount", sumAmounts(awardAmount).subtract(total)),
           buildYesNoRow("leaveOfCourt", r.getLeaveOfCourtRequiredInd()),
           buildRow("offerDetails", r.getOfferDetails()),
           buildCurrencyRow("offeredAmount", r.getOfferedAmount()));
@@ -340,8 +341,8 @@ public class OutcomeSummaryService {
             "timeRecovery",
             3,
             buildRow("awardType", a.getAwardType()),
-            buildRow("awardDescription", r.getDescription()),
-            buildCurrencyRow("awardValue", r.getAwardAmount()));
+            buildRow("awardDescription", a.getDescription()),
+            buildCurrencyRow("awardValue", partiesMapper.awardAmount(a)));
         addSummarySection(
             "awardBecomesEffectiveOn",
             3,

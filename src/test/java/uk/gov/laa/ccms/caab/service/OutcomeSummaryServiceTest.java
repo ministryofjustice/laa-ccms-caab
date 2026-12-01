@@ -17,6 +17,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Answers;
 import org.mockito.Mock;
@@ -185,6 +186,7 @@ class OutcomeSummaryServiceTest {
     final var land =
         new LandAwardDetail()
             .awardType("LAND")
+            .description("Land award description")
             .valuationAmount(new BigDecimal("1000"))
             .mortgageAmountDue(new BigDecimal("250"))
             .equity(new BigDecimal("99999"))
@@ -249,15 +251,15 @@ class OutcomeSummaryServiceTest {
             new Row(key("totalCertificateCosts"), "\u00a370.70"),
             new Row(key("totalCosts"), "\u00a3101.00"),
             new Row(key("totalRecovered"), "\u00a360.00"),
-            new Row(key("awardValue"), "\u00a380.00"),
-            new Row(key("unrecoveredAmount"), "\u00a320.00"),
+            new Row(key("awardValue"), "\u00a3100.00"),
+            new Row(key("unrecoveredAmount"), "\u00a340.00"),
             new Row(key("leaveOfCourt"), "No"),
             new Row(key("interestRate"), "3%"),
             new Row(key("disputedPercentage"), "25.50%"),
             new Row(key("awardedPercentage"), "0%"),
             new Row(key("equity"), "\u00a3750.00"),
-            new Row(key("awardValue"), "\u00a3123.00"),
-            new Row(key("awardDescription"), "Time recovery description"),
+            new Row(key("awardValue"), "\u00a31,000.00"),
+            new Row(key("awardDescription"), "Land award description"),
             new Row(key("effectiveDate"), "03/04/2026"),
             new Row(key("preCertificateCosts"), "\u00a312.34"),
             new Row(key("legalCosts"), "\u00a356.78"),
@@ -302,6 +304,99 @@ class OutcomeSummaryServiceTest {
     assertThat(rows(summary)).extracting(Row::value).doesNotContain("\u00a399,999.00");
     verify(lookup).getCommonValues("XXCCMS_AWARDED_BY");
     assertThat(cost.getAwardAmount()).isEqualByComparingTo("99999");
+  }
+
+  @ParameterizedTest
+  @NullAndEmptySource
+  @ValueSource(strings = {"1", "2000"})
+  void recoveryUsesParentFinancialAmountAndCalculatedCostTotalWithoutMutatingStoredAmounts(
+      String cachedAmount) {
+    final BigDecimal storedAmount =
+        cachedAmount == null || cachedAmount.isEmpty() ? null : new BigDecimal(cachedAmount);
+    final var recovery =
+        new RecoveryDetail()
+            .awardAmount(storedAmount)
+            .solicitorRecoveryAmount(BigDecimal.TEN)
+            .courtRecoveryAmount(new BigDecimal("20"))
+            .clientRecoveryAmount(new BigDecimal("30"));
+    final var financial =
+        new FinancialAwardDetail().awardAmount(new BigDecimal("1000")).recovery(recovery);
+    final var cost =
+        new CostAwardDetail()
+            .awardAmount(new BigDecimal("99999"))
+            .preCertificateLscCost(new BigDecimal("100"))
+            .preCertificateOtherCost(new BigDecimal("200"))
+            .certificateCostLsc(new BigDecimal("700"))
+            .certificateCostMarket(null)
+            .recovery(recovery);
+
+    final var summary =
+        build(
+            new CaseOutcomeDetail().costAwards(List.of(cost)).financialAwards(List.of(financial)));
+
+    assertThat(rows(summary))
+        .filteredOn(r -> r.labelKey().equals(key("awardValue")))
+        .extracting(Row::value)
+        .containsExactly("\u00a31,000.00", "\u00a31,000.00");
+    assertThat(rows(summary))
+        .filteredOn(r -> r.labelKey().equals(key("unrecoveredAmount")))
+        .extracting(Row::value)
+        .containsExactly("\u00a3940.00", "\u00a3940.00");
+    assertThat(recovery.getAwardAmount()).isEqualTo(storedAmount);
+    assertThat(cost.getAwardAmount()).isEqualByComparingTo("99999");
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void timeRecoveryUsesParentLandAndAssetMetadataWithoutMutatingRecovery(boolean staleMetadata) {
+    final var recovery =
+        new TimeRecoveryDetail()
+            .description(staleMetadata ? "Stale description" : null)
+            .awardAmount(staleMetadata ? BigDecimal.ONE : null)
+            .triggeringEvent("Event")
+            .effectiveDate(DateUtils.convertToDate("03/04/2026"))
+            .timeRelatedRecoveryDetails("Recovery details");
+    final var land =
+        new LandAwardDetail()
+            .awardType("LAND")
+            .description("Land")
+            .valuationAmount(new BigDecimal("1000"))
+            .awardAmount(new BigDecimal("99999"))
+            .timeRecovery(recovery);
+    final var asset =
+        new OtherAssetAwardDetail()
+            .awardType("ASSET")
+            .description("Asset")
+            .valuationAmount(new BigDecimal("2000"))
+            .awardAmount(new BigDecimal("99999"))
+            .timeRecovery(recovery);
+
+    final var summary =
+        build(new CaseOutcomeDetail().landAwards(List.of(land)).otherAssetAwards(List.of(asset)));
+
+    assertThat(summary.sections())
+        .filteredOn(s -> s.titleKey().equals(key("timeRecovery")))
+        .extracting(Section::rows)
+        .containsExactly(
+            List.of(
+                new Row(key("awardType"), "LAND"),
+                new Row(key("awardDescription"), "Land"),
+                new Row(key("awardValue"), "\u00a31,000.00")),
+            List.of(
+                new Row(key("awardType"), "ASSET"),
+                new Row(key("awardDescription"), "Asset"),
+                new Row(key("awardValue"), "\u00a32,000.00")));
+    assertThat(summary.sections())
+        .filteredOn(s -> s.titleKey().equals(key("awardBecomesEffectiveOn")))
+        .allSatisfy(
+            s ->
+                assertThat(s.rows())
+                    .containsExactly(
+                        new Row(key("triggeringEvent"), "Event"),
+                        new Row(key("effectiveDate"), "03/04/2026"),
+                        new Row(key("timeRelatedRecoveryDetails"), "Recovery details")));
+    assertThat(recovery.getDescription()).isEqualTo(staleMetadata ? "Stale description" : null);
+    assertThat(recovery.getAwardAmount()).isEqualTo(staleMetadata ? BigDecimal.ONE : null);
   }
 
   @ParameterizedTest
@@ -458,6 +553,45 @@ class OutcomeSummaryServiceTest {
                                     .liableParties(
                                         List.of(new LiablePartyDetail().opponentId(2)))))))
         .withMessageContaining("party could not be resolved");
+  }
+
+  @ParameterizedTest
+  @NullAndEmptySource
+  @ValueSource(strings = {" ", "Not Available"})
+  void organisationSummaryKeepsLegacyDisplayNameRatherThanSubstitutingContact(String name) {
+    final var organisation =
+        new OpponentDetail()
+            .id(2)
+            .type("Organisation")
+            .organisationName(name)
+            .contactNameRole("Contact, not organisation");
+    when(lookup.getLiablePartiesMappingContext())
+        .thenReturn(
+            Mono.just(
+                LiablePartiesMappingContext.builder()
+                    .contactTitle(new CommonLookupDetail().content(List.of()))
+                    .organisationRelationshipsToCase(
+                        new RelationshipToCaseLookupDetail().content(List.of()))
+                    .individualRelationshipsToCase(
+                        new RelationshipToCaseLookupDetail().content(List.of()))
+                    .build()));
+    when(client.getAwardLiableParties(42, "DAMAGE", 1))
+        .thenReturn(Mono.just(List.of(organisation)));
+
+    final var summary =
+        build(
+            new CaseOutcomeDetail()
+                .id(42)
+                .financialAwards(
+                    List.of(
+                        new FinancialAwardDetail()
+                            .id(1)
+                            .awardType("DAMAGE")
+                            .liableParties(List.of(new LiablePartyDetail().opponentId(2))))));
+
+    assertThat(rows(summary))
+        .filteredOn(r -> r.labelKey().equals(key("partyName")))
+        .containsExactly(new Row(key("partyName"), name == null ? "" : name));
   }
 
   @Test
