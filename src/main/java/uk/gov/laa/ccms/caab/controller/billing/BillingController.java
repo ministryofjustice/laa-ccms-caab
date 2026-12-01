@@ -61,7 +61,6 @@ import uk.gov.laa.ccms.caab.constants.assessment.AssessmentStatus;
 import uk.gov.laa.ccms.caab.logging.ChangesData;
 import uk.gov.laa.ccms.caab.mapper.SubmissionSummaryDisplayMapper;
 import uk.gov.laa.ccms.caab.model.ApplicationDetail;
-import uk.gov.laa.ccms.caab.model.CostStructureDetail;
 import uk.gov.laa.ccms.caab.service.AmendmentService;
 import uk.gov.laa.ccms.caab.service.AssessmentService;
 import uk.gov.laa.ccms.caab.service.BillingService;
@@ -206,9 +205,8 @@ public class BillingController {
   /**
    * Validates and submits an undertaking amount as a quick amendment.
    *
-   * <p>The valid undertaking range runs from the provider's billed total to its certificate cost
-   * limitation (the case's granted limit when EBS holds no limitation for the provider). It is
-   * cached in the session for redisplay when validation fails.
+   * <p>The valid undertaking range is derived from the current provider statement and cached in the
+   * session for redisplay when validation fails.
    *
    * @param ebsCase The case details from EBS.
    * @param user The logged-in user.
@@ -240,17 +238,12 @@ public class BillingController {
           undertakingMinimum = statementOfAccount.getBills().getTotalAmount();
         }
         if (statementOfAccount.getCostLimitation() != null) {
-          undertakingMaximum = statementOfAccount.getCostLimitation().getCertificateAmount();
+          undertakingMaximum = statementOfAccount.getCostLimitation().getRemainingAmount();
         }
       }
 
       undertakingMinimum = undertakingMinimum == null ? BigDecimal.ZERO : undertakingMinimum;
-      if (undertakingMaximum == null) {
-        undertakingMaximum =
-            Optional.ofNullable(ebsCase.getCosts())
-                .map(CostStructureDetail::getGrantedCostLimitation)
-                .orElse(BigDecimal.ZERO);
-      }
+      undertakingMaximum = undertakingMaximum == null ? BigDecimal.ZERO : undertakingMaximum;
     }
 
     undertakingFormData.setUndertakingMinimumAmount(undertakingMinimum);

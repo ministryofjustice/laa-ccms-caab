@@ -68,7 +68,6 @@ import uk.gov.laa.ccms.caab.constants.assessment.AssessmentStatus;
 import uk.gov.laa.ccms.caab.exception.CaabApplicationException;
 import uk.gov.laa.ccms.caab.mapper.SubmissionSummaryDisplayMapper;
 import uk.gov.laa.ccms.caab.model.ApplicationDetail;
-import uk.gov.laa.ccms.caab.model.CostStructureDetail;
 import uk.gov.laa.ccms.caab.service.AmendmentService;
 import uk.gov.laa.ccms.caab.service.AssessmentService;
 import uk.gov.laa.ccms.caab.service.BillingService;
@@ -590,9 +589,7 @@ class BillingControllerTest {
       StatementOfAccountDetail statement = new StatementOfAccountDetail();
       statement.setBills(new StatementOfAccountBills().totalAmount(new BigDecimal("300.00")));
       statement.setCostLimitation(
-          new StatementOfAccountCostLimitation()
-              .certificateAmount(new BigDecimal("900.00"))
-              .remainingAmount(new BigDecimal("100.00")));
+          new StatementOfAccountCostLimitation().remainingAmount(new BigDecimal("900.00")));
 
       when(billingService.getCurrentProviderStatement(eq("300000123"), any(), any()))
           .thenReturn(statement);
@@ -619,38 +616,6 @@ class BillingControllerTest {
           .containsEntry("undertakingMaximum", new BigDecimal("900.00"));
 
       verify(amendmentService, never()).submitQuickAmendmentUndertaking(any(), any(), any());
-    }
-
-    @Test
-    @DisplayName("Caps the undertaking at the granted limit when the provider has no statement")
-    void capsUndertakingAtGrantedLimitWithoutStatement() {
-      ApplicationDetail ebsCase =
-          new ApplicationDetail()
-              .caseReferenceNumber("300000123")
-              .costs(new CostStructureDetail().grantedCostLimitation(new BigDecimal("2250.00")));
-
-      when(billingService.getCurrentProviderStatement(eq("300000123"), any(), any()))
-          .thenReturn(null);
-      doAnswer(
-              invocation -> {
-                Errors errors = invocation.getArgument(1);
-                errors.rejectValue("undertakingAmount", "billing.undertakingAmount.required");
-                return null;
-              })
-          .when(billingUndertakingValidator)
-          .validate(any(), any());
-
-      assertThat(
-              mockMvc.perform(
-                  post("/case/billing/undertaking")
-                      .sessionAttr(CASE, ebsCase)
-                      .sessionAttr(USER_DETAILS, user)
-                      .param("undertakingAmount", "")))
-          .hasStatusOk()
-          .request()
-          .sessionAttributes()
-          .containsEntry("undertakingMinimum", BigDecimal.ZERO)
-          .containsEntry("undertakingMaximum", new BigDecimal("2250.00"));
     }
   }
 
