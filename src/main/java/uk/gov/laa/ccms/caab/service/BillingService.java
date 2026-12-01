@@ -347,7 +347,14 @@ public class BillingService {
     display.setTotal(
         addColumns(display.getProvider(), display.getPriorSolicitor(), display.getCounsel()));
 
-    setCounselCostCeiling(display, ebsCase);
+    if (userBelongsToCurrentProvider) {
+      // A counsel can hold a cost limit with no statement row, so the rows can undercount it.
+      grantedCostLimitation(ebsCase).ifPresent(display.getTotal()::setCertificateCostLimitation);
+    }
+
+    if (userBelongsToCurrentProvider || isCounsel(providerStatement)) {
+      setCounselCostCeiling(display, ebsCase);
+    }
 
     // The provider's drafts (the actionable, in-progress rows) are pinned to the top, so they stay
     // visible when the table paginates. The submitted invoices follow, most recent first, with a
@@ -899,9 +906,16 @@ public class BillingService {
       return certificateCostLimitation;
     }
 
+    return grantedCostLimitation(ebsCase).orElse(BigDecimal.ZERO);
+  }
+
+  private Optional<BigDecimal> grantedCostLimitation(final ApplicationDetail ebsCase) {
     return Optional.ofNullable(ebsCase.getCosts())
-        .map(CostStructureDetail::getGrantedCostLimitation)
-        .orElse(BigDecimal.ZERO);
+        .map(CostStructureDetail::getGrantedCostLimitation);
+  }
+
+  private boolean isCounsel(final StatementOfAccountDetail statement) {
+    return statement != null && ENTITY_TYPE_COUNSEL.equalsIgnoreCase(statement.getEntityType());
   }
 
   /**
@@ -1219,8 +1233,7 @@ public class BillingService {
     column.setBillsSubmittedButNotAuthorised(
         orZero(bills != null ? bills.getAmountSubmitted() : null));
     column.setPoaRecouped(orZero(poa != null ? poa.getAmountRecouped() : null));
-    // The "POA authorised" row shows the un-recouped balance, as the legacy PUI did.
-    column.setPoaAuthorised(orZero(poa != null ? poa.getAmountUnRecouped() : null));
+    column.setPoaAuthorised(orZero(poa != null ? poa.getAmountAuthorised() : null));
     column.setPoaSubmittedButNotAuthorised(orZero(poa != null ? poa.getAmountSubmitted() : null));
     return column;
   }
