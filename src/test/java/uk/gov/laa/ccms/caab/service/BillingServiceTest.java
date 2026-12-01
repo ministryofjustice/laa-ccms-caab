@@ -884,7 +884,6 @@ class BillingServiceTest {
             .providerDetails(
                 new ApplicationProviderDetails().provider(new IntDisplayValue().id(10)));
 
-    // GMT dates, so the legacy display shift does not affect the ordering under test.
     StatementOfAccountDetails response =
         new StatementOfAccountDetails()
             .addContentItem(
@@ -919,8 +918,8 @@ class BillingServiceTest {
   }
 
   @Test
-  @DisplayName("Renders EBS dates in UTC for legacy parity, shifting BST midnight back a day")
-  void shiftsBstDatesForLegacyParity() {
+  @DisplayName("Shows EBS dates as stored, including British Summer Time midnights")
+  void showsStoredEbsDates() {
     UserDetail user =
         new UserDetail().loginId("user1").userType("EXTERNAL").provider(new BaseProvider().id(10));
     ApplicationDetail ebsCase =
@@ -935,31 +934,27 @@ class BillingServiceTest {
                 statement("Provider", 10L, null)
                     .invoiceList(
                         invoiceList(
-                            // British Summer Time midnight -> shows the previous day.
                             new StatementOfAccountInvoice()
                                 .invoiceType("POA")
                                 .invoiceStatus("Authorised")
-                                .dateSubmitted(LocalDateTime.of(2018, 6, 5, 0, 0)),
-                            // GMT midnight -> unchanged.
+                                .dateSubmitted(LocalDateTime.of(2018, 6, 5, 0, 0))
+                                .dateAuthorised(LocalDateTime.of(2018, 6, 8, 2, 8)),
                             new StatementOfAccountInvoice()
                                 .invoiceType("POA")
                                 .invoiceStatus("Authorised")
-                                .dateSubmitted(LocalDateTime.of(2017, 11, 20, 0, 0)),
-                            // British Summer Time but not midnight -> unchanged date.
-                            new StatementOfAccountInvoice()
-                                .invoiceType("POA")
-                                .invoiceStatus("Authorised")
-                                .dateSubmitted(LocalDateTime.of(2018, 6, 8, 14, 30)))));
+                                .dateSubmitted(LocalDateTime.of(2017, 11, 20, 0, 0))
+                                .dateAuthorised(LocalDateTime.of(2017, 11, 27, 20, 21)))));
 
     when(ebsApiClient.getStatementOfAccount(CASE_REF, null)).thenReturn(Mono.just(response));
 
     StatementOfAccountDisplay display =
         billingService.getStatementOfAccountDisplay(CASE_REF, ebsCase, user);
 
-    // Ordered newest first by (raw) date submitted, each shown with the legacy UTC shift applied.
     assertThat(display.getBillsAndPoa())
-        .extracting(row -> row.dateSubmitted().toLocalDate().toString())
-        .containsExactly("2018-06-08", "2018-06-04", "2017-11-20");
+        .extracting(BillPoaRow::dateSubmitted, BillPoaRow::dateAuthorised)
+        .containsExactly(
+            tuple(LocalDateTime.of(2018, 6, 5, 0, 0), LocalDateTime.of(2018, 6, 8, 2, 8)),
+            tuple(LocalDateTime.of(2017, 11, 20, 0, 0), LocalDateTime.of(2017, 11, 27, 20, 21)));
   }
 
   @Test

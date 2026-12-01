@@ -6,9 +6,6 @@ import static uk.gov.laa.ccms.caab.client.EbsApiClientErrorHandler.isRecoverable
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Duration;
-import java.time.LocalDateTime;
-import java.time.ZoneId;
-import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -103,7 +100,6 @@ public class BillingService {
   private static final Duration RETAINED_TOTALS_PAGE_TIMEOUT = Duration.ofSeconds(5);
   private static final int RETAINED_TOTALS_CONCURRENCY = 4;
   private static final BigDecimal HUNDRED = new BigDecimal("100");
-  private static final ZoneId EBS_ZONE = ZoneId.of("Europe/London");
 
   /** Submitted invoices are shown most recent first, tie-broken by billing incident id. */
   private static final Comparator<StatementOfAccountInvoice> BY_DATE_SUBMITTED_DESC =
@@ -1033,26 +1029,12 @@ public class BillingService {
                 new BillPoaRow(
                     invoice.getInvoiceType(),
                     invoice.getInvoiceStatus(),
-                    legacyDisplayDate(invoice.getDateSubmitted()),
-                    legacyDisplayDate(invoice.getDateAuthorised()),
+                    invoice.getDateSubmitted(),
+                    invoice.getDateAuthorised(),
                     invoice.getInvoiceAmount(),
                     false,
                     invoice.getBillingIncidentId()))
         .toList();
-  }
-
-  /**
-   * Reproduces the legacy PUI's rendering of EBS statement dates for exact parity. EBS supplies the
-   * timestamp as London wall-clock time, but the legacy PUI displayed it in UTC, so a British
-   * Summer Time value recorded at midnight shows as the previous day. Converting Europe/London to
-   * UTC replicates that shift (British Summer Time only; GMT and non-midnight times are
-   * unaffected).
-   */
-  private LocalDateTime legacyDisplayDate(final LocalDateTime ebsDate) {
-    if (ebsDate == null) {
-      return null;
-    }
-    return ebsDate.atZone(EBS_ZONE).withZoneSameInstant(ZoneOffset.UTC).toLocalDateTime();
   }
 
   /**
