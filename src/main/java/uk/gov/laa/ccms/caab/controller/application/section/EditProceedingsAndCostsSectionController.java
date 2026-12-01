@@ -26,11 +26,15 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.lang.Nullable;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.validation.BindingResult;
@@ -42,6 +46,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.SessionAttribute;
 import org.springframework.web.bind.annotation.SessionAttributes;
+import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import uk.gov.laa.ccms.caab.bean.common.DynamicOptionFormData;
 import uk.gov.laa.ccms.caab.bean.costs.CostsFormData;
@@ -113,6 +118,8 @@ import uk.gov.laa.ccms.data.model.UserDetail;
 public class EditProceedingsAndCostsSectionController {
 
   public static final String IS_SUBSTANTIVE_DEVOLVED_POWERS_APP = "isSubstantiveDevolvedPowersApp";
+  private static final int MATTER_TYPE_LOOKUP_CONCURRENCY = 8;
+
   // services
   private final ApplicationService applicationService;
   private final LookupService lookupService;
@@ -280,12 +287,14 @@ public class EditProceedingsAndCostsSectionController {
       @PathVariable("proceeding-id") final Integer proceedingId,
       @SessionAttribute(APPLICATION_ID) final String applicationId,
       @SessionAttribute(APPLICATION_PROCEEDINGS) final List<ProceedingDetail> proceedings,
-      @SessionAttribute(USER_DETAILS) final UserDetail user) {
+      @SessionAttribute(USER_DETAILS) final UserDetail user,
+      final HttpSession session) {
 
     final boolean proceedingExists =
         proceedings.stream().anyMatch(proceeding -> proceeding.getId().equals(proceedingId));
 
     if (proceedingExists) {
+      requireProceedingOfOpenApplication(proceedingId, session);
       applicationService.deleteProceeding(applicationId, proceedingId, user);
     } else {
       throw new CaabApplicationException(
@@ -369,7 +378,7 @@ public class EditProceedingsAndCostsSectionController {
    * @param session The HTTP session.
    * @return The name of the view to be rendered.
    */
-  @GetMapping("/{caseContext}/proceedings/{action}/matter-type")
+  @GetMapping("/{caseContext}/proceedings/{action:add|edit}/matter-type")
   public String proceedingsActionMatterType(
       @PathVariable("caseContext") final CaseContext caseContext,
       @PathVariable("action") final String action,
@@ -377,11 +386,10 @@ public class EditProceedingsAndCostsSectionController {
       final Model model,
       final HttpSession session) {
 
-    populateMatterTypeDropdown(model, application.getCategoryOfLaw().getId());
-
     if (ACTION_ADD.equals(action)) {
       final ProceedingFlowFormData proceedingFlow = new ProceedingFlowFormData(action);
 
+      populateMatterTypeDropdown(model, application);
       model.addAttribute(PROCEEDING_FLOW_FORM_DATA, proceedingFlow);
       model.addAttribute("matterTypeDetails", proceedingFlow.getMatterTypeDetails());
 
@@ -392,6 +400,8 @@ public class EditProceedingsAndCostsSectionController {
 
       final ProceedingFlowFormData proceedingFlow =
           proceedingAndCostsMapper.toProceedingFlow(proceeding, null);
+
+      populateMatterTypeDropdown(model, application);
 
       // set orderTypeRequired flag if typeOfOrder is not null
       Optional.ofNullable(proceeding.getTypeOfOrder().getId())
@@ -419,7 +429,7 @@ public class EditProceedingsAndCostsSectionController {
    * @param session The HTTP session.
    * @return A redirect instruction to the proceeding type view.
    */
-  @PostMapping("/{caseContext}/proceedings/{action}/matter-type")
+  @PostMapping("/{caseContext}/proceedings/{action:add|edit}/matter-type")
   public String proceedingsActionMatterTypePost(
       @PathVariable("caseContext") final CaseContext caseContext,
       @SessionAttribute(APPLICATION) final ApplicationDetail application,
@@ -435,7 +445,7 @@ public class EditProceedingsAndCostsSectionController {
 
     if (bindingResult.hasErrors()) {
       model.addAttribute(PROCEEDING_FLOW_FORM_DATA, proceedingFlow);
-      populateMatterTypeDropdown(model, application.getCategoryOfLaw().getId());
+      populateMatterTypeDropdown(model, application);
       return "application/proceedings-matter-type";
     }
 
@@ -468,16 +478,58 @@ public class EditProceedingsAndCostsSectionController {
    * Populates the matter type dropdown for the proceedings form.
    *
    * @param model The Model object to add attributes to for the view.
-   * @param categoryOfLaw The category of law to fetch the matter types for.
+   * @param application The application details.
    */
-  private void populateMatterTypeDropdown(final Model model, final String categoryOfLaw) {
+  private void populateMatterTypeDropdown(final Model model, final ApplicationDetail application) {
+
+    model.addAttribute("matterTypes", Collections.emptyList());
+    model.addAttribute("matterTypeOptionsAvailable", false);
+    model.addAttribute("matterTypeContextMissing", false);
+
+    final String categoryOfLaw = getCategoryOfLawCode(application);
+    final String applicationType = getApplicationTypeId(application);
+    if (!lookupService.hasRequiredAvailableProceedingsContext(
+        categoryOfLaw, application.getLarScopeFlag(), applicationType)) {
+      log.warn(
+          "Cannot display matter types because required application selection context is incomplete");
+      model.addAttribute("matterTypeContextMissing", true);
+      return;
+    }
 
     final List<MatterTypeLookupValueDetail> matterTypes =
         Optional.ofNullable(lookupService.getMatterTypes(categoryOfLaw).block())
             .map(MatterTypeLookupDetail::getContent)
             .orElse(Collections.emptyList());
+    final List<MatterTypeLookupValueDetail> candidateMatterTypes =
+        matterTypes.stream()
+            .filter(Objects::nonNull)
+            .filter(matterType -> matterType.getMatterType() != null)
+            .filter(matterType -> !matterType.getMatterType().isBlank())
+            .toList();
 
-    model.addAttribute("matterTypes", matterTypes);
+    final Set<String> matterTypesWithProceedings =
+        Flux.fromIterable(candidateMatterTypes)
+            .flatMap(
+                matterType ->
+                    lookupService
+                        .hasAvailableProceedings(
+                            categoryOfLaw,
+                            matterType.getMatterType(),
+                            application.getAmendment(),
+                            application.getLarScopeFlag(),
+                            applicationType)
+                        .filter(Boolean.TRUE::equals)
+                        .map(available -> matterType.getMatterType()),
+                MATTER_TYPE_LOOKUP_CONCURRENCY)
+            .collect(Collectors.toSet())
+            .block();
+
+    final List<MatterTypeLookupValueDetail> availableMatterTypes =
+        candidateMatterTypes.stream()
+            .filter(matterType -> matterTypesWithProceedings.contains(matterType.getMatterType()))
+            .toList();
+    model.addAttribute("matterTypes", availableMatterTypes);
+    model.addAttribute("matterTypeOptionsAvailable", !availableMatterTypes.isEmpty());
   }
 
   /**
@@ -489,7 +541,7 @@ public class EditProceedingsAndCostsSectionController {
    * @param model The Model object to add attributes to for the view.
    * @return The name of the view to be rendered.
    */
-  @GetMapping("/{caseContext}/proceedings/{action}/proceeding-type")
+  @GetMapping("/{caseContext}/proceedings/{action:add|edit}/proceeding-type")
   public String proceedingsActionProceedingType(
       @PathVariable("caseContext") final CaseContext caseContext,
       @SessionAttribute(PROCEEDING_FLOW_FORM_DATA) final ProceedingFlowFormData proceedingFlow,
@@ -518,7 +570,7 @@ public class EditProceedingsAndCostsSectionController {
    * @param session The HTTP session.
    * @return A redirect instruction to the proceedings further details view.
    */
-  @PostMapping("/{caseContext}/proceedings/{action}/proceeding-type")
+  @PostMapping("/{caseContext}/proceedings/{action:add|edit}/proceeding-type")
   public String proceedingsActionProceedingTypePost(
       @PathVariable("caseContext") final CaseContext caseContext,
       @SessionAttribute(APPLICATION) final ApplicationDetail application,
@@ -574,25 +626,33 @@ public class EditProceedingsAndCostsSectionController {
    */
   private void populateProceedingTypeDropdown(
       final Model model, final ApplicationDetail application, final String matterType) {
-
-    final List<uk.gov.laa.ccms.data.model.ProceedingDetail> proceedingDetails =
-        Optional.ofNullable(
-                lookupService
-                    .getAvailableProceedings(
-                        Optional.ofNullable(application.getCategoryOfLaw())
-                            .map(StringDisplayValue::getId)
-                            .orElse(null),
-                        matterType,
-                        application.getAmendment(),
-                        application.getLarScopeFlag(),
-                        Optional.ofNullable(application.getApplicationType())
-                            .map(applicationType -> applicationType.getId())
-                            .orElse(null))
-                    .block())
+    model.addAttribute(
+        "proceedingTypes",
+        Optional.ofNullable(findAvailableProceedings(application, matterType).block())
             .map(ProceedingDetails::getContent)
-            .orElse(Collections.emptyList());
+            .orElse(Collections.emptyList()));
+  }
 
-    model.addAttribute("proceedingTypes", proceedingDetails);
+  private Mono<ProceedingDetails> findAvailableProceedings(
+      final ApplicationDetail application, final String matterType) {
+    return lookupService.getAvailableProceedings(
+        getCategoryOfLawCode(application),
+        matterType,
+        application.getAmendment(),
+        application.getLarScopeFlag(),
+        getApplicationTypeId(application));
+  }
+
+  private String getCategoryOfLawCode(final ApplicationDetail application) {
+    return Optional.ofNullable(application.getCategoryOfLaw())
+        .map(StringDisplayValue::getId)
+        .orElse(null);
+  }
+
+  private String getApplicationTypeId(final ApplicationDetail application) {
+    return Optional.ofNullable(application.getApplicationType())
+        .map(applicationType -> applicationType.getId())
+        .orElse(null);
   }
 
   /**
@@ -604,7 +664,7 @@ public class EditProceedingsAndCostsSectionController {
    * @param model The Model object to add attributes to for the view.
    * @return The name of the view to be rendered.
    */
-  @GetMapping("/{caseContext}/proceedings/{action}/further-details")
+  @GetMapping("/{caseContext}/proceedings/{action:add|edit}/further-details")
   public String proceedingsActionFurtherDetails(
       @PathVariable("caseContext") final CaseContext caseContext,
       @SessionAttribute(PROCEEDING_FLOW_FORM_DATA) ProceedingFlowFormData proceedingFlow,
@@ -654,7 +714,7 @@ public class EditProceedingsAndCostsSectionController {
    * @param session The HTTP session.
    * @return A redirect instruction to the proceedings confirm view.
    */
-  @PostMapping("/{caseContext}/proceedings/{action}/further-details")
+  @PostMapping("/{caseContext}/proceedings/{action:add|edit}/further-details")
   public String proceedingsActionFurtherDetailsPost(
       @PathVariable("caseContext") final CaseContext caseContext,
       @SessionAttribute(APPLICATION) final ApplicationDetail application,
@@ -790,7 +850,7 @@ public class EditProceedingsAndCostsSectionController {
    * @param session The HTTP session.
    * @return The name of the view to be rendered.
    */
-  @GetMapping("/{caseContext}/proceedings/{action}/confirm")
+  @GetMapping("/{caseContext}/proceedings/{action:add|edit}/confirm")
   public String proceedingsActionConfirm(
       @PathVariable("caseContext") final CaseContext caseContext,
       @SessionAttribute(APPLICATION) final ApplicationDetail application,
@@ -907,7 +967,7 @@ public class EditProceedingsAndCostsSectionController {
    * @param session The HTTP session.
    * @return A redirect instruction to the proceedings and costs view.
    */
-  @PostMapping("/{caseContext}/proceedings/{action}/confirm")
+  @PostMapping("/{caseContext}/proceedings/{action:add|edit}/confirm")
   public String proceedingsActionConfirmPost(
       @PathVariable("caseContext") final CaseContext caseContext,
       @SessionAttribute(APPLICATION) final ApplicationDetail application,
@@ -973,6 +1033,7 @@ public class EditProceedingsAndCostsSectionController {
         proceeding.getStatus().setDisplayValue(STATUS_DISPLAY_VALUE_UPDATED);
       }
 
+      requireProceedingOfOpenApplication(proceeding.getId(), session);
       applicationService.updateProceeding(proceeding, user);
     }
 
@@ -1086,7 +1147,7 @@ public class EditProceedingsAndCostsSectionController {
    * @param bindingResult the result of form validation.
    * @return the redirect URL for the prior authority details page.
    */
-  @PostMapping("/{caseContext}/prior-authorities/{action}/type")
+  @PostMapping("/{caseContext}/prior-authorities/{action:add|edit}/type")
   public String priorAuthorityTypePost(
       @PathVariable("caseContext") final CaseContext caseContext,
       @PathVariable("action") final String priorAuthorityAction,
@@ -1125,7 +1186,7 @@ public class EditProceedingsAndCostsSectionController {
    * @param model the model for adding attributes to the view.
    * @return the view name for prior authority details.
    */
-  @GetMapping("/{caseContext}/prior-authorities/{action}/details")
+  @GetMapping("/{caseContext}/prior-authorities/{action:add|edit}/details")
   public String priorAuthorityDetails(
       @PathVariable("caseContext") final CaseContext caseContext,
       @PathVariable("action") final String priorAuthorityAction,
@@ -1165,7 +1226,7 @@ public class EditProceedingsAndCostsSectionController {
    * @param bindingResult the result of form validation.
    * @return the redirect URL for the next step or back to details on error.
    */
-  @PostMapping("/{caseContext}/prior-authorities/{action}/details")
+  @PostMapping("/{caseContext}/prior-authorities/{action:add|edit}/details")
   public String priorAuthorityDetailsPost(
       @PathVariable("caseContext") final CaseContext caseContext,
       @PathVariable("action") final String priorAuthorityAction,
@@ -1176,7 +1237,8 @@ public class EditProceedingsAndCostsSectionController {
       @Validated @ModelAttribute("priorAuthorityDetails")
           final PriorAuthorityDetailsFormData priorAuthorityDetails,
       final BindingResult bindingResult,
-      final Model model) {
+      final Model model,
+      final HttpSession session) {
 
     proceedingAndCostsMapper.toPriorAuthorityDetailsFormData(
         priorAuthorityDetails, priorAuthorityFlow);
@@ -1203,6 +1265,7 @@ public class EditProceedingsAndCostsSectionController {
     if (ACTION_ADD.equals(priorAuthorityAction)) {
       applicationService.addPriorAuthority(applicationId, priorAuthority, user);
     } else {
+      requirePriorAuthorityOfOpenApplication(priorAuthority.getId(), session);
       applicationService.updatePriorAuthority(priorAuthority, user);
     }
 
@@ -1385,21 +1448,49 @@ public class EditProceedingsAndCostsSectionController {
   public String priorAuthorityRemovePost(
       @PathVariable("caseContext") final CaseContext caseContext,
       @PathVariable("prior-authority-id") final int priorAuthorityId,
-      @SessionAttribute(APPLICATION_PRIOR_AUTHORITIES)
-          final List<PriorAuthorityDetail> priorAuthorities,
-      @SessionAttribute(USER_DETAILS) final UserDetail user) {
+      @SessionAttribute(USER_DETAILS) final UserDetail user,
+      final HttpSession session) {
 
-    // existence check
-    final boolean exists =
-        priorAuthorities.stream().anyMatch(pa -> pa.getId().equals(priorAuthorityId));
-
-    if (!exists) {
-      throw new CaabApplicationException("No prior authority found with id: " + priorAuthorityId);
-    }
+    requirePriorAuthorityOfOpenApplication(priorAuthorityId, session);
 
     applicationService.deletePriorAuthority(priorAuthorityId, user);
 
     return "redirect:/%s/proceedings-and-costs#prior-authority"
         .formatted(caseContext.getPathValue());
+  }
+
+  /** Checked against the application now open, not state kept from whichever was open before. */
+  private void requirePriorAuthorityOfOpenApplication(
+      final Integer priorAuthorityId, final HttpSession session) {
+    final boolean belongs =
+        Optional.ofNullable(openApplication(session).getPriorAuthorities())
+            .orElse(Collections.emptyList())
+            .stream()
+            .anyMatch(pa -> pa.getId().equals(priorAuthorityId));
+    if (!belongs) {
+      throw new AccessDeniedException(
+          "Prior authority %s is not part of the open application".formatted(priorAuthorityId));
+    }
+  }
+
+  private void requireProceedingOfOpenApplication(
+      final Integer proceedingId, final HttpSession session) {
+    final boolean belongs =
+        Optional.ofNullable(openApplication(session).getProceedings())
+            .orElse(Collections.emptyList())
+            .stream()
+            .anyMatch(proceeding -> Objects.equals(proceeding.getId(), proceedingId));
+    if (!belongs) {
+      throw new AccessDeniedException(
+          "Proceeding %s is not part of the open application".formatted(proceedingId));
+    }
+  }
+
+  private ApplicationDetail openApplication(final HttpSession session) {
+    return Optional.ofNullable(
+            applicationService
+                .getApplication(String.valueOf(session.getAttribute(APPLICATION_ID)))
+                .block())
+        .orElseThrow(() -> new CaabApplicationException("Failed to retrieve application"));
   }
 }

@@ -105,6 +105,9 @@ public class SessionConstants {
   /** Session attribute used to keep track of the application. */
   public static final String APPLICATION = "caseApplication";
 
+  /** The application of the means reassessment under way, held only while that journey is. */
+  public static final String MEANS_REASSESSMENT_APPLICATION = "meansReassessmentApplication";
+
   /** Session attribute used to keep track of the application details for submission. */
   public static final String APPLICATION_DETAILS = "applicationDetails";
 
@@ -270,13 +273,6 @@ public class SessionConstants {
 
   /** Session attribute for in-progress proceeding outcome form data. */
   public static final String PROCEEDING_OUTCOME_FORM_DATA = "proceedingOutcomeFormData";
-
-  /**
-   * Base session attribute name for pre-certificate and legal help costs form data. Actual per-case
-   * session key is this value + ":" + caseReferenceNumber.
-   */
-  public static final String PRE_CERTIFICATE_AND_LEGAL_HELP_COSTS_FORM_DATA =
-      "preCertificateAndLegalHelpCostsFormData";
 
   /** Session attribute for keeping track of undertaking minimum. */
   public static final String UNDERTAKING_MINIMUM = "undertakingMinimum";

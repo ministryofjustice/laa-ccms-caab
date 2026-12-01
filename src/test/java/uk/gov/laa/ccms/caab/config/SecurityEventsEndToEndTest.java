@@ -69,19 +69,112 @@ class SecurityEventsEndToEndTest {
   }
 
   @Test
-  void aRouteTheUserLacksTheFunctionForIsRefusedAndLoggedAsADenial() throws Exception {
-    int status =
+  void securityHeadersDependOnTransport() throws Exception {
+    var secure =
         mockMvc
-            .perform(get("/case/overview").with(user("jane").authorities()))
+            .perform(get("/home").secure(true).with(user("jane").authorities()))
             .andReturn()
-            .getResponse()
-            .getStatus();
+            .getResponse();
+    assertThat(secure.getHeader("Strict-Transport-Security"))
+        .isEqualTo("max-age=31536000 ; includeSubDomains");
+    assertThat(secure.getHeader("Referrer-Policy")).isEqualTo("strict-origin-when-cross-origin");
+    assertThat(secure.getHeader("Permissions-Policy"))
+        .isEqualTo("camera=(), microphone=(), geolocation=(), payment=(), usb=()");
+    assertThat(secure.getHeader("X-Frame-Options")).isEqualTo("SAMEORIGIN");
+    var insecure =
+        mockMvc.perform(get("/home").with(user("jane").authorities())).andReturn().getResponse();
+    assertThat(insecure.getHeader("Strict-Transport-Security")).isNull();
+  }
 
-    assertThat(status).isEqualTo(403);
+  @Test
+  void aRouteTheUserLacksTheFunctionForIsRefusedAndLoggedAsADenial() throws Exception {
+    // A refused page load is returned to a page the user may see, as the legacy PUI does, so the
+    // refusal shows as a redirect rather than a 403.
+    MvcResult refused =
+        mockMvc.perform(get("/case/overview").with(user("jane").authorities())).andReturn();
+
+    assertThat(refused.getResponse().getStatus()).isEqualTo(302);
+    assertThat(refused.getResponse().getRedirectedUrl()).isEqualTo("/home");
     assertThat(eventTypes()).contains("AUTHORIZATION_DENIED");
     assertThat(keyValue("AUTHORIZATION_DENIED", "event_detail")).isEqualTo("GET /case/overview");
     org.mockito.Mockito.verify(puiMetricService)
         .incrementSecurityEvents("AUTHORIZATION_DENIED", "DENIED");
+  }
+
+  @org.junit.jupiter.params.ParameterizedTest
+  @org.junit.jupiter.params.provider.ValueSource(strings = {"submit", "discharge"})
+  void outcomeSubmissionRoutesRequireSubmitOutcomeAndCsrf(String destination) throws Exception {
+    final String path = "/case/outcome-and-awards/" + destination;
+    final var csrf =
+        org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors
+            .csrf();
+    // An outcome is submitted from an open case, so VC is held alongside SUBOUT and POD.
+    final var submitter =
+        user("jane")
+            .authorities(
+                new org.springframework.security.core.authority.SimpleGrantedAuthority("VC"),
+                new org.springframework.security.core.authority.SimpleGrantedAuthority("SUBOUT"),
+                new org.springframework.security.core.authority.SimpleGrantedAuthority("POD"));
+    // A refused page load is returned to a page the user may see, so it redirects.
+    mockMvc
+        .perform(post(path).with(user("jane").authorities()).with(csrf))
+        .andExpect(
+            org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl(
+                "/home"));
+    mockMvc
+        .perform(
+            post(path)
+                .with(submitter)
+                .with(
+                    org.springframework.security.test.web.servlet.request
+                        .SecurityMockMvcRequestPostProcessors.csrf()
+                        .useInvalidToken()))
+        .andExpect(
+            org.springframework.test.web.servlet.result.MockMvcResultMatchers.status()
+                .isForbidden());
+    // This harness has no controller: reaching 404 proves the security chain allowed the request.
+    mockMvc
+        .perform(post(path).with(submitter).with(csrf))
+        .andExpect(
+            org.springframework.test.web.servlet.result.MockMvcResultMatchers.status()
+                .isNotFound());
+  }
+
+  @org.junit.jupiter.params.ParameterizedTest
+  @org.junit.jupiter.params.provider.CsvSource({
+    "submit, SUBOUT, 302",
+    "submit, SUBOUT PO, 404",
+    "submit, POD, 302",
+    "submit, VO, 302",
+    "submit, SUBOUT POD, 404",
+    "discharge, SUBOUT, 302",
+    "discharge, SUBOUT PO, 302",
+    "discharge, POD, 302",
+    "discharge, VO, 302",
+    "discharge, SUBOUT POD, 404"
+  })
+  void outcomeJourneyEnforcesLegacyPermissionsForGetAndPost(
+      String destination, String functions, int expectedStatus) throws Exception {
+    // Outcome pages are reached from an open case, so every user here holds VC; the outcome flow
+    // also needs PO or POD. A refused page load redirects (302) rather than returning a 403.
+    final var authorities =
+        java.util.stream.Stream.concat(
+                java.util.stream.Stream.of("VC"), java.util.Arrays.stream(functions.split(" ")))
+            .map(org.springframework.security.core.authority.SimpleGrantedAuthority::new)
+            .toList();
+    final String path = "/case/outcome-and-awards/" + destination;
+    for (final var request : List.of(get(path), post(path))) {
+      mockMvc
+          .perform(
+              request
+                  .with(user("jane").authorities(authorities))
+                  .with(
+                      org.springframework.security.test.web.servlet.request
+                          .SecurityMockMvcRequestPostProcessors.csrf()))
+          .andExpect(
+              org.springframework.test.web.servlet.result.MockMvcResultMatchers.status()
+                  .is(expectedStatus));
+    }
   }
 
   @org.junit.jupiter.params.ParameterizedTest
@@ -95,27 +188,27 @@ class SecurityEventsEndToEndTest {
   })
   void theNotificationDownloadRoutesNeedTheirOwnFunction(
       String path, String function, boolean refused) throws Exception {
-    var authorities =
-        function == null
-            ? new org.springframework.security.core.GrantedAuthority[0]
-            : new org.springframework.security.core.GrantedAuthority[] {
-              new org.springframework.security.core.authority.SimpleGrantedAuthority(
-                  uk.gov.laa.ccms.caab.config.UserRole.valueOf(
-                          "ATT".equals(function) ? "VIEW_NOTIFICATION_ATTACHMENT" : function)
-                      .getCode())
-            };
+    // Every notification page also needs NOT, which opens the notification.
+    var authorities = new java.util.ArrayList<org.springframework.security.core.GrantedAuthority>();
+    authorities.add(
+        new org.springframework.security.core.authority.SimpleGrantedAuthority(
+            uk.gov.laa.ccms.caab.config.UserRole.VIEW_NOTIFICATIONS.getCode()));
+    if (function != null) {
+      authorities.add(
+          new org.springframework.security.core.authority.SimpleGrantedAuthority(
+              uk.gov.laa.ccms.caab.config.UserRole.valueOf(
+                      "ATT".equals(function) ? "VIEW_NOTIFICATION_ATTACHMENT" : function)
+                  .getCode()));
+    }
 
-    int status =
-        mockMvc
-            .perform(get(path).with(user("jane").authorities(authorities)))
-            .andReturn()
-            .getResponse()
-            .getStatus();
+    MvcResult result =
+        mockMvc.perform(get(path).with(user("jane").authorities(authorities))).andReturn();
 
+    // A refused page load is returned to a page the user may see rather than given a 403.
     if (refused) {
-      assertThat(status).isEqualTo(403);
+      assertThat(result.getResponse().getRedirectedUrl()).isEqualTo("/home");
     } else {
-      assertThat(status).isNotEqualTo(403);
+      assertThat(result.getResponse().getRedirectedUrl()).isNotEqualTo("/home");
     }
   }
 
@@ -127,16 +220,14 @@ class SecurityEventsEndToEndTest {
       })
   void aHeadRequestToTheDownloadRoutesIsRefusedLikeAGetWithoutTheFunction(String path)
       throws Exception {
-    int status =
+    MvcResult result =
         mockMvc
             .perform(
                 org.springframework.test.web.servlet.request.MockMvcRequestBuilders.head(path)
                     .with(user("jane").authorities()))
-            .andReturn()
-            .getResponse()
-            .getStatus();
+            .andReturn();
 
-    assertThat(status).isEqualTo(403);
+    assertThat(result.getResponse().getRedirectedUrl()).isEqualTo("/home");
   }
 
   @Test

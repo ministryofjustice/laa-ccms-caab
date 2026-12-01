@@ -5,6 +5,7 @@ import static uk.gov.laa.ccms.caab.constants.ApplicationConstants.AWARD_TYPE_FIN
 import static uk.gov.laa.ccms.caab.constants.ApplicationConstants.AWARD_TYPE_LAND;
 import static uk.gov.laa.ccms.caab.constants.ApplicationConstants.AWARD_TYPE_OTHER_ASSET;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -19,6 +20,7 @@ import org.springframework.lang.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 import reactor.core.publisher.Mono;
+import uk.gov.laa.ccms.caab.bean.PreCertificateAndLegalHelpCostsFormData;
 import uk.gov.laa.ccms.caab.bean.award.CostAwardFormData;
 import uk.gov.laa.ccms.caab.bean.opponent.IndividualLiablePartyFlow;
 import uk.gov.laa.ccms.caab.bean.opponent.IndividualOpponentFormData;
@@ -30,6 +32,7 @@ import uk.gov.laa.ccms.caab.mapper.CostAwardMapper;
 import uk.gov.laa.ccms.caab.mapper.LiablePartiesDisplayMapper;
 import uk.gov.laa.ccms.caab.mapper.OpponentMapper;
 import uk.gov.laa.ccms.caab.model.BaseAwardDetail;
+import uk.gov.laa.ccms.caab.model.CaseOutcomeCostsRequest;
 import uk.gov.laa.ccms.caab.model.CaseOutcomeDetail;
 import uk.gov.laa.ccms.caab.model.CostAwardDetail;
 import uk.gov.laa.ccms.caab.model.FinancialAwardDetail;
@@ -55,6 +58,32 @@ public class CaseOutcomeService {
   private final LiablePartiesDisplayMapper liablePartiesDisplayMapper;
   private final CostAwardMapper costAwardMapper;
   private final OpponentMapper opponentMapper;
+
+  /** Saves validated costs on Next without replacing the outcome or its children. */
+  public void updatePreCertificateAndLegalHelpCosts(
+      final String caseReferenceNumber,
+      final Integer providerId,
+      final PreCertificateAndLegalHelpCostsFormData form,
+      final String loginId) {
+    final CaseOutcomeDetail outcome = requireCaseOutcome(caseReferenceNumber, providerId);
+    final var details =
+        new CaseOutcomeCostsRequest()
+            .caseReferenceNumber(caseReferenceNumber)
+            .providerId(String.valueOf(providerId))
+            .preCertificateCosts(costAmount(form.getPreCertificateCosts()))
+            .legalCosts(costAmount(form.getLegalHelpCosts()))
+            .officeCode(
+                StringUtils.hasText(form.getOfficeCode()) ? form.getOfficeCode().trim() : null)
+            .uniqueFileNo(
+                StringUtils.hasText(form.getUniqueFileNumber())
+                    ? form.getUniqueFileNumber().trim()
+                    : null);
+    caabApiClient.updateCaseOutcomeCosts(outcome.getId(), loginId, details).block();
+  }
+
+  private BigDecimal costAmount(final String value) {
+    return StringUtils.hasText(value) ? new BigDecimal(value.trim()) : BigDecimal.ZERO;
+  }
 
   /** Loads both pages of an editable individual linked to the requested award. */
   public IndividualLiablePartyFlow getIndividualLiableParty(
@@ -138,8 +167,7 @@ public class CaseOutcomeService {
     final var award = requireAward(outcome, awardTypeForPath(awardPath), awardId);
     final var opponents =
         caabApiClient
-            .getAwardLiableParties(
-                requireCaseOutcomeId(outcome, caseReference), award.getAwardType(), awardId)
+            .getAwardLiableParties(outcome.getId(), award.getAwardType(), awardId)
             .blockOptional()
             .orElseThrow(() -> new CaabApplicationException("Failed to retrieve award parties"));
     final var opponent =
@@ -200,12 +228,7 @@ public class CaseOutcomeService {
     final var opponent = opponentMapper.toIndividualOpponent(contact);
     opponentMapper.updateIndividualOtherDetails(other, opponent);
     caabApiClient
-        .createAwardLiableParty(
-            requireCaseOutcomeId(outcome, caseReference),
-            award.getAwardType(),
-            awardId,
-            loginId,
-            opponent)
+        .createAwardLiableParty(outcome.getId(), award.getAwardType(), awardId, loginId, opponent)
         .block();
   }
 
@@ -218,19 +241,21 @@ public class CaseOutcomeService {
       final String loginId) {
     final CaseOutcomeDetail caseOutcome = requireCaseOutcome(caseReferenceNumber, providerId);
     requireAward(caseOutcome, awardType, awardId);
-    caabApiClient
-        .deleteAward(
-            requireCaseOutcomeId(caseOutcome, caseReferenceNumber), awardType, awardId, loginId)
-        .block();
+    caabApiClient.deleteAward(caseOutcome.getId(), awardType, awardId, loginId).block();
   }
 
-  private CaseOutcomeDetail requireCaseOutcome(
+  /** Retrieves an existing provider-scoped outcome with the id required by its editing journeys. */
+  public CaseOutcomeDetail requireCaseOutcome(
       final String caseReferenceNumber, final Integer providerId) {
-    return getCaseOutcome(caseReferenceNumber, providerId)
-        .orElseThrow(
-            () ->
-                new IllegalStateException(
-                    "No case outcome exists for case reference number: " + caseReferenceNumber));
+    final CaseOutcomeDetail outcome =
+        getCaseOutcome(caseReferenceNumber, providerId)
+            .orElseThrow(
+                () ->
+                    new IllegalStateException(
+                        "No case outcome exists for case reference number: "
+                            + caseReferenceNumber));
+    requireCaseOutcomeId(outcome, caseReferenceNumber);
+    return outcome;
   }
 
   private BaseAwardDetail requireAward(
@@ -337,56 +362,57 @@ public class CaseOutcomeService {
   }
 
   /**
-   * Links opponents to an award as liable or interested parties, one at a time. Existing opponents
-   * are linked by id, which the API treats as a no-op if already linked; opponents without a CAAB
-   * id are created and linked in one step. The callback is invoked as soon as each creation
-   * succeeds, so earlier creations are still reported if a later link fails.
+   * Links opponents to an award as liable or interested parties, one at a time, via the
+   * create-or-reuse endpoint. Candidates sourced from the party list carry, at most, an
+   * application-scoped CAAB id, which cannot be used to link directly to a different,
+   * case-outcome-scoped opponent record, so every opponent is submitted with its CAAB id cleared;
+   * the API reuses an existing outcome opponent with a matching EBS id rather than creating a
+   * duplicate. The callback is invoked as soon as each one succeeds, so earlier successes are still
+   * reported if a later one fails.
    *
    * @param caseReferenceNumber the case reference number
    * @param providerId the provider id
    * @param awardPath the award type's URL path segment
    * @param awardId the award to link the parties to
-   * @param existingOpponentIds the ids of existing opponents to link
-   * @param newOpponents the opponents without a CAAB id to create and link
+   * @param opponents the case/application opponents selected to add
    * @param loginId the login id of the user performing the update
-   * @param onNewOpponentCreated invoked with each new opponent once created and linked
+   * @param onOpponentLinked invoked with each opponent once created or reused and linked
    */
   public void addLiableParties(
       final String caseReferenceNumber,
       final Integer providerId,
       final String awardPath,
       final Integer awardId,
-      final List<Integer> existingOpponentIds,
-      final List<OpponentDetail> newOpponents,
+      final List<OpponentDetail> opponents,
       final String loginId,
-      final Consumer<OpponentDetail> onNewOpponentCreated) {
-    final List<Integer> opponentIds =
-        Optional.ofNullable(existingOpponentIds).orElse(List.of()).stream()
-            .filter(Objects::nonNull)
-            .distinct()
-            .toList();
-    final List<OpponentDetail> opponents =
-        Optional.ofNullable(newOpponents).orElse(List.of()).stream()
-            .filter(Objects::nonNull)
-            .toList();
-    if (opponentIds.isEmpty() && opponents.isEmpty()) {
+      final Consumer<OpponentDetail> onOpponentLinked) {
+    final List<OpponentDetail> selected =
+        Optional.ofNullable(opponents).orElse(List.of()).stream().filter(Objects::nonNull).toList();
+    if (selected.isEmpty()) {
       return;
     }
-    final Integer caseOutcomeId =
-        requireCaseOutcomeId(
-            requireCaseOutcome(caseReferenceNumber, providerId), caseReferenceNumber);
+    final Integer caseOutcomeId = requireCaseOutcome(caseReferenceNumber, providerId).getId();
     final String awardType = awardTypeForPath(awardPath);
-    for (final Integer opponentId : opponentIds) {
+    for (final OpponentDetail opponent : selected) {
       caabApiClient
-          .addAwardLiableParty(caseOutcomeId, awardType, awardId, opponentId, loginId)
+          .createAwardLiableParty(
+              caseOutcomeId, awardType, awardId, loginId, copyOpponentForAwardLink(opponent))
           .block();
+      onOpponentLinked.accept(opponent);
     }
-    for (final OpponentDetail opponent : opponents) {
-      caabApiClient
-          .createAwardLiableParty(caseOutcomeId, awardType, awardId, loginId, opponent)
-          .block();
-      onNewOpponentCreated.accept(opponent);
-    }
+  }
+
+  /**
+   * Clears the CAAB id before an opponent is submitted to the create-or-reuse endpoint. The id on a
+   * party-list candidate is application-scoped, not case-outcome-scoped, so it must never be sent
+   * as-is; the source opponent is left untouched since it may still be referenced elsewhere in the
+   * session.
+   */
+  private OpponentDetail copyOpponentForAwardLink(final OpponentDetail source) {
+    final OpponentDetail copy = new OpponentDetail();
+    BeanUtils.copyProperties(source, copy);
+    copy.setId(null);
+    return copy;
   }
 
   /**
@@ -711,14 +737,7 @@ public class CaseOutcomeService {
       final String loginId) {
     final CaseOutcomeDetail outcome = requireCaseOutcome(caseReferenceNumber, providerId);
     requireAward(outcome, awardType, awardId);
-    caabApiClient
-        .upsertRecovery(
-            requireCaseOutcomeId(outcome, caseReferenceNumber),
-            awardType,
-            awardId,
-            loginId,
-            recovery)
-        .block();
+    caabApiClient.upsertRecovery(outcome.getId(), awardType, awardId, loginId, recovery).block();
   }
 
   /**
