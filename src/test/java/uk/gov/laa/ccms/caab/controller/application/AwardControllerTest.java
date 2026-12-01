@@ -483,8 +483,7 @@ class AwardControllerTest {
               eq("land"),
               eq(7),
               eq(List.of(existing.opponent(), newFirst.opponent())),
-              eq(user.getLoginId()),
-              any());
+              eq(user.getLoginId()));
       assertThat(createdEbsIds()).isEmpty();
     }
 
@@ -514,7 +513,7 @@ class AwardControllerTest {
                 throw new CaabApplicationException("failed");
               })
           .when(caseOutcomeService)
-          .addLiableParties(any(), any(), any(), any(), any(), any(), any());
+          .addLiableParties(any(), any(), any(), any(), any(), any());
 
       assertThat(mockMvc.perform(submit("ebs-E1", "ebs-E2")))
           .hasViewName("application/party-list-screen")
@@ -539,7 +538,7 @@ class AwardControllerTest {
                 throw new CaabApiClientException("failed");
               })
           .when(caseOutcomeService)
-          .addLiableParties(any(), any(), any(), any(), any(), any(), any());
+          .addLiableParties(any(), any(), any(), any(), any(), any());
 
       assertThat(mockMvc.perform(submit("ebs-E1", "ebs-E2")))
           .hasViewName("application/party-list-screen")

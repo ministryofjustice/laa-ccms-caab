@@ -905,8 +905,7 @@ public class AwardController {
           awardPath,
           awardId,
           toSubmit,
-          user.getLoginId(),
-          created -> {});
+          user.getLoginId());
     } catch (final RuntimeException ex) {
       log.warn("Failed to add liable parties to award {}", awardId, ex);
       releaseCreatedEbsIds(session, awardKey, claimedEbsIds);
