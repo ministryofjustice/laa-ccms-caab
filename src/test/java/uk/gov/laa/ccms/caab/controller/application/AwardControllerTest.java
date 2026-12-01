@@ -239,6 +239,22 @@ class AwardControllerTest {
           .removePartyFromAward("300000001", 123, "land", 7, 101, "testLoginId");
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"GET", "POST"})
+    void readOnlyCaseCannotLoadOrConfirmPartyRemoval(String method) {
+      ebsCase.setAvailableFunctions(List.of(FunctionConstants.VIEW_CASE_OUTCOME));
+      MockHttpServletRequestBuilder request =
+          "GET".equals(method)
+              ? get("/case/outcome-and-awards/land/7/liable-parties/101/remove")
+              : post("/case/outcome-and-awards/land/7/liable-parties/101/remove");
+
+      assertThat(
+              mockMvc.perform(request.sessionAttr(CASE, ebsCase).sessionAttr(USER_DETAILS, user)))
+          .hasStatus3xxRedirection()
+          .hasRedirectedUrl("/case/outcome-and-awards");
+      verifyNoInteractions(caseOutcomeService);
+    }
+
     @Test
     void unsupportedAwardHasNoRoute() {
       assertThat(mockMvc.perform(get("/case/outcome-and-awards/unknown/7/liable-parties")))
@@ -357,7 +373,7 @@ class AwardControllerTest {
     @BeforeEach
     void stubCandidates() {
       lenient()
-          .when(partyListService.getCandidates(any(), any(), any(), any(), any(), any()))
+          .when(partyListService.getCandidates(any(), any(), any(), any(), any()))
           .thenReturn(List.of(added, existing, newFirst, newSecond));
       lenient()
           .when(partyListService.toRows(any()))
@@ -398,7 +414,7 @@ class AwardControllerTest {
           .containsEntry("awardPath", "land")
           .containsEntry("awardId", 7);
 
-      verify(partyListService).getCandidates(ebsCase, null, 123, "land", 7, Set.of());
+      verify(partyListService).getCandidates(ebsCase, null, 123, "land", 7);
     }
 
     @Test
@@ -455,7 +471,7 @@ class AwardControllerTest {
     }
 
     @Test
-    @DisplayName("Should link existing parties, create new ones and remember their EBS ids")
+    @DisplayName("Should submit the selected parties and release their claims once added")
     void addsSelectedParties() {
       assertThat(mockMvc.perform(submit("id-1", "ebs-E1")))
           .hasRedirectedUrl("/case/outcome-and-awards/land/7/liable-parties");
@@ -469,15 +485,7 @@ class AwardControllerTest {
               eq(List.of(existing.opponent(), newFirst.opponent())),
               eq(user.getLoginId()),
               any());
-      assertThat(createdEbsIds()).containsExactlyInAnyOrder("E-EXIST", "E1");
-
-      mockMvc.perform(
-          get(PARTY_LIST_URL)
-              .session(session)
-              .sessionAttr(CASE, ebsCase)
-              .sessionAttr(USER_DETAILS, user));
-      verify(partyListService)
-          .getCandidates(ebsCase, null, 123, "land", 7, Set.of("E-EXIST", "E1"));
+      assertThat(createdEbsIds()).isEmpty();
     }
 
     @Test
@@ -497,8 +505,8 @@ class AwardControllerTest {
     }
 
     @Test
-    @DisplayName("Should release the claims of parties not created when adding fails")
-    void releasesUncreatedClaimsOnFailure() {
+    @DisplayName("Should release every claim when adding fails")
+    void releasesClaimsOnFailure() {
       doAnswer(
               invocation -> {
                 final Consumer<OpponentDetail> onCreated = invocation.getArgument(6);
@@ -514,14 +522,14 @@ class AwardControllerTest {
           .containsEntry(
               "partyListErrorMessage", "case.partyListScreen.unresolvedSelectionErrorMessage");
 
-      assertThat(createdEbsIds()).containsExactly("E1");
+      assertThat(createdEbsIds()).isEmpty();
     }
 
     @Test
     @DisplayName(
         "Should show a non-selectable page when the list cannot be refreshed after a failure")
     void showsUnavailablePartyListWhenRefreshFails() {
-      when(partyListService.getCandidates(any(), any(), any(), any(), any(), any()))
+      when(partyListService.getCandidates(any(), any(), any(), any(), any()))
           .thenReturn(List.of(newFirst, newSecond))
           .thenThrow(new CaabApiClientException("unavailable"));
       doAnswer(
@@ -540,7 +548,7 @@ class AwardControllerTest {
           .containsEntry("partyListUnavailable", true)
           .containsEntry("parties", List.of());
 
-      assertThat(createdEbsIds()).containsExactly("E1");
+      assertThat(createdEbsIds()).isEmpty();
       verify(partyListService, never()).toRows(any());
     }
   }

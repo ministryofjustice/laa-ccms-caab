@@ -67,9 +67,6 @@ public class PartyListService {
    * @param providerId the provider owning the case
    * @param awardPath the award type's URL path segment
    * @param awardId the award parties are being added to
-   * @param createdEbsIds EBS ids of opponents created and linked to this award earlier in the same
-   *     session, closing the small window before the CAAB API's own record of the link (keyed on
-   *     the opponent's real EBS id) is visible to a subsequent request, e.g. a rapid double-submit
    * @return the candidates, in case opponent order, without duplicates
    * @throws CaabApplicationException if a persisted draft cannot be reloaded
    */
@@ -78,20 +75,17 @@ public class PartyListService {
       final ApplicationDetail currentApplication,
       final Integer providerId,
       final String awardPath,
-      final Integer awardId,
-      final Set<String> createdEbsIds) {
-    // Missing identifiers are excluded so that they cannot match each other.
-    final Set<Integer> linkedIds = new HashSet<>();
+      final Integer awardId) {
+    // As in legacy PUI, a party is added only while this award has a link to it. Candidate ids are
+    // application-scoped, so links are matched on the EBS id that the outcome opponent preserves.
     final Set<String> linkedEbsIds =
-        createdEbsIds.stream().filter(StringUtils::hasText).collect(Collectors.toSet());
-    for (final OpponentDetail linked :
-        caseOutcomeService.getAwardLiableParties(
-            ebsCase.getCaseReferenceNumber(), providerId, awardPath, awardId)) {
-      Optional.ofNullable(linked.getId()).ifPresent(linkedIds::add);
-      Optional.ofNullable(linked.getEbsId())
-          .filter(StringUtils::hasText)
-          .ifPresent(linkedEbsIds::add);
-    }
+        caseOutcomeService
+            .getAwardLiableParties(ebsCase.getCaseReferenceNumber(), providerId, awardPath, awardId)
+            .stream()
+            .filter(Objects::nonNull)
+            .map(OpponentDetail::getEbsId)
+            .filter(StringUtils::hasText)
+            .collect(Collectors.toSet());
     final Set<String> keys = new HashSet<>();
     return caseOpponents(ebsCase, currentApplication).stream()
         .filter(Objects::nonNull)
@@ -103,9 +97,8 @@ public class PartyListService {
                             new PartyListCandidate(
                                 key,
                                 opponent,
-                                (opponent.getId() != null && linkedIds.contains(opponent.getId()))
-                                    || (StringUtils.hasText(opponent.getEbsId())
-                                        && linkedEbsIds.contains(opponent.getEbsId())))))
+                                StringUtils.hasText(opponent.getEbsId())
+                                    && linkedEbsIds.contains(opponent.getEbsId()))))
         .filter(candidate -> keys.add(candidate.key()))
         .toList();
   }

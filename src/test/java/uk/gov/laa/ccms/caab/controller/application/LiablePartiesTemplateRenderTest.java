@@ -166,6 +166,25 @@ class LiablePartiesTemplateRenderTest {
             "href=\"/case/outcome-and-awards/land/7/liable-parties\"");
   }
 
+  @ParameterizedTest
+  @CsvSource({
+    "land, Cancel and return to interested parties",
+    "asset, Cancel and return to interested parties",
+    "cost-award, Cancel and return to liable parties",
+    "financial-award, Cancel and return to liable parties"
+  })
+  void partyRemovalBackLinkNamesTheReturnScreen(String awardPath, String label) throws Exception {
+    final String html =
+        mockMvc
+            .perform(get("/test/remove-party").param("awardPath", awardPath))
+            .andExpect(status().isOk())
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+
+    assertThat(html).contains(label);
+  }
+
   @Test
   void partyRemovalFallsBackToUnavailableMessageWhenNameIsMissing() throws Exception {
     final String html =
@@ -278,8 +297,10 @@ class LiablePartiesTemplateRenderTest {
   static class HarnessController {
     @GetMapping("/test/remove-party")
     String displayRemoveParty(
-        @RequestParam(defaultValue = "true") boolean named, final Model model) {
-      model.addAttribute("awardPath", "land");
+        @RequestParam(defaultValue = "true") boolean named,
+        @RequestParam(defaultValue = "land") String awardPath,
+        final Model model) {
+      model.addAttribute("awardPath", awardPath);
       model.addAttribute("awardId", 7);
       model.addAttribute("partyId", 101);
       model.addAttribute("partyName", named ? "Jane Smith" : null);
