@@ -24,6 +24,7 @@ public class RefusedActionPageInterceptor implements HandlerInterceptor {
           "submissions/submissionInProgress",
           "application/assessments/assessment-get",
           "application/privacy-notice-agreement-printable",
+          "application/outcome-and-awards-summary-printable",
           "application/sections/application-summary-complete-printable");
 
   @Override
