@@ -18,6 +18,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -152,6 +153,46 @@ class OutcomeSummaryServiceTest {
     assertThat(draft.getProceedingOutcomes()).hasSize(4);
     verify(lookup).getCommonValues("XXCCMS_METHOD_OF_RES");
     verifyNoInteractions(client);
+  }
+
+  @ParameterizedTest
+  @MethodSource("optionalProceedingMetadata")
+  void optionalMetadataDoesNotPreventCompleteProceedingSummary(
+      StringDisplayValue metadata, String expected) {
+    lookups();
+    final var outcome = complete("p");
+    currentCase.setProceedings(
+        List.of(
+            new ProceedingDetail()
+                .proceedingCaseId("p")
+                .proceedingType(metadata)
+                .matterType(metadata)
+                .description("Complete proceeding")));
+
+    final var summary = build(new CaseOutcomeDetail().proceedingOutcomes(List.of(outcome)));
+
+    assertThat(summary.sections())
+        .extracting(Section::titleKey)
+        .containsExactly(key("proceeding"), key("costs"), key("legalHelp"));
+    assertThat(summary.sections().getFirst().rows())
+        .contains(
+            new Row(key("proceedingType"), expected),
+            new Row(key("matterType"), expected),
+            new Row(key("description"), "Complete proceeding"),
+            new Row(key("dateOfFinalWork"), "01/02/2026"),
+            new Row(key("stageEnd"), "Description stage"),
+            new Row(key("result"), "Description result"));
+  }
+
+  static Stream<Arguments> optionalProceedingMetadata() {
+    return Stream.of(
+        Arguments.of(null, ""),
+        Arguments.of(new StringDisplayValue(), ""),
+        Arguments.of(new StringDisplayValue().id("CODE"), "CODE"),
+        Arguments.of(new StringDisplayValue().displayValue("Description"), "Description"),
+        Arguments.of(
+            new StringDisplayValue().id("CODE").displayValue("Description"), "Description"),
+        Arguments.of(new StringDisplayValue().id("CODE").displayValue(""), ""));
   }
 
   @ParameterizedTest

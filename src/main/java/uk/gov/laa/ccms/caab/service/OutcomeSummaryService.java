@@ -46,13 +46,15 @@ import uk.gov.laa.ccms.caab.model.summary.OutcomeSummaryDisplay;
 import uk.gov.laa.ccms.caab.model.summary.OutcomeSummaryDisplay.Row;
 import uk.gov.laa.ccms.caab.model.summary.OutcomeSummaryDisplay.Section;
 import uk.gov.laa.ccms.caab.util.DateUtils;
+import uk.gov.laa.ccms.caab.util.DisplayUtil;
 import uk.gov.laa.ccms.caab.util.OpponentUtil;
 import uk.gov.laa.ccms.caab.util.ProceedingOutcomeUtils;
 import uk.gov.laa.ccms.data.model.CommonLookupValueDetail;
 
 /**
  * Builds the field order and inclusion rules of legacy CCMS_SU02 without changing case data.
- * Unresolved party links remain visible as localised unavailable entries.
+ * Missing optional metadata is rendered blank; unresolved party links remain visible as localised
+ * unavailable entries.
  */
 @Service
 @RequiredArgsConstructor
@@ -483,7 +485,9 @@ public class OutcomeSummaryService {
   }
 
   private static String resolveDisplayValue(StringDisplayValue value) {
-    return value == null ? "" : Objects.requireNonNullElse(value.getDisplayValue(), value.getId());
+    return value == null
+        ? ""
+        : DisplayUtil.getDisplayValue(value, Objects.requireNonNullElse(value.getId(), ""));
   }
 
   private static Row buildRow(String label, Object value) {
