@@ -207,7 +207,7 @@ class LiablePartyOrganisationTemplateRenderTest {
     final var flow = draft("financial-award");
     final var row = new OrganisationResultRowDisplay();
     row.setPartyId("ORG-1");
-    flow.setSearchResults(new ResultsDisplay<>(List.of(row)));
+    flow.recordOffered(new ResultsDisplay<>(List.of(row)));
     final var organisation = new OrganisationOpponentFormData();
     organisation.setOrganisationName("Test Valley Borough Council");
     organisation.setOrganisationTypeDisplayValue("Local Authority");

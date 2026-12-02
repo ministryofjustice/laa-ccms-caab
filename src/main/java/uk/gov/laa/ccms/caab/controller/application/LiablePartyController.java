@@ -49,6 +49,8 @@ import uk.gov.laa.ccms.caab.controller.application.section.OpponentsSectionContr
 import uk.gov.laa.ccms.caab.exception.CaabApplicationException;
 import uk.gov.laa.ccms.caab.exception.TooManyResultsException;
 import uk.gov.laa.ccms.caab.model.ApplicationDetail;
+import uk.gov.laa.ccms.caab.model.OrganisationResultRowDisplay;
+import uk.gov.laa.ccms.caab.model.ResultsDisplay;
 import uk.gov.laa.ccms.caab.security.ControlCharacterStrippingEditor;
 import uk.gov.laa.ccms.caab.service.CaseOutcomeService;
 import uk.gov.laa.ccms.caab.service.IndividualOpponentFormService;
@@ -686,9 +688,7 @@ public class LiablePartyController {
       final var flow =
           requireOrganisationFlow(ebsCase, user, awardPath, awardId, journeyToken, session);
       model.addAttribute("journeyToken", flow.getJourneyToken());
-      flow.setSearchCriteria(searchCriteria);
-      flow.setSearchResults(null);
-      flow.setSelectedOrganisation(null);
+      flow.startSearch(searchCriteria);
       organisationSearchCriteriaValidator.validate(searchCriteria, errors);
       if (errors.hasErrors()) {
         return organisationSearchPage(model);
@@ -735,12 +735,12 @@ public class LiablePartyController {
             + "/search?back=true&journeyToken="
             + flow.getJourneyToken();
       }
+      final ResultsDisplay<OrganisationResultRowDisplay> results;
       try {
-        flow.setSearchResults(
+        results =
             opponentService.getOrganisations(
-                flow.getSearchCriteria(), user.getLoginId(), user.getUserType(), page, size));
+                flow.getSearchCriteria(), user.getLoginId(), user.getUserType(), page, size);
       } catch (TooManyResultsException ex) {
-        flow.setSearchResults(null);
         final var errors =
             new BeanPropertyBindingResult(flow.getSearchCriteria(), ORGANISATION_SEARCH_FORM);
         errors.reject(
@@ -751,7 +751,8 @@ public class LiablePartyController {
         model.addAttribute(BindingResult.MODEL_KEY_PREFIX + ORGANISATION_SEARCH_FORM, errors);
         return organisationSearchPage(model);
       }
-      model.addAttribute("organisationSearchResults", flow.getSearchResults());
+      flow.recordOffered(results);
+      model.addAttribute("organisationSearchResults", results);
       model.addAttribute(
           "currentUrl",
           organisationBasePath(awardPath, awardId)
@@ -789,12 +790,7 @@ public class LiablePartyController {
       final var flow =
           requireOrganisationFlow(ebsCase, user, awardPath, awardId, journeyToken, session);
       model.addAttribute("journeyToken", flow.getJourneyToken());
-      final boolean offered =
-          flow.getSearchResults() != null
-              && flow.getSearchResults().getContent() != null
-              && flow.getSearchResults().getContent().stream()
-                  .anyMatch(org -> partyId.equals(org.getPartyId()));
-      if (!offered) {
+      if (!flow.wasOffered(partyId)) {
         log.error("Invalid organisation partyId {} selected for award party", partyId);
         throw new CaabApplicationException("Invalid organisation partyId supplied");
       }
@@ -865,26 +861,26 @@ public class LiablePartyController {
       final var errors = new BeanPropertyBindingResult(organisation, ORGANISATION_SHARED_FORM);
       errors.addAllErrors(bindingErrors);
       organisationOpponentValidator.validate(organisation, errors);
-      if (!errors.hasErrors()
-          && caseOutcomeService.hasSharedOrganisationLiableParty(
+      if (!errors.hasErrors()) {
+        try {
+          if (caseOutcomeService.hasSharedOrganisationLiableParty(
               flow.getCaseReference(),
               flow.getProviderId(),
               awardPath,
               awardId,
               organisation.getPartyId())) {
-        errors.reject(
-            "liableParty.organisation.duplicate",
-            "This organisation has already been added to this award.");
-      }
-      if (!errors.hasErrors()) {
-        try {
-          caseOutcomeService.createOrganisationLiableParty(
-              flow.getCaseReference(),
-              flow.getProviderId(),
-              awardPath,
-              awardId,
-              user.getLoginId(),
-              organisation);
+            errors.reject(
+                "liableParty.organisation.duplicate",
+                "This organisation has already been added to this award.");
+          } else {
+            caseOutcomeService.createOrganisationLiableParty(
+                flow.getCaseReference(),
+                flow.getProviderId(),
+                awardPath,
+                awardId,
+                user.getLoginId(),
+                organisation);
+          }
         } catch (CaabApiClientException | IllegalStateException ex) {
           log.warn("Failed to save shared organisation for {} award {}", awardPath, awardId, ex);
           errors.reject(

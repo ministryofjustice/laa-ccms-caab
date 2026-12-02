@@ -193,6 +193,7 @@ class LiablePartyOrganisationControllerTest {
   void validSearchStoresCriteriaAndRedirectsToResults() throws Exception {
     final var existing = draft();
     existing.setSelectedOrganisation(new OrganisationOpponentFormData());
+    existing.recordOffered(results("ORG-1"));
 
     mvc.perform(
             post(ORG + "/search")
@@ -204,6 +205,7 @@ class LiablePartyOrganisationControllerTest {
 
     assertThat(flow().getSearchCriteria().getName()).isEqualTo("Luton");
     assertThat(flow().getSelectedOrganisation()).isNull();
+    assertThat(flow().wasOffered("ORG-1")).isFalse();
   }
 
   @Test
@@ -224,7 +226,7 @@ class LiablePartyOrganisationControllerTest {
         .andExpect(
             model().attribute("currentUrl", ORG + "/search/results?journeyToken=" + token()));
 
-    assertThat(flow().getSearchResults()).isSameAs(results);
+    assertThat(flow().wasOffered("ORG-1")).isTrue();
   }
 
   @Test
@@ -245,12 +247,12 @@ class LiablePartyOrganisationControllerTest {
     mvc.perform(get(ORG + "/search/results").session(session).param("journeyToken", token()))
         .andExpect(view().name(ORGANISATION_SEARCH_VIEW))
         .andExpect(model().attributeHasErrors("organisationSearchCriteria"));
-    assertThat(flow().getSearchResults()).isNull();
+    assertThat(flow().wasOffered("ORG-1")).isFalse();
   }
 
   @Test
   void selectingAnOrganisationNotInTheResultsIsRejected() {
-    draft().setSearchResults(results("ORG-1"));
+    draft().recordOffered(results("ORG-1"));
 
     assertThatThrownBy(
             () ->
@@ -261,8 +263,29 @@ class LiablePartyOrganisationControllerTest {
   }
 
   @Test
+  void organisationsOfferedOnAnEarlierResultsPageCanStillBeSelected() throws Exception {
+    draft().getSearchCriteria().setName("Council");
+    when(opponentService.getOrganisations(any(), any(), any(), eq(0), anyInt()))
+        .thenReturn(results("ORG-1"));
+    when(opponentService.getOrganisations(any(), any(), any(), eq(1), anyInt()))
+        .thenReturn(results("ORG-2"));
+    when(opponentService.getOrganisationOpponent("ORG-1", "testLoginId", "testUserType"))
+        .thenReturn(sharedOrganisation());
+
+    mvc.perform(get(ORG + "/search/results").session(session).param("journeyToken", token()));
+    mvc.perform(
+        get(ORG + "/search/results")
+            .session(session)
+            .param("journeyToken", token())
+            .param("page", "1"));
+
+    mvc.perform(get(ORG + "/ORG-1/select").session(session).param("journeyToken", token()))
+        .andExpect(view().name(ORGANISATION_SHARED_VIEW));
+  }
+
+  @Test
   void selectingAnOfferedOrganisationShowsItsDetails() throws Exception {
-    draft().setSearchResults(results("ORG-1"));
+    draft().recordOffered(results("ORG-1"));
     final var organisation = sharedOrganisation();
     when(opponentService.getOrganisationOpponent("ORG-1", "testLoginId", "testUserType"))
         .thenReturn(organisation);
@@ -353,6 +376,29 @@ class LiablePartyOrganisationControllerTest {
     mvc.perform(validSharedConfirm())
         .andExpect(view().name(ORGANISATION_SHARED_VIEW))
         .andExpect(model().attributeHasErrors("liablePartySharedOrganisation"));
+    assertThat(flow()).isNotNull();
+  }
+
+  @Test
+  void duplicateCheckFailureRedisplaysTheEnteredValuesWithoutSaving() throws Exception {
+    draft().setSelectedOrganisation(sharedOrganisation());
+    when(caseOutcomeService.hasSharedOrganisationLiableParty(any(), any(), any(), any(), any()))
+        .thenThrow(
+            new CaabApiClientException("down", org.springframework.http.HttpStatus.BAD_GATEWAY));
+
+    mvc.perform(validSharedConfirm().param("otherInformation", "Some info"))
+        .andExpect(view().name(ORGANISATION_SHARED_VIEW))
+        .andExpect(model().attributeHasErrors("liablePartySharedOrganisation"))
+        .andExpect(
+            model()
+                .attribute(
+                    "liablePartySharedOrganisation",
+                    org.hamcrest.Matchers.allOf(
+                        org.hamcrest.Matchers.hasProperty(
+                            "relationshipToCase", org.hamcrest.Matchers.is("OPP")),
+                        org.hamcrest.Matchers.hasProperty(
+                            "otherInformation", org.hamcrest.Matchers.is("Some info")))));
+    verifyNotSaved();
     assertThat(flow()).isNotNull();
   }
 
