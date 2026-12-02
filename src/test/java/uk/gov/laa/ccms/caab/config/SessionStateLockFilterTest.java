@@ -1,17 +1,20 @@
 package uk.gov.laa.ccms.caab.config;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import jakarta.servlet.ServletException;
+import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
@@ -23,7 +26,7 @@ class SessionStateLockFilterTest {
 
   @Test
   void statelessRequestsDoNotCreateASession() throws Exception {
-    var request = new MockHttpServletRequest();
+    var request = request(null);
     filter.doFilter(request, new MockHttpServletResponse(), (req, response) -> {});
     assertNull(request.getSession(false));
   }
@@ -31,22 +34,85 @@ class SessionStateLockFilterTest {
   @ParameterizedTest
   @ValueSource(
       strings = {
+        "/application/client/search",
+        "/application/client/results",
+        "/application/agreement",
+        "/application/client/details/basic",
+        "/application/client/details/contact",
+        "/application/client/details/address",
+        "/application/client/details/address/search",
+        "/application/client/details/address/search-again",
+        "/application/client/details/address/manual",
+        "/application/client/details/equal-opportunities-monitoring",
+        "/application/client/details/summary",
+        "/application/client/details/cancel"
+      })
+  void registrationPathsAreFilteredForBothReadsAndWrites(String path) {
+    var request = request(new MockHttpSession(), path);
+    for (String method : List.of("GET", "POST")) {
+      request.setMethod(method);
+      assertFalse(filter.shouldNotFilter(request), method + " " + path);
+    }
+  }
+
+  @Test
+  void servletPathMatchingIgnoresContextPathAndQueryParameters() {
+    var request = request(new MockHttpSession(), "/application/client/results");
+    request.setContextPath("/caab");
+    request.setRequestURI("/caab/application/client/results");
+    request.setQueryString("registrationId=current");
+    assertFalse(filter.shouldNotFilter(request));
+
+    request.setContextPath("/application/client/details");
+    request.setRequestURI("/application/client/details/application/assessments");
+    request.setServletPath("/application/assessments");
+    request.setQueryString("returnTo=/application/client/details/basic");
+    assertTrue(filter.shouldNotFilter(request));
+  }
+
+  @ParameterizedTest
+  @NullAndEmptySource
+  @ValueSource(
+      strings = {
         "/assets/test.css",
         "/ccms/ccms.css",
         "/govuk-dialect/accessible-autocomplete.css",
-        "/favicon.ico"
+        "/favicon.ico",
+        "/application/evidence/add",
+        "/application/submit/summary",
+        "/application/assessments",
+        "/application/sections/client/details/summary",
+        "/case/sections/client/details/address",
+        "/amendment/sections/client/details/basic",
+        "/application/client/123/confirm",
+        "/application/client/confirmed",
+        "/application/agreement/print",
+        "/application/client/search-other",
+        "/application/client/search/extra",
+        "/application/client/results-other",
+        "/application/client/results/extra",
+        "/application/agreement-other",
+        "/application/client/details-other/basic"
       })
-  void staticAssetsDoNotWaitForTheSessionPermit(String path) throws Exception {
+  void excludedRequestsAndRegistrationDoNotBlockEachOther(String path) throws Exception {
+    assertTrue(filter.shouldNotFilter(request(new MockHttpSession(), path)));
+    String registrationPath = "/application/client/details/address";
+    assertRequestsDoNotBlock(registrationPath, path);
+    assertRequestsDoNotBlock(path, registrationPath);
+  }
+
+  private void assertRequestsDoNotBlock(String holdingPath, String concurrentPath)
+      throws Exception {
     var session = new MockHttpSession();
     var entered = new CountDownLatch(1);
     var release = new CountDownLatch(1);
-    var assetServed = new CountDownLatch(1);
+    var concurrentServed = new CountDownLatch(1);
     try (var executor = Executors.newFixedThreadPool(2)) {
-      var statefulRequest =
+      var holdingRequest =
           executor.submit(
               () -> {
                 filter.doFilter(
-                    request(session),
+                    request(session, holdingPath),
                     new MockHttpServletResponse(),
                     (req, response) -> {
                       entered.countDown();
@@ -54,28 +120,25 @@ class SessionStateLockFilterTest {
                     });
                 return null;
               });
-      assertTrue(entered.await(5, TimeUnit.SECONDS));
-
-      var assetRequest = new MockHttpServletRequest("GET", path);
-      assetRequest.setServletPath(path);
-      assetRequest.setSession(session);
-      var asset =
-          executor.submit(
-              () -> {
-                filter.doFilter(
-                    assetRequest,
-                    new MockHttpServletResponse(),
-                    (req, response) -> assetServed.countDown());
-                return null;
-              });
       try {
-        assertTrue(assetServed.await(1, TimeUnit.SECONDS));
+        assertTrue(entered.await(5, TimeUnit.SECONDS));
+        var response = new MockHttpServletResponse();
+        var concurrentRequest =
+            executor.submit(
+                () -> {
+                  filter.doFilter(
+                      request(session, concurrentPath),
+                      response,
+                      (req, res) -> concurrentServed.countDown());
+                  return null;
+                });
+        assertTrue(concurrentServed.await(1, TimeUnit.SECONDS));
+        concurrentRequest.get(5, TimeUnit.SECONDS);
+        assertEquals(200, response.getStatus());
       } finally {
         release.countDown();
       }
-
-      statefulRequest.get(5, TimeUnit.SECONDS);
-      asset.get(5, TimeUnit.SECONDS);
+      holdingRequest.get(5, TimeUnit.SECONDS);
     }
   }
 
@@ -134,8 +197,10 @@ class SessionStateLockFilterTest {
             executor.submit(
                 () -> {
                   resetStarted.countDown();
+                  var resetRequest = request(firstSession, "/application/client/results");
+                  resetRequest.setMethod("POST");
                   filter.doFilter(
-                      request(firstSession),
+                      resetRequest,
                       new MockHttpServletResponse(),
                       (req, response) -> firstSession.setAttribute("registration", "new"));
                   return null;
@@ -189,7 +254,16 @@ class SessionStateLockFilterTest {
   }
 
   private MockHttpServletRequest request(MockHttpSession session) {
+    return request(session, "/application/client/details/address");
+  }
+
+  private MockHttpServletRequest request(MockHttpSession session, String path) {
     var request = new MockHttpServletRequest();
+    request.setMethod("GET");
+    if (path != null) {
+      request.setRequestURI(path);
+    }
+    request.setServletPath(path);
     request.setSession(session);
     return request;
   }

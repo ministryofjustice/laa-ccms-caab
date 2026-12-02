@@ -111,6 +111,8 @@ class ClientAddressJourneyTest {
                 get("/")
                     .with(
                         request -> {
+                          request.setServletPath(
+                              request.getRequestURI().substring(request.getContextPath().length()));
                           if (!supplyDefaultIdentity) {
                             return request;
                           }

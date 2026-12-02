@@ -19,8 +19,13 @@ import org.springframework.web.filter.OncePerRequestFilter;
 import org.springframework.web.util.WebUtils;
 
 /**
- * Coordinates stateful requests through MVC session write-back, including resets in other journeys.
- * The permit is local to the servlet session: replicated sessions require distributed coordination.
+ * Coordinates client registration requests through MVC session write-back: client search/results,
+ * the shared agreement page, and registration details. Other journeys, including edit-client
+ * requests sharing client state, are not coordinated.
+ *
+ * <p>Included requests wait up to 30 seconds for the session permit before receiving HTTP 503.
+ * Invalidation during permit lookup returns HTTP 409. The permit is local to the servlet session:
+ * replicated sessions require distributed coordination.
  */
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE + 100)
@@ -31,11 +36,11 @@ public class SessionStateLockFilter extends OncePerRequestFilter {
   @Override
   protected boolean shouldNotFilter(@NonNull HttpServletRequest request) {
     String path = request.getServletPath();
-    return path != null
-        && (path.equals("/favicon.ico")
-            || path.startsWith("/assets/")
-            || path.startsWith("/ccms/")
-            || path.startsWith("/govuk-dialect/"));
+    return path == null
+        || !(path.equals("/application/client/search")
+            || path.equals("/application/client/results")
+            || path.equals("/application/agreement")
+            || path.startsWith("/application/client/details/"));
   }
 
   @Override
