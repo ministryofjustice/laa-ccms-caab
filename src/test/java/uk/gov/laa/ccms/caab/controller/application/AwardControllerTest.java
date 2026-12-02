@@ -14,6 +14,8 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static uk.gov.laa.ccms.caab.constants.CommonValueConstants.COMMON_VALUE_AWARD_ASSESSMENT_STATUS;
+import static uk.gov.laa.ccms.caab.constants.CommonValueConstants.COMMON_VALUE_RECOVERY_ASSET;
+import static uk.gov.laa.ccms.caab.constants.CommonValueConstants.COMMON_VALUE_RECOVERY_LAND;
 import static uk.gov.laa.ccms.caab.constants.CommonValueConstants.COMMON_VALUE_VALUATION_BASIS;
 import static uk.gov.laa.ccms.caab.constants.SessionConstants.AWARD_TYPE_FORM;
 import static uk.gov.laa.ccms.caab.constants.SessionConstants.CASE;
@@ -93,6 +95,7 @@ import uk.gov.laa.ccms.caab.service.PartyListService.PartyListCandidate;
 import uk.gov.laa.ccms.data.model.AwardTypeLookupDetail;
 import uk.gov.laa.ccms.data.model.AwardTypeLookupValueDetail;
 import uk.gov.laa.ccms.data.model.CommonLookupDetail;
+import uk.gov.laa.ccms.data.model.CommonLookupValueDetail;
 import uk.gov.laa.ccms.data.model.UserDetail;
 
 @ExtendWith(MockitoExtension.class)
@@ -1175,6 +1178,10 @@ class AwardControllerTest {
       @Test
       void getNewLandAwardPreservesSelectedAwardMetadata() {
         final AwardTypeForm awardTypeForm = landAwardType();
+        final var recoveryOptions =
+            List.of(new CommonLookupValueDetail().code("LOST").description("Not Awarded"));
+        when(lookupService.getCommonValues(COMMON_VALUE_RECOVERY_LAND))
+            .thenReturn(Mono.just(new CommonLookupDetail().content(recoveryOptions)));
 
         assertThat(
                 mockMvc.perform(
@@ -1184,12 +1191,15 @@ class AwardControllerTest {
                         .sessionAttr(USER_DETAILS, user)))
             .hasViewName("application/land-property")
             .model()
+            .containsEntry("recoveryOptions", recoveryOptions)
             .hasEntrySatisfying(
                 "landAward",
                 value ->
                     assertThat(value)
                         .extracting("awardCode", "awardType", "description")
                         .containsExactly("LAND", "LAND", null));
+        verify(lookupService).getCommonValues(COMMON_VALUE_RECOVERY_LAND);
+        verify(lookupService, never()).getCommonValues(COMMON_VALUE_RECOVERY_ASSET);
       }
 
       @Test
@@ -1222,6 +1232,8 @@ class AwardControllerTest {
                 "landAward",
                 value ->
                     assertThat(value).extracting("id", "equity").containsExactly(7, "150000.00"));
+        verify(lookupService).getCommonValues(COMMON_VALUE_RECOVERY_LAND);
+        verify(lookupService, never()).getCommonValues(COMMON_VALUE_RECOVERY_ASSET);
       }
     }
 

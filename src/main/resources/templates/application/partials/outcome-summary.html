@@ -1,0 +1,38 @@
+<th:block xmlns:th="http://www.thymeleaf.org">
+  <th:block th:fragment="sections(sections)">
+    <section th:each="section : ${sections}">
+      <h2 class="govuk-heading-m" th:if="${section.level == 2}"
+          th:text="${#messages.msg(section.titleKey)}"></h2>
+      <h3 class="govuk-heading-s" th:if="${section.level == 3}"
+          th:text="${#messages.msg(section.titleKey)}"></h3>
+      <dl class="govuk-summary-list" th:if="${section.columns.isEmpty()}">
+        <div th:each="row : ${section.rows}" class="govuk-summary-list__row">
+          <dt class="govuk-summary-list__key" th:text="${#messages.msg(row.labelKey)}"></dt>
+          <dd class="govuk-summary-list__value ccms-pre-formatted" th:text="${row.value}"></dd>
+        </div>
+      </dl>
+      <table class="govuk-table ccms-outcome-summary-table" th:unless="${section.columns.isEmpty()}">
+        <caption class="govuk-visually-hidden" th:text="${#messages.msg(section.titleKey)}"></caption>
+        <thead class="govuk-table__head">
+          <tr class="govuk-table__row">
+            <th:block th:each="column : ${section.columns}">
+              <td th:if="${#strings.isEmpty(column)}" class="govuk-table__header"
+                  th:classappend="${columnStat.first} ? 'govuk-summary-list__key'"></td>
+              <th th:unless="${#strings.isEmpty(column)}" scope="col" class="govuk-table__header"
+                  th:classappend="${columnStat.first} ? 'govuk-summary-list__key'"
+                  th:text="${#messages.msg(column)}"></th>
+            </th:block>
+          </tr>
+        </thead>
+        <tbody class="govuk-table__body">
+          <tr th:each="row : ${section.rows}" class="govuk-table__row">
+            <th scope="row" class="govuk-table__header" th:text="${#messages.msg(row.labelKey)}"></th>
+            <td class="govuk-table__cell ccms-pre-formatted" th:text="${row.value}"></td>
+            <td th:each="value : ${row.additionalValues}" class="govuk-table__cell ccms-pre-formatted"
+                th:text="${value}"></td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+  </th:block>
+</th:block>

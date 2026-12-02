@@ -94,6 +94,9 @@ public class SessionConstants {
   /** Session attribute used to keep track of the current case. */
   public static final String CASE = "case";
 
+  /** Case/provider-scoped snapshot displayed by the outcome summary and its print view. */
+  public static final String OUTCOME_SUMMARY = "outcomeSummary";
+
   /**
    * Session attribute used to keep track of the Case Reference Number, used for case summary page.
    */
