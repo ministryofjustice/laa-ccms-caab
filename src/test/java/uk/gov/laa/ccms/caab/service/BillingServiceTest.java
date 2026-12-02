@@ -78,7 +78,6 @@ import uk.gov.laa.ccms.caab.model.ApplicationDetail;
 import uk.gov.laa.ccms.caab.model.ApplicationProviderDetails;
 import uk.gov.laa.ccms.caab.model.BillCreate;
 import uk.gov.laa.ccms.caab.model.Bills;
-import uk.gov.laa.ccms.caab.model.CostEntryDetail;
 import uk.gov.laa.ccms.caab.model.CostStructureDetail;
 import uk.gov.laa.ccms.caab.model.IntDisplayValue;
 import uk.gov.laa.ccms.caab.model.PaymentOnAccountDetail;
@@ -89,10 +88,12 @@ import uk.gov.laa.ccms.data.model.InvoiceAssessmentAttribute;
 import uk.gov.laa.ccms.data.model.InvoiceAssessmentDetails;
 import uk.gov.laa.ccms.data.model.InvoiceAssessmentInstance;
 import uk.gov.laa.ccms.data.model.StatementOfAccountBills;
+import uk.gov.laa.ccms.data.model.StatementOfAccountCostLimitation;
 import uk.gov.laa.ccms.data.model.StatementOfAccountDetail;
 import uk.gov.laa.ccms.data.model.StatementOfAccountDetails;
 import uk.gov.laa.ccms.data.model.StatementOfAccountInvoice;
 import uk.gov.laa.ccms.data.model.StatementOfAccountInvoiceList;
+import uk.gov.laa.ccms.data.model.StatementOfAccountPoa;
 import uk.gov.laa.ccms.data.model.TaxRateLookupDetail;
 import uk.gov.laa.ccms.data.model.TaxRateLookupValueDetail;
 import uk.gov.laa.ccms.data.model.UserDetail;
@@ -1031,7 +1032,7 @@ class BillingServiceTest {
   }
 
   @Test
-  @DisplayName("Derives the counsel cost ceiling and remaining from the case's counsel cost limits")
+  @DisplayName("Sums the counsel cost ceiling and remaining from the counsel statements")
   void derivesCounselCostCeiling() {
     UserDetail user =
         new UserDetail().loginId("user1").userType("EXTERNAL").provider(new BaseProvider().id(10));
@@ -1039,38 +1040,94 @@ class BillingServiceTest {
         new ApplicationDetail()
             .caseReferenceNumber(CASE_REF)
             .providerDetails(
-                new ApplicationProviderDetails().provider(new IntDisplayValue().id(10)))
-            .costs(
-                new CostStructureDetail()
-                    .costEntries(
-                        List.of(
-                            // Two counsel limits are summed (casing is ignored)...
-                            new CostEntryDetail()
-                                .costCategory("Counsel")
-                                .requestedCosts(new BigDecimal("1000"))
-                                .amountBilled(new BigDecimal("400")),
-                            new CostEntryDetail()
-                                .costCategory("COUNSEL")
-                                .requestedCosts(new BigDecimal("500"))
-                                .amountBilled(BigDecimal.ZERO),
-                            // ...and a non-counsel limit is excluded.
-                            new CostEntryDetail()
-                                .costCategory("PROFIT")
-                                .requestedCosts(new BigDecimal("9999"))
-                                .amountBilled(BigDecimal.ZERO))));
+                new ApplicationProviderDetails().provider(new IntDisplayValue().id(10)));
 
     StatementOfAccountDetails response =
         new StatementOfAccountDetails()
-            .addContentItem(statement("Provider", 10L, new BigDecimal("100")));
+            .addContentItem(
+                statement("Provider", 10L, BigDecimal.ZERO)
+                    .costLimitation(costLimitation("9999", "9999")))
+            .addContentItem(
+                statement("Counsel", 55L, BigDecimal.ZERO)
+                    .costLimitation(costLimitation("1000", "600")))
+            .addContentItem(
+                statement("COUNSEL", 56L, BigDecimal.ZERO)
+                    .costLimitation(costLimitation("500", "500")));
 
     when(ebsApiClient.getStatementOfAccount(CASE_REF, null)).thenReturn(Mono.just(response));
 
     StatementOfAccountDisplay display =
         billingService.getStatementOfAccountDisplay(CASE_REF, ebsCase, user);
 
-    // Ceiling = 1000 + 500; remaining = (1000 - 400) + (500 - 0).
     assertThat(display.getCounselCostCeiling()).isEqualByComparingTo("1500");
     assertThat(display.getCounselCostCeilingRemaining()).isEqualByComparingTo("1100");
+  }
+
+  @Test
+  @DisplayName("Only the case provider's statement carries the undertaking")
+  void undertakingBelongsToCaseProviderOnly() {
+    UserDetail user =
+        new UserDetail().loginId("user1").userType("EXTERNAL").provider(new BaseProvider().id(10));
+    ApplicationDetail ebsCase =
+        new ApplicationDetail()
+            .caseReferenceNumber(CASE_REF)
+            .providerDetails(
+                new ApplicationProviderDetails().provider(new IntDisplayValue().id(10)));
+
+    // EBS repeats the case's undertaking on every firm's statement.
+    StatementOfAccountDetails response =
+        new StatementOfAccountDetails()
+            .addContentItem(
+                statement("Provider", 10L, BigDecimal.ZERO)
+                    .undertakingAmount(new BigDecimal("800")))
+            .addContentItem(
+                statement("Counsel", 55L, BigDecimal.ZERO).undertakingAmount(new BigDecimal("800")))
+            .addContentItem(
+                statement("Provider", 99L, BigDecimal.ZERO)
+                    .undertakingAmount(new BigDecimal("800")));
+
+    when(ebsApiClient.getStatementOfAccount(CASE_REF, null)).thenReturn(Mono.just(response));
+
+    StatementOfAccountDisplay display =
+        billingService.getStatementOfAccountDisplay(CASE_REF, ebsCase, user);
+
+    assertThat(display.getProvider().getUndertaking()).isEqualByComparingTo("800");
+    assertThat(display.getCounsel().getUndertaking()).isEqualByComparingTo("0");
+    assertThat(display.getPriorSolicitor().getUndertaking()).isEqualByComparingTo("0");
+    assertThat(display.getTotal().getUndertaking()).isEqualByComparingTo("800");
+  }
+
+  @Test
+  @DisplayName("A firm outside the case's provider is not shown the case's undertaking")
+  void outsideFirmNotShownUndertaking() {
+    UserDetail user =
+        new UserDetail().loginId("user1").userType("EXTERNAL").provider(new BaseProvider().id(77));
+    ApplicationDetail ebsCase =
+        new ApplicationDetail()
+            .caseReferenceNumber(CASE_REF)
+            .providerDetails(
+                new ApplicationProviderDetails().provider(new IntDisplayValue().id(10)));
+
+    StatementOfAccountDetails response =
+        new StatementOfAccountDetails()
+            .addContentItem(
+                statement("Counsel", 77L, BigDecimal.ZERO)
+                    .undertakingAmount(new BigDecimal("800")));
+
+    when(ebsApiClient.getStatementOfAccount(CASE_REF, 77L)).thenReturn(Mono.just(response));
+
+    StatementOfAccountDisplay display =
+        billingService.getStatementOfAccountDisplay(CASE_REF, ebsCase, user);
+
+    assertThat(display.getProvider().getUndertaking()).isEqualByComparingTo("0");
+    assertThat(display.getTotal().getUndertaking()).isEqualByComparingTo("0");
+  }
+
+  private StatementOfAccountCostLimitation costLimitation(
+      final String certificateAmount, final String remainingAmount) {
+    return new StatementOfAccountCostLimitation()
+        .certificateAmount(new BigDecimal(certificateAmount))
+        .remainingAmount(new BigDecimal(remainingAmount));
   }
 
   @Test
@@ -1095,6 +1152,98 @@ class BillingServiceTest {
 
     assertThat(display.getCounselCostCeiling()).isEqualByComparingTo("0");
     assertThat(display.getCounselCostCeilingRemaining()).isEqualByComparingTo("0");
+  }
+
+  @Test
+  @DisplayName("POA authorised is what is left to recoup, as the legacy PUI shows")
+  void poaAuthorisedIsTheUnrecoupedBalance() {
+    UserDetail user =
+        new UserDetail().loginId("user1").userType("EXTERNAL").provider(new BaseProvider().id(10));
+    ApplicationDetail ebsCase =
+        new ApplicationDetail()
+            .caseReferenceNumber(CASE_REF)
+            .providerDetails(
+                new ApplicationProviderDetails().provider(new IntDisplayValue().id(10)));
+
+    StatementOfAccountDetails response =
+        new StatementOfAccountDetails()
+            .addContentItem(
+                statement("Provider", 10L, BigDecimal.ZERO)
+                    .poa(
+                        new StatementOfAccountPoa()
+                            .amountRecouped(new BigDecimal("300"))
+                            .amountUnRecouped(new BigDecimal("200"))
+                            .amountAuthorised(new BigDecimal("500"))));
+
+    when(ebsApiClient.getStatementOfAccount(CASE_REF, null)).thenReturn(Mono.just(response));
+
+    StatementOfAccountDisplay display =
+        billingService.getStatementOfAccountDisplay(CASE_REF, ebsCase, user);
+
+    assertThat(display.getProvider().getPoaRecouped()).isEqualByComparingTo("300");
+    // The view totals recouped and un-recouped; EBS reported only what is left.
+    assertThat(display.getProvider().getPoaAuthorised()).isEqualByComparingTo("200");
+  }
+
+  @Test
+  @DisplayName("Total certificate cost limitation is the sum of the rows, as the legacy PUI shows")
+  void totalCertificateCostLimitationIsTheRowSum() {
+    UserDetail user =
+        new UserDetail().loginId("user1").userType("EXTERNAL").provider(new BaseProvider().id(10));
+    ApplicationDetail ebsCase =
+        new ApplicationDetail()
+            .caseReferenceNumber(CASE_REF)
+            .providerDetails(
+                new ApplicationProviderDetails().provider(new IntDisplayValue().id(10)))
+            .costs(new CostStructureDetail().grantedCostLimitation(new BigDecimal("2250")));
+
+    StatementOfAccountDetails response =
+        new StatementOfAccountDetails()
+            .addContentItem(
+                statement("Provider", 10L, BigDecimal.ZERO)
+                    .costLimitation(
+                        new StatementOfAccountCostLimitation()
+                            .certificateAmount(new BigDecimal("1500"))))
+            .addContentItem(
+                statement("Counsel", 55L, BigDecimal.ZERO)
+                    .costLimitation(
+                        new StatementOfAccountCostLimitation()
+                            .certificateAmount(new BigDecimal("650"))));
+
+    when(ebsApiClient.getStatementOfAccount(CASE_REF, null)).thenReturn(Mono.just(response));
+
+    StatementOfAccountDisplay display =
+        billingService.getStatementOfAccountDisplay(CASE_REF, ebsCase, user);
+
+    // The case's granted limit is 2250, but EBS summed the statement rows and so does this.
+    assertThat(display.getTotal().getCertificateCostLimitation()).isEqualByComparingTo("2150");
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"Counsel", "Provider"})
+  @DisplayName("A firm outside the case's provider is not shown the counsel cost ceiling")
+  void outsideFirmNotShownCeiling(final String entityType) {
+    UserDetail user =
+        new UserDetail().loginId("user1").userType("EXTERNAL").provider(new BaseProvider().id(77));
+    ApplicationDetail ebsCase =
+        new ApplicationDetail()
+            .caseReferenceNumber(CASE_REF)
+            .providerDetails(
+                new ApplicationProviderDetails().provider(new IntDisplayValue().id(10)));
+
+    StatementOfAccountDetails response =
+        new StatementOfAccountDetails()
+            .addContentItem(
+                statement(entityType, 77L, BigDecimal.ZERO)
+                    .costLimitation(costLimitation("1000", "600")));
+
+    when(ebsApiClient.getStatementOfAccount(CASE_REF, 77L)).thenReturn(Mono.just(response));
+
+    StatementOfAccountDisplay display =
+        billingService.getStatementOfAccountDisplay(CASE_REF, ebsCase, user);
+
+    assertThat(display.getCounselCostCeiling()).isNull();
+    assertThat(display.getCounselCostCeilingRemaining()).isNull();
   }
 
   @Test

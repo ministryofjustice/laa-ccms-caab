@@ -11,6 +11,8 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.mock.web.MockHttpSession;
@@ -150,20 +152,23 @@ class RefusedActionPageInterceptorTest {
     assertThat(RefusedActionSession.lastRenderedPage(session)).contains("/civil/page/20");
   }
 
-  @Test
+  @ParameterizedTest
+  @MethodSource("viewsWithoutLayout")
   @DisplayName("A page without the layout neither records itself nor uses up the message")
-  void pageWithoutLayoutKeepsMessageWaiting() {
+  void pageWithoutLayoutKeepsMessageWaiting(String view) {
     RefusedActionSession.markNotAuthorised(session);
 
     ModelAndView polling =
-        render(
-            request("GET", "/civil/application/submit-case", null),
-            new ModelAndView("submissions/submissionInProgress"));
+        render(request("GET", "/civil/application/submit-case", null), new ModelAndView(view));
 
     assertThat(polling.getModel())
         .doesNotContainKey(NotAuthorisedAccessDeniedHandler.NOT_AUTHORISED_ATTRIBUTE);
     assertThat(RefusedActionSession.lastRenderedPage(session)).isEmpty();
     assertThat(RefusedActionSession.consumeNotAuthorised(session)).isTrue();
+  }
+
+  private static Stream<String> viewsWithoutLayout() {
+    return RefusedActionPageInterceptor.VIEWS_WITHOUT_LAYOUT.stream();
   }
 
   @Test

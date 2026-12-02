@@ -9,6 +9,20 @@ import uk.gov.laa.ccms.caab.model.StringDisplayValue;
 public final class ProceedingOutcomeUtils {
   private ProceedingOutcomeUtils() {}
 
+  /** Legacy's completeness gate for including a proceeding in the outcome summary. */
+  public static boolean isComplete(final ProceedingOutcomeDetail outcome) {
+    return outcome != null
+        && outcome.getDateOfFinalWork() != null
+        && outcome.getDateOfFinalWork().getTime() > 0
+        && outcome.getStageEnd() != null
+        && StringUtils.hasText(outcome.getStageEnd().getId())
+        && outcome.getResult() != null
+        && StringUtils.hasText(outcome.getResult().getId())
+        && StringUtils.hasText(outcome.getResolutionMethod())
+        && StringUtils.hasText(outcome.getAlternativeResolution())
+        && StringUtils.hasText(outcome.getWiderBenefits());
+  }
+
   public static boolean isCleared(final ProceedingOutcomeDetail outcome) {
     return outcome != null
         && outcome.getProceedingCaseId() != null
