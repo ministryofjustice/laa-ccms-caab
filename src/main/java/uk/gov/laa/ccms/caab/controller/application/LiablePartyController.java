@@ -688,11 +688,11 @@ public class LiablePartyController {
       final var flow =
           requireOrganisationFlow(ebsCase, user, awardPath, awardId, journeyToken, session);
       model.addAttribute("journeyToken", flow.getJourneyToken());
-      flow.startSearch(searchCriteria);
       organisationSearchCriteriaValidator.validate(searchCriteria, errors);
       if (errors.hasErrors()) {
         return organisationSearchPage(model);
       }
+      flow.startSearch(searchCriteria);
       return "redirect:"
           + organisationBasePath(awardPath, awardId)
           + "/search/results?journeyToken="

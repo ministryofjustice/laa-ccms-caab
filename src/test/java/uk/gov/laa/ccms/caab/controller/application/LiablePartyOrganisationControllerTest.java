@@ -190,6 +190,25 @@ class LiablePartyOrganisationControllerTest {
   }
 
   @Test
+  void rejectedSearchKeepsThePreviousSearch() throws Exception {
+    final var existing = draft();
+    existing.getSearchCriteria().setName("Luton");
+    existing.recordOffered(results("ORG-1"));
+
+    mvc.perform(
+            post(ORG + "/search")
+                .session(session)
+                .param("journeyToken", token())
+                .param("city", "Rejected"))
+        .andExpect(view().name(ORGANISATION_SEARCH_VIEW))
+        .andExpect(model().attributeHasFieldErrors("organisationSearchCriteria", "name"));
+
+    assertThat(flow().getSearchCriteria().getName()).isEqualTo("Luton");
+    assertThat(flow().getSearchCriteria().getCity()).isNull();
+    assertThat(flow().wasOffered("ORG-1")).isTrue();
+  }
+
+  @Test
   void validSearchStoresCriteriaAndRedirectsToResults() throws Exception {
     final var existing = draft();
     existing.setSelectedOrganisation(new OrganisationOpponentFormData());
