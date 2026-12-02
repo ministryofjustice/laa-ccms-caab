@@ -50,7 +50,10 @@ import uk.gov.laa.ccms.caab.util.OpponentUtil;
 import uk.gov.laa.ccms.caab.util.ProceedingOutcomeUtils;
 import uk.gov.laa.ccms.data.model.CommonLookupValueDetail;
 
-/** Builds the field order and inclusion rules of legacy CCMS_SU02 without changing case data. */
+/**
+ * Builds the field order and inclusion rules of legacy CCMS_SU02 without changing case data.
+ * Unresolved party links remain visible as localised unavailable entries.
+ */
 @Service
 @RequiredArgsConstructor
 @Slf4j
@@ -376,8 +379,18 @@ public class OutcomeSummaryService {
             opponents.stream()
                 .filter(o -> Objects.equals(o.getId(), link.getOpponentId()))
                 .findFirst()
-                .orElseThrow(
-                    () -> new IllegalStateException("An outcome party could not be resolved"));
+                .orElse(null);
+        if (opponent == null) {
+          log.warn(
+              "Outcome {} award {} liable party {} has unresolved opponent id {}",
+              outcome.getId(),
+              award.getId(),
+              link.getId(),
+              link.getOpponentId());
+          addSummarySection(
+              "liableParty", 3, new Row("case.liableParties.partyDetailsUnavailable", ""));
+          continue;
+        }
         addSummarySection(
             "liableParty",
             3,

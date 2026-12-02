@@ -505,7 +505,9 @@ class OutcomeSummaryServiceTest {
             .awardType("DAMAGE")
             .liableParties(
                 List.of(
-                    new LiablePartyDetail().opponentId(2), new LiablePartyDetail().opponentId(1)));
+                    new LiablePartyDetail().opponentId(2),
+                    new LiablePartyDetail().id(3).opponentId(3),
+                    new LiablePartyDetail().opponentId(1)));
     final var organisation =
         new OpponentDetail()
             .id(2)
@@ -558,6 +560,7 @@ class OutcomeSummaryServiceTest {
             key("financialAward"),
             key("liableParty"),
             key("liableParty"),
+            key("liableParty"),
             key("costs"),
             key("legalHelp"));
     assertThat(summary.sections().get(1).rows())
@@ -567,14 +570,43 @@ class OutcomeSummaryServiceTest {
             new Row(key("partyType"), "Organisation"),
             new Row(key("relationshipToCase"), "Org relationship"));
     assertThat(summary.sections().get(2).rows())
+        .containsExactly(new Row("case.liableParties.partyDetailsUnavailable", ""));
+    assertThat(summary.sections().get(3).rows())
         .contains(new Row(key("partyName"), "Mr First Last"));
   }
 
   @Test
-  void missingPartyIsAnExplicitFailureNotAnOmittedLiability() {
+  void missingPartyRemainsVisibleWithoutFailingTheSummary() {
     when(lookup.getLiablePartiesMappingContext())
         .thenReturn(Mono.just(LiablePartiesMappingContext.builder().build()));
     when(client.getAwardLiableParties(42, "LAND", 1)).thenReturn(Mono.just(List.of()));
+    final var summary =
+        build(
+            new CaseOutcomeDetail()
+                .id(42)
+                .landAwards(
+                    List.of(
+                        new LandAwardDetail()
+                            .id(1)
+                            .awardType("LAND")
+                            .liableParties(List.of(new LiablePartyDetail().id(7).opponentId(2))))));
+    assertThat(summary.sections())
+        .extracting(Section::titleKey)
+        .containsExactly(key("landAward"), key("liableParty"), key("costs"), key("legalHelp"));
+    assertThat(summary.sections().get(1).rows())
+        .containsExactly(new Row("case.liableParties.partyDetailsUnavailable", ""));
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void partyListRetrievalFailureIsNotReplacedWithUnavailableEntries(boolean emptyResponse) {
+    when(lookup.getLiablePartiesMappingContext())
+        .thenReturn(Mono.just(LiablePartiesMappingContext.builder().build()));
+    when(client.getAwardLiableParties(42, "LAND", 1))
+        .thenReturn(
+            emptyResponse
+                ? Mono.empty()
+                : Mono.error(new IllegalStateException("Party service unavailable")));
     assertThatIllegalStateException()
         .isThrownBy(
             () ->
@@ -588,7 +620,8 @@ class OutcomeSummaryServiceTest {
                                     .awardType("LAND")
                                     .liableParties(
                                         List.of(new LiablePartyDetail().opponentId(2)))))))
-        .withMessageContaining("party could not be resolved");
+        .withMessage(
+            emptyResponse ? "Outcome parties could not be retrieved" : "Party service unavailable");
   }
 
   @ParameterizedTest

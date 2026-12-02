@@ -342,6 +342,40 @@ class OutcomeSummaryControllerTest {
         .isLessThan(html.indexOf("If a determination of the debtor"));
   }
 
+  @ParameterizedTest
+  @ValueSource(strings = {"?mode=RETURN", "/print"})
+  void summaryAndPrintRenderUnavailablePartyAlongsideResolvedParty(String path) throws Exception {
+    renderTemplates();
+    session.setAttribute(
+        OUTCOME_SUMMARY,
+        new OutcomeSummaryDisplay(
+            "case",
+            providerId,
+            List.of(
+                new Section(
+                    "case.outcomeSummary.liableParty",
+                    3,
+                    List.of(new Row("case.liableParties.partyDetailsUnavailable", ""))),
+                new Section(
+                    "case.outcomeSummary.liableParty",
+                    3,
+                    List.of(new Row("case.outcomeSummary.partyName", "Resolved party")))),
+            null));
+
+    final String html =
+        mvc.perform(get(SUMMARY + path).session(session))
+            .andExpect(status().isOk())
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+    assertThat(html)
+        .containsOnlyOnce("Party details unavailable")
+        .containsOnlyOnce("Resolved party")
+        .doesNotContain("??");
+    assertThat(html.indexOf("Party details unavailable"))
+        .isLessThan(html.indexOf("Resolved party"));
+  }
+
   private OutcomeSummaryDisplay snapshot() {
     return new OutcomeSummaryDisplay(
         "case",
