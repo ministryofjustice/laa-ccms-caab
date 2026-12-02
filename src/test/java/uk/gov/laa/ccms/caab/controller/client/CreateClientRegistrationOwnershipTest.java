@@ -113,6 +113,14 @@ class CreateClientRegistrationOwnershipTest {
                 new PrivacyNoticeAgreementController(privacyValidator))
             .addInterceptors(new CreateClientRegistrationInterceptor())
             .addFilters(new SessionStateLockFilter())
+            .defaultRequest(
+                get("/")
+                    .with(
+                        request -> {
+                          request.setServletPath(
+                              request.getRequestURI().substring(request.getContextPath().length()));
+                          return request;
+                        }))
             .build();
     session = new MockHttpSession();
     client = newClient();
