@@ -19,7 +19,7 @@
 
     <div class="govuk-grid-row">
       <div class="govuk-grid-column-two-thirds">
-        <h1 class="govuk-heading-l" th:text="#{notifications.heading}"/>
+        <h1 id="notifications-heading" class="govuk-heading-l" th:text="#{notifications.heading}"/>
 
         <p class="govuk-body"
            th:text="#{notifications.search.results.leadParagraph(${notificationsSearchResults.totalElements})}"/>
@@ -33,7 +33,7 @@
       </div>
     </div>
 
-    <div class="moj-scrollable-pane">
+    <div class="moj-scrollable-pane" role="region" tabindex="0" aria-labelledby="notifications-heading">
       <table class="govuk-table ccms-compact-table" data-module="moj-sortable-table">
         <thead class="govuk-table__head">
         <tr class="govuk-table__row">
