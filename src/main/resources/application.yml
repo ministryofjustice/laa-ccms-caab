@@ -207,6 +207,20 @@ management:
           - health
           - prometheus
 
+# Error monitoring. With no SENTRY_DSN the SDK stays disabled. SentryEventScrubber strips each event
+# to what Information Assurance agreed; tracing stays off because spans record full URLs.
+sentry:
+  dsn: ${SENTRY_DSN:}
+  environment: ${SENTRY_ENVIRONMENT:local}
+  release: ${spring.application.name}@${spring.application.version}
+  send-default-pii: false
+  max-request-body-size: none
+  max-breadcrumbs: 0
+  in-app-includes: uk.gov.laa.ccms.caab
+  logging:
+    minimum-event-level: error
+    minimum-breadcrumb-level: error
+
 # ECS structured logging
 logging:
   level:
