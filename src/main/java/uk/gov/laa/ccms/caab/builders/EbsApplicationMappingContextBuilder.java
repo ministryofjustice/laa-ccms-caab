@@ -30,6 +30,7 @@ import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.tuple.Pair;
 import org.springframework.stereotype.Service;
+import org.springframework.util.StringUtils;
 import reactor.core.publisher.Mono;
 import reactor.util.function.Tuple3;
 import reactor.util.function.Tuple5;
@@ -492,16 +493,24 @@ public class EbsApplicationMappingContextBuilder {
                 .code(ebsProceeding.getOutcome().getCourtCode())
                 .description(ebsProceeding.getOutcome().getCourtCode());
 
-    // Use the outcome result display data, if we have it.
+    // Use the outcome result display data if we have it, otherwise keep the submitted code.
+    final String resultCode = ebsProceeding.getOutcome().getResult();
     final OutcomeResultLookupValueDetail outcomeResultLookup =
         combinedOutcomeResults.getT2().getContent().isEmpty()
-            ? null
+            ? StringUtils.hasText(resultCode)
+                ? new OutcomeResultLookupValueDetail()
+                    .outcomeResult(resultCode)
+                    .outcomeResultDescription(resultCode)
+                : null
             : combinedOutcomeResults.getT2().getContent().getFirst();
 
-    // Lookup the stage end display value.
+    // Lookup the stage end display value, otherwise keep the submitted code.
+    final String stageEndCode = ebsProceeding.getOutcome().getStageEnd();
     final StageEndLookupValueDetail stageEndLookup =
         combinedOutcomeResults.getT3().getContent().isEmpty()
-            ? null
+            ? StringUtils.hasText(stageEndCode)
+                ? new StageEndLookupValueDetail().stageEnd(stageEndCode).description(stageEndCode)
+                : null
             : combinedOutcomeResults.getT3().getContent().getFirst();
 
     // Update the builder with outcome-related lookup data

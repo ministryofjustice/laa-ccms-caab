@@ -448,17 +448,18 @@ public class OutcomeSummaryService {
           && !StringUtils.hasLength(outcome.getOtherDetails())) {
         return null;
       }
-      return new Section(
-          "case.outcomeSummary.discharge",
-          2,
-          List.of(
-              buildYesNoRow("dischargeCase", outcome.getDischargeCaseInd()),
-              buildRow(
-                  "dischargeReason",
-                  resolveLookupDescription(
-                      "XXCCMS_DISCHARGE_REASON", outcome.getDischargeReason())),
-              buildYesNoRow("clientContinuing", outcome.getClientContinueInd()),
-              buildRow("dischargeOtherDetails", outcome.getOtherDetails())));
+      final List<Row> rows = new ArrayList<>();
+      // A submitted outcome never answers Discharge Case, so only a draft shows it unanswered.
+      if (!ebsOutcome || outcome.getDischargeCaseInd() != null) {
+        rows.add(buildYesNoRow("dischargeCase", outcome.getDischargeCaseInd()));
+      }
+      rows.add(
+          buildRow(
+              "dischargeReason",
+              resolveLookupDescription("XXCCMS_DISCHARGE_REASON", outcome.getDischargeReason())));
+      rows.add(buildYesNoRow("clientContinuing", outcome.getClientContinueInd()));
+      rows.add(buildRow("dischargeOtherDetails", outcome.getOtherDetails()));
+      return new Section("case.outcomeSummary.discharge", 2, List.copyOf(rows));
     }
 
     private String resolveLookupDescription(String type, String code) {

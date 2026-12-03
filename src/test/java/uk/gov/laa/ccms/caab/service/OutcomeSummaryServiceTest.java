@@ -783,6 +783,22 @@ class OutcomeSummaryServiceTest {
   }
 
   @Test
+  void caseOutcomeDischargeOmitsUnansweredDischargeCaseButKeepsOtherDetails() {
+    currentCase.caseOutcome(
+        new CaseOutcomeDetail().clientContinueInd(true).otherDetails("Submitted details"));
+
+    final var summary = service.buildCaseOutcomeSummary(currentCase, 7);
+
+    assertThat(summary.discharge().rows())
+        .containsExactly(
+            new Row(key("dischargeReason"), ""),
+            new Row(key("clientContinuing"), "Yes"),
+            new Row(key("dischargeOtherDetails"), "Submitted details"));
+    assertThat(build(new CaseOutcomeDetail().otherDetails("Draft details")).discharge().rows())
+        .contains(new Row(key("dischargeCase"), ""));
+  }
+
+  @Test
   void absentCaseOutcomeIsSummarisedAsEmptyOutcomeWithZeroCostsAndNoDischarge() {
     currentCase.setProceedings(
         List.of(

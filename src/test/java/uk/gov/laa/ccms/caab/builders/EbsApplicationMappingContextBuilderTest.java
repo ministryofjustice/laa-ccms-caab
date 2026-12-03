@@ -510,6 +510,50 @@ class EbsApplicationMappingContextBuilderTest {
   }
 
   @Test
+  void testAddProceedingOutcomeContext_UnmatchedCodesKeepSubmittedCodes() {
+    final Proceeding ebsProceeding = buildProceedingDetail(STATUS_DRAFT);
+    ebsProceeding.getOutcome().setResult("RES");
+    ebsProceeding.getOutcome().setStageEnd("SE");
+    when(lookupService.getCourt(ebsProceeding.getOutcome().getCourtCode()))
+        .thenReturn(Mono.just(new CommonLookupDetail().content(List.of())));
+    when(lookupService.getOutcomeResults(ebsProceeding.getProceedingType(), "RES"))
+        .thenReturn(Mono.just(new OutcomeResultLookupDetail().content(List.of())));
+    when(lookupService.getStageEnds(ebsProceeding.getProceedingType(), "SE"))
+        .thenReturn(Mono.just(new StageEndLookupDetail().content(List.of())));
+
+    final var builder = EbsProceedingMappingContext.builder();
+    applicationService.addProceedingOutcomeContext(builder, ebsProceeding);
+    final EbsProceedingMappingContext result = builder.build();
+
+    assertEquals(
+        new OutcomeResultLookupValueDetail().outcomeResult("RES").outcomeResultDescription("RES"),
+        result.getOutcomeResultLookup());
+    assertEquals(
+        new StageEndLookupValueDetail().stageEnd("SE").description("SE"),
+        result.getStageEndLookup());
+  }
+
+  @Test
+  void testAddProceedingOutcomeContext_MissingCodesStayUnset() {
+    final Proceeding ebsProceeding = buildProceedingDetail(STATUS_DRAFT);
+    ebsProceeding.getOutcome().setResult(null);
+    ebsProceeding.getOutcome().setStageEnd(" ");
+    when(lookupService.getCourt(ebsProceeding.getOutcome().getCourtCode()))
+        .thenReturn(Mono.just(new CommonLookupDetail().content(List.of())));
+    when(lookupService.getOutcomeResults(ebsProceeding.getProceedingType(), null))
+        .thenReturn(Mono.just(new OutcomeResultLookupDetail().content(List.of())));
+    when(lookupService.getStageEnds(ebsProceeding.getProceedingType(), " "))
+        .thenReturn(Mono.just(new StageEndLookupDetail().content(List.of())));
+
+    final var builder = EbsProceedingMappingContext.builder();
+    applicationService.addProceedingOutcomeContext(builder, ebsProceeding);
+    final EbsProceedingMappingContext result = builder.build();
+
+    assertNull(result.getOutcomeResultLookup());
+    assertNull(result.getStageEndLookup());
+  }
+
+  @Test
   void testAddProceedingOutcomeContext_NullOutcome() {
     final Proceeding ebsProceeding = buildProceedingDetail(STATUS_DRAFT);
     ebsProceeding.setOutcome(null);

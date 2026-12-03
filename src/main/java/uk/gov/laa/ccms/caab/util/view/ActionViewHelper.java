@@ -113,6 +113,17 @@ public class ActionViewHelper {
   public static AvailableAction enhanceActionUrl(
       AvailableAction action, String caseReferenceNumber) {
 
+    if (FunctionConstants.VIEW_CASE_OUTCOME.equals(action.actionCode())) {
+      if (caseReferenceNumber == null) {
+        return action;
+      }
+      return new AvailableAction(
+          action.actionCode(),
+          action.actionKey(),
+          action.descriptionKey(),
+          action.link() + "?caseReferenceNumber=" + caseReferenceNumber);
+    }
+
     if (!FunctionConstants.SUBMIT_CASE_REQUEST.equals(action.actionCode())) {
       return action;
     }
