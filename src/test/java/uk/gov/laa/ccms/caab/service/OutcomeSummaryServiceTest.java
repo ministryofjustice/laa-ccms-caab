@@ -735,6 +735,99 @@ class OutcomeSummaryServiceTest {
         .withMessageContaining("lookup could not be retrieved");
   }
 
+  @Test
+  void caseOutcomeSummaryUsesEbsOutcomeAndResolvesPartiesByEbsIdWithoutCaabApi() {
+    when(lookup.getLiablePartiesMappingContext())
+        .thenReturn(
+            Mono.just(
+                LiablePartiesMappingContext.builder()
+                    .contactTitle(new CommonLookupDetail().content(List.of()))
+                    .organisationRelationshipsToCase(
+                        new RelationshipToCaseLookupDetail().content(List.of()))
+                    .individualRelationshipsToCase(
+                        new RelationshipToCaseLookupDetail().content(List.of()))
+                    .build()));
+    final var opponent =
+        new OpponentDetail().id(5).ebsId("200").type("Organisation").organisationName("EBS party");
+    currentCase
+        .opponents(List.of(new OpponentDetail().id(200).ebsId("999"), opponent))
+        .caseOutcome(
+            new CaseOutcomeDetail()
+                .clientContinueInd(false)
+                .financialAwards(
+                    List.of(
+                        new FinancialAwardDetail()
+                            .awardType("DAMAGE")
+                            .liableParties(
+                                List.of(
+                                    new LiablePartyDetail().opponentId(200),
+                                    new LiablePartyDetail().opponentId(404))))));
+
+    final var summary = service.buildCaseOutcomeSummary(currentCase, 7);
+
+    assertThat(summary.caseReference()).isEqualTo("case");
+    assertThat(summary.providerId()).isEqualTo(7);
+    assertThat(summary.sections())
+        .extracting(Section::titleKey)
+        .containsExactly(
+            key("financialAward"),
+            key("liableParty"),
+            key("liableParty"),
+            key("costs"),
+            key("legalHelp"));
+    assertThat(summary.sections().get(1).rows()).contains(new Row(key("partyName"), "EBS party"));
+    assertThat(summary.sections().get(2).rows())
+        .containsExactly(new Row("case.liableParties.partyDetailsUnavailable", ""));
+    assertThat(summary.discharge().rows()).contains(new Row(key("clientContinuing"), "No"));
+    verifyNoInteractions(client);
+  }
+
+  @Test
+  void absentCaseOutcomeIsSummarisedAsEmptyOutcomeWithZeroCostsAndNoDischarge() {
+    currentCase.setProceedings(
+        List.of(
+            new ProceedingDetail().proceedingCaseId("a").outcome(complete("a").stageEnd(null))));
+
+    final var summary = service.buildCaseOutcomeSummary(currentCase, 7);
+
+    assertThat(summary.sections())
+        .extracting(Section::titleKey)
+        .containsExactly(key("costs"), key("legalHelp"));
+    assertThat(rows(summary))
+        .containsExactly(
+            new Row(key("preCertificateCosts"), "\u00a30.00"),
+            new Row(key("legalCosts"), "\u00a30.00"),
+            new Row(key("officeCode"), ""),
+            new Row(key("uniqueFileNo"), ""));
+    assertThat(summary.discharge()).isNull();
+    verifyNoInteractions(client, lookup);
+  }
+
+  @Test
+  void caseOutcomeSummaryIncludesOnlyCompleteEbsProceedingOutcomes() {
+    lookups();
+    currentCase.setProceedings(
+        List.of(
+            new ProceedingDetail()
+                .proceedingCaseId("a")
+                .proceedingType(value("a"))
+                .outcome(complete("a")),
+            new ProceedingDetail()
+                .proceedingCaseId("b")
+                .proceedingType(value("b"))
+                .outcome(complete("b").widerBenefits(null))));
+    currentCase.setCaseOutcome(new CaseOutcomeDetail());
+
+    final var summary = service.buildCaseOutcomeSummary(currentCase, 7);
+
+    assertThat(summary.sections())
+        .extracting(Section::titleKey)
+        .containsExactly(key("proceeding"), key("costs"), key("legalHelp"));
+    assertThat(summary.sections().getFirst().rows())
+        .contains(new Row(key("proceedingType"), "Description a"));
+    verifyNoInteractions(client);
+  }
+
   private void lookups() {
     when(lookup.getCommonValues(anyString()))
         .thenAnswer(
