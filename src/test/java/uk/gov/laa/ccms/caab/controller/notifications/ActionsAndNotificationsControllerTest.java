@@ -1284,7 +1284,8 @@ class ActionsAndNotificationsControllerTest {
             }
           };
 
-      actionsAndNotificationsController.handleAttachmentTooLarge(request, response);
+      actionsAndNotificationsController.handleAttachmentTooLarge(
+          request, response, new MockHttpSession());
 
       assertTrue(
           response

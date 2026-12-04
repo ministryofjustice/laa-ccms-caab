@@ -755,8 +755,10 @@ public class ActionsAndNotificationsController {
   }
 
   @ExceptionHandler(MaxUploadSizeExceededException.class)
-  public void handleAttachmentTooLarge(HttpServletRequest request, HttpServletResponse response)
+  public void handleAttachmentTooLarge(
+      HttpServletRequest request, HttpServletResponse response, HttpSession session)
       throws IOException {
+    RetainedUploads.discard(session);
     redirectToUploadForm(request, response);
   }
 

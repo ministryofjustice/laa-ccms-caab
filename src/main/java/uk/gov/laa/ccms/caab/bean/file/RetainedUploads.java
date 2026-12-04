@@ -88,8 +88,20 @@ public final class RetainedUploads {
    * @param form the upload form.
    */
   public static void discard(final HttpSession session, final FileUploadFormData form) {
+    discard(session);
+    if (form != null) {
+      form.setRetainedFileId(null);
+      form.setRetainedFileName(null);
+    }
+  }
+
+  /**
+   * Drops any retained file when there is no form to clear, such as when an oversized upload is
+   * rejected before the form is bound.
+   *
+   * @param session the HTTP session.
+   */
+  public static void discard(final HttpSession session) {
     session.removeAttribute(SESSION_KEY);
-    form.setRetainedFileId(null);
-    form.setRetainedFileName(null);
   }
 }

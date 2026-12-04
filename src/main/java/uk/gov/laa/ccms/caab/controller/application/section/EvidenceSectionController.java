@@ -255,6 +255,7 @@ public class EvidenceSectionController {
    *
    * @param evidenceRequired - the list of required evidence from the session.
    * @param evidenceUploadFormData - the form data for the page.
+   * @param session - the HTTP session.
    * @param model - the model
    * @return the view name for the evidence-add screen.
    */
@@ -263,7 +264,9 @@ public class EvidenceSectionController {
       @SessionAttribute(EVIDENCE_REQUIRED) final List<EvidenceRequired> evidenceRequired,
       @SessionAttribute(EVIDENCE_UPLOAD_FORM_DATA)
           final EvidenceUploadFormData evidenceUploadFormData,
+      final HttpSession session,
       final Model model) {
+    RetainedUploads.discard(session, evidenceUploadFormData);
 
     // Manually construct a BindingResult to hold the file size error.
     BindingResult bindingResult =

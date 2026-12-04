@@ -432,7 +432,10 @@ public class ProviderRequestsController {
       return providerRequestsDetails(
           providerRequestFlow, providerRequestDetailsForm, model, flowType);
     } else {
+      RetainedUploads.restore(session, providerRequestDetailsForm);
       providerRequestDetailsValidator.validate(providerRequestDetailsForm, bindingResult);
+      RetainedUploads.retainIfOnlyOtherFieldsFailed(
+          session, providerRequestDetailsForm, bindingResult);
 
       if (bindingResult.hasErrors()) {
         populateAddEvidenceModel(model);
@@ -446,6 +449,7 @@ public class ProviderRequestsController {
             providerRequestDetailsForm.getFile(),
             bindingResult)) {
           providerRequestDetailsForm.setFile(null);
+          RetainedUploads.discard(session, providerRequestDetailsForm);
           return providerRequestsDetails(
               providerRequestFlow, providerRequestDetailsForm, model, flowType);
         }
@@ -484,6 +488,7 @@ public class ProviderRequestsController {
                 documents, UNRELATED_CASE_REFERENCE, notificationId, userDetail)
             .block();
       }
+      RetainedUploads.discard(session, providerRequestDetailsForm);
       session.setAttribute(SUBMISSION_RESULT, "confirmed");
       final String redirectUrl;
       if (flowType.isCaseScoped()) {
@@ -701,6 +706,7 @@ public class ProviderRequestsController {
 
     if (request.getRequestURI().endsWith("/details")) {
       ProviderRequestDetailsFormData details = providerRequestFlow.getRequestDetailsFormData();
+      RetainedUploads.discard(session, details);
       BindingResult errors = new BeanPropertyBindingResult(details, "providerRequestDetails");
       providerRequestDetailsValidator.rejectFileSize(errors);
       addProviderRequestFlowModel(
@@ -713,6 +719,7 @@ public class ProviderRequestsController {
     final String evidenceUploadSessionAttribute = flowType.getEvidenceUploadSessionAttribute();
     EvidenceUploadFormData evidenceUploadFormData =
         (EvidenceUploadFormData) session.getAttribute(evidenceUploadSessionAttribute);
+    RetainedUploads.discard(session, evidenceUploadFormData);
     // Manually construct a BindingResult to hold the file size error.
     final BindingResult bindingResult =
         new BeanPropertyBindingResult(evidenceUploadFormData, evidenceUploadSessionAttribute);
