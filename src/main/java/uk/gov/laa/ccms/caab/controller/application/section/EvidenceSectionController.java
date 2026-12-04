@@ -39,6 +39,7 @@ import reactor.util.function.Tuple2;
 import uk.gov.laa.ccms.caab.bean.ActiveCase;
 import uk.gov.laa.ccms.caab.bean.evidence.EvidenceRequired;
 import uk.gov.laa.ccms.caab.bean.evidence.EvidenceUploadFormData;
+import uk.gov.laa.ccms.caab.bean.file.RetainedUploads;
 import uk.gov.laa.ccms.caab.bean.validators.evidence.EvidenceUploadValidator;
 import uk.gov.laa.ccms.caab.constants.CaseContext;
 import uk.gov.laa.ccms.caab.constants.CcmsModule;
@@ -168,6 +169,7 @@ public class EvidenceSectionController {
    * @param evidenceRequired List of evidence required.
    * @param userDetail The user details.
    * @param bindingResult The binding result for validation.
+   * @param session The HTTP session, which holds a file kept from a failed submission.
    * @param model The model for the view.
    * @return The view name for the evidence upload view.
    */
@@ -180,6 +182,7 @@ public class EvidenceSectionController {
           final EvidenceUploadFormData evidenceUploadFormData,
       final BindingResult bindingResult,
       @PathVariable(CASE_CONTEXT) CaseContext context,
+      final HttpSession session,
       Model model) {
 
     final Integer userProviderId =
@@ -198,8 +201,9 @@ public class EvidenceSectionController {
     bindToActiveCase(evidenceUploadFormData, activeCase, userDetail, context);
     evidenceUploadFormData.setRegisteredDocumentId(null);
 
-    // Validate the evidence form data
+    RetainedUploads.restore(session, evidenceUploadFormData);
     evidenceUploadValidator.validate(evidenceUploadFormData, bindingResult);
+    RetainedUploads.retainIfOnlyOtherFieldsFailed(session, evidenceUploadFormData, bindingResult);
 
     if (bindingResult.hasErrors()) {
       populateAddEvidenceModel(evidenceRequired, model);
@@ -208,6 +212,7 @@ public class EvidenceSectionController {
     }
 
     if (avScanResultHandler.isScanRejected(evidenceUploadFormData, bindingResult)) {
+      RetainedUploads.discard(session, evidenceUploadFormData);
       model.addAttribute(CASE_CONTEXT, context);
       populateAddEvidenceModel(evidenceRequired, model);
       return "application/evidence/evidence-add";
@@ -237,6 +242,7 @@ public class EvidenceSectionController {
             userDetail.getLoginId())
         .blockOptional()
         .orElseThrow(() -> new CaabApplicationException("Failed to save document"));
+    RetainedUploads.discard(session, evidenceUploadFormData);
 
     if (context.isAmendment()) {
       return "redirect:/amendments/summary";

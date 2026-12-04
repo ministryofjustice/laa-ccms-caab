@@ -1514,6 +1514,7 @@ class ActionsAndNotificationsControllerTest {
           request,
           form,
           new BeanPropertyBindingResult(form, "attachmentUploadFormData"),
+          new MockHttpSession(),
           new ExtendedModelMap());
     }
 

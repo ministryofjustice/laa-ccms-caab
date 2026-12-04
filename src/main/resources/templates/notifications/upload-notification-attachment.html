@@ -40,6 +40,7 @@
           <div id="file-upload-hint" class="govuk-hint">
               <span th:text="#{notifications.documents.send.validation.extensionSize(${validExtensions}, ${maxFileSize})}"></span>
           </div>
+        <th:block th:replace="~{partials/document-upload :: retainedFile}"/>
         <input class="govuk-file-upload" id="file" name="file" type="file">
       </div>
       <th:block th:replace="~{partials/forms :: autocompleteSelect(field='documentType',

@@ -45,6 +45,7 @@ import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import uk.gov.laa.ccms.caab.bean.evidence.EvidenceUploadFormData;
+import uk.gov.laa.ccms.caab.bean.file.RetainedUploads;
 import uk.gov.laa.ccms.caab.bean.request.ProviderRequestDetailsFormData;
 import uk.gov.laa.ccms.caab.bean.request.ProviderRequestFlowFormData;
 import uk.gov.laa.ccms.caab.bean.request.ProviderRequestTypeFormData;
@@ -569,7 +570,8 @@ public class ProviderRequestsController {
       @ModelAttribute(GENERAL_PROVIDER_REQUEST_EVIDENCE_UPLOAD_FORM_DATA)
           final EvidenceUploadFormData evidenceUploadFormData,
       final BindingResult bindingResult,
-      final Model model) {
+      final Model model,
+      final HttpSession session) {
     return addDocumentsToRequestPost(
         userDetail,
         providerRequestFlow,
@@ -577,6 +579,7 @@ public class ProviderRequestsController {
         UNRELATED_CASE_REFERENCE,
         bindingResult,
         model,
+        session,
         ProviderRequestFlowType.GENERAL);
   }
 
@@ -590,7 +593,8 @@ public class ProviderRequestsController {
           final EvidenceUploadFormData evidenceUploadFormData,
       @RequestParam(required = false) String caseReferenceNumber,
       final BindingResult bindingResult,
-      final Model model) {
+      final Model model,
+      final HttpSession session) {
     return addDocumentsToRequestPost(
         userDetail,
         providerRequestFlow,
@@ -598,6 +602,7 @@ public class ProviderRequestsController {
         caseReferenceNumber,
         bindingResult,
         model,
+        session,
         ProviderRequestFlowType.CASE);
   }
 
@@ -608,6 +613,7 @@ public class ProviderRequestsController {
       final String caseReferenceNumber,
       final BindingResult bindingResult,
       final Model model,
+      final HttpSession session,
       final ProviderRequestFlowType flowType) {
     final String documentSessionId =
         providerRequestFlow.getRequestDetailsFormData().getDocumentSessionId().toString();
@@ -627,8 +633,9 @@ public class ProviderRequestsController {
     addEvidenceUploadFormModel(model, flowType, evidenceUploadFormData);
     addProviderRequestFlowModel(
         model, flowType, providerRequestFlow, caseRef, "/documents", "/details");
-    // Validate the evidence form data
+    RetainedUploads.restore(session, evidenceUploadFormData);
     providerRequestDocumentUploadValidator.validate(evidenceUploadFormData, bindingResult);
+    RetainedUploads.retainIfOnlyOtherFieldsFailed(session, evidenceUploadFormData, bindingResult);
 
     if (bindingResult.hasErrors()) {
       addCaseReferenceIfValid(model, caseRef);
@@ -637,6 +644,7 @@ public class ProviderRequestsController {
     }
 
     if (avScanResultHandler.isScanRejected(evidenceUploadFormData, bindingResult)) {
+      RetainedUploads.discard(session, evidenceUploadFormData);
       addCaseReferenceIfValid(model, caseRef);
       populateAddEvidenceModel(model);
       return "requests/provider-request-doc-upload";
@@ -669,6 +677,7 @@ public class ProviderRequestsController {
             userDetail.getLoginId())
         .blockOptional()
         .orElseThrow(() -> new CaabApplicationException("Failed to save document"));
+    RetainedUploads.discard(session, evidenceUploadFormData);
 
     return "redirect:" + buildFlowUrl(flowType, "/details", caseRef);
   }
