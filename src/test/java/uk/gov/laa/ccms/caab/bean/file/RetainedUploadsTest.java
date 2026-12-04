@@ -244,6 +244,38 @@ class RetainedUploadsTest {
     assertThat(form.getRetainedFileId()).isNull();
   }
 
+  @Test
+  void sharedFormKeepsAnotherTabsFile() {
+    final RetainedMultipartFile thisTab = retainedFile();
+    final RetainedMultipartFile otherTab = retainedFile();
+    keep(thisTab);
+    keep(otherTab);
+    request.setParameter(RetainedUploads.TOKEN_PARAMETER, thisTab.getId());
+    final EvidenceUploadFormData sharedForm = new EvidenceUploadFormData();
+    sharedForm.setFile(otherTab);
+    sharedForm.setRetainedFileId(otherTab.getId());
+
+    RetainedUploads.discardIfFromThisPage(request, sharedForm);
+
+    assertThat(RetainedUploads.retainedIds(session)).contains(otherTab.getId());
+    assertThat(sharedForm.getRetainedFileId()).isEqualTo(otherTab.getId());
+  }
+
+  @Test
+  void sharedFormDropsThisPagesFile() {
+    final RetainedMultipartFile thisTab = retainedFile();
+    keep(thisTab);
+    request.setParameter(RetainedUploads.TOKEN_PARAMETER, thisTab.getId());
+    final EvidenceUploadFormData sharedForm = new EvidenceUploadFormData();
+    sharedForm.setFile(thisTab);
+    sharedForm.setRetainedFileId(thisTab.getId());
+
+    RetainedUploads.discardIfFromThisPage(request, sharedForm);
+
+    assertThat(RetainedUploads.retainedIds(session)).isEmpty();
+    assertThat(sharedForm.getFile()).isNull();
+  }
+
   private MockHttpServletRequest requestOnSession() {
     final MockHttpServletRequest other = new MockHttpServletRequest();
     other.setSession(session);

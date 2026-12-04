@@ -23,6 +23,7 @@ import org.springframework.web.servlet.ModelAndView;
 import org.springframework.web.servlet.support.SessionFlashMapManager;
 import uk.gov.laa.ccms.caab.bean.evidence.EvidenceUploadFormData;
 import uk.gov.laa.ccms.caab.bean.file.RetainedUploads;
+import uk.gov.laa.ccms.caab.bean.request.ProviderRequestDetailsFormData;
 import uk.gov.laa.ccms.caab.bean.validators.request.ProviderRequestDocumentUploadValidator;
 
 class UploadSizeErrorInterceptorTest {
@@ -128,22 +129,23 @@ class UploadSizeErrorInterceptorTest {
   }
 
   @Test
-  void oversizedReplacementDropsAFileKeptFromAnEarlierAttempt() throws IOException {
+  void oversizedClaimReplacementDropsTheFileTheStoredFormShows() throws IOException {
     MockHttpSession session = new MockHttpSession();
     MockHttpServletRequest earlier = new MockHttpServletRequest();
     earlier.setSession(session);
-    EvidenceUploadFormData form = new EvidenceUploadFormData();
-    form.setFile(new MockMultipartFile("file", "report.pdf", "application/pdf", new byte[] {1}));
-    BindingResult otherFieldError = new BeanPropertyBindingResult(form, "evidenceUploadForm");
-    otherFieldError.rejectValue("documentType", "required");
+    // The details GET re-renders the form held in the request flow, not a fresh one.
+    ProviderRequestDetailsFormData form = new ProviderRequestDetailsFormData();
+    form.setFile(new MockMultipartFile("file", "claim.xml", "application/xml", new byte[] {1}));
+    BindingResult otherFieldError = new BeanPropertyBindingResult(form, "providerRequestDetails");
+    otherFieldError.rejectValue("additionalInformation", "required");
     RetainedUploads.retainIfOnlyOtherFieldsFailed(earlier, form, otherFieldError);
     String token = form.getRetainedFileId();
 
-    String redirect = failedUpload("/application/evidence/add", null, session);
+    String redirect = failedUpload("/general-provider-requests/details", null, session);
     MockHttpServletRequest request = redirectedRequest(redirect, session);
     consumeFlash(request);
-    ModelAndView view = new ModelAndView("application/evidence/evidence-add");
-    view.addObject("evidenceUploadForm", form);
+    ModelAndView view = new ModelAndView("requests/provider-request-detail");
+    view.addObject("providerRequestDetails", form);
     interceptor.postHandle(request, new MockHttpServletResponse(), new Object(), view);
 
     assertNull(form.getRetainedFileId());

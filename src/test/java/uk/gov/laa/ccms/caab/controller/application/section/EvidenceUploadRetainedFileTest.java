@@ -36,6 +36,7 @@ import org.thymeleaf.spring6.view.ThymeleafViewResolver;
 import reactor.core.publisher.Mono;
 import uk.gov.laa.ccms.caab.bean.ActiveCase;
 import uk.gov.laa.ccms.caab.bean.evidence.EvidenceRequired;
+import uk.gov.laa.ccms.caab.bean.file.RetainedUploads;
 import uk.gov.laa.ccms.caab.bean.validators.evidence.EvidenceUploadValidator;
 import uk.gov.laa.ccms.caab.mapper.EvidenceMapper;
 import uk.gov.laa.ccms.caab.model.EvidenceDocumentDetail;
@@ -132,6 +133,7 @@ class EvidenceUploadRetainedFileTest {
         .containsOnlyOnce("type=\"file\"");
     final Matcher token = RETAINED_TOKEN.matcher(errorPage);
     assertThat(token.find()).isTrue();
+    assertThat(retainedFiles()).containsOnlyKeys(token.group(1));
 
     final List<byte[]> scanned = new ArrayList<>();
     doAnswer(
@@ -159,7 +161,12 @@ class EvidenceUploadRetainedFileTest {
     assertThat(scanned).singleElement().isEqualTo(PDF);
     verify(avScanService)
         .performAvScan(any(), any(), any(), any(), eq("report.pdf"), any(InputStream.class));
-    assertThat(session.getAttribute("retainedUploadFile")).isNull();
+    assertThat(retainedFiles()).isEmpty();
+  }
+
+  @SuppressWarnings("unchecked")
+  private Map<String, ?> retainedFiles() {
+    return (Map<String, ?>) session.getAttribute(RetainedUploads.SESSION_KEY);
   }
 
   private MockMultipartHttpServletRequestBuilder upload(final MockMultipartFile file) {

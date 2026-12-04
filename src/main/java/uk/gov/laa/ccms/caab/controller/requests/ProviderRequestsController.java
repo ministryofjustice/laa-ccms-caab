@@ -494,7 +494,8 @@ public class ProviderRequestsController {
             .block();
       }
       RetainedUploads.discard(request, providerRequestDetailsForm);
-      RetainedUploads.discard(request, providerRequestFlow.getRequestDetailsFormData());
+      RetainedUploads.discardIfFromThisPage(
+          request, providerRequestFlow.getRequestDetailsFormData());
       session.setAttribute(SUBMISSION_RESULT, "confirmed");
       final String redirectUrl;
       if (flowType.isCaseScoped()) {

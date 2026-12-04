@@ -24,7 +24,7 @@ import org.springframework.web.util.WebUtils;
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class RetainedUploads {
 
-  static final String SESSION_KEY = "retainedUploadFiles";
+  public static final String SESSION_KEY = "retainedUploadFiles";
 
   static final String TOKEN_PARAMETER = "retainedFileId";
 
@@ -125,6 +125,22 @@ public final class RetainedUploads {
    */
   public static void discard(final HttpServletRequest request, final FileUploadFormData form) {
     remove(request.getSession(false), request.getParameter(TOKEN_PARAMETER), form);
+  }
+
+  /**
+   * Drops a form's retained file only if it is the one this request submitted. A form shared by
+   * several tabs, such as one held in a session flow, may instead hold another tab's file.
+   *
+   * @param request the current request.
+   * @param form the shared form, or null when there is none.
+   */
+  public static void discardIfFromThisPage(
+      final HttpServletRequest request, final FileUploadFormData form) {
+    if (form != null
+        && form.getRetainedFileId() != null
+        && form.getRetainedFileId().equals(request.getParameter(TOKEN_PARAMETER))) {
+      discard(request, form);
+    }
   }
 
   /**
