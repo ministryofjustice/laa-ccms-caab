@@ -59,7 +59,11 @@
       </th:block>
       <div class="govuk-button-group">
         <govuk:button type="submit" th:text="#{site.next}"/>
-        <a th:href="@{/{caseContext}/proceedings/{action}/proceeding-type(action=${proceedingFlow.action}, caseContext=${caseContext.pathValue})}"
+        <a th:if="${proceedingFlow.action == 'edit' and isOriginalProceeding}"
+           th:href="@{/{caseContext}/proceedings/{id}/summary(id=${proceeding.id}, caseContext=${caseContext.pathValue})}"
+           class="govuk-link" th:text="#{site.back}"></a>
+        <a th:unless="${proceedingFlow.action == 'edit' and isOriginalProceeding}"
+           th:href="@{/{caseContext}/proceedings/{action}/proceeding-type(action=${proceedingFlow.action}, caseContext=${caseContext.pathValue})}"
            class="govuk-link" th:text="#{site.back}"></a>
       </div>
     </form>
