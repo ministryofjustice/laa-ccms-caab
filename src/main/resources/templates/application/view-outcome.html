@@ -8,9 +8,7 @@
 <body>
 <div class="govuk-width-container">
   <div id="breadcrumbs">
-    <a class="govuk-back-link" id="returnToCaseOverview"
-       th:href="@{${returnUrl}}"
-       th:text="#{site.returnToCaseOverview}"></a>
+    <a class="govuk-back-link" th:href="@{/case/overview}" th:text="#{site.returnToCaseOverview}"></a>
   </div>
   <div id="view-outcome-content">
     <h1 class="govuk-heading-l" th:text="#{viewOutcome.title}"></h1>

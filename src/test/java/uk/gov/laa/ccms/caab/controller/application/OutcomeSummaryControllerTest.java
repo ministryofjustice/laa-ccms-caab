@@ -394,8 +394,7 @@ class OutcomeSummaryControllerTest {
     mvc.perform(viewOutcome("case"))
         .andExpect(status().isOk())
         .andExpect(view().name("application/view-outcome"))
-        .andExpect(model().attribute("outcomeSummary", summary))
-        .andExpect(model().attribute("returnUrl", "/case/overview"));
+        .andExpect(model().attribute("outcomeSummary", summary));
     assertThat(session.getAttribute(OUTCOME_SUMMARY)).isNull();
     verify(summaries, never()).buildSummary(any(), any(), any());
     verifyNoInteractions(outcomes, lookup, applications);
@@ -416,7 +415,6 @@ class OutcomeSummaryControllerTest {
     mvc.perform(viewOutcome("other"))
         .andExpect(status().isOk())
         .andExpect(model().attribute("outcomeSummary", summary))
-        .andExpect(model().attribute("returnUrl", "/application/other/view"))
         .andExpect(
             model()
                 .attribute(

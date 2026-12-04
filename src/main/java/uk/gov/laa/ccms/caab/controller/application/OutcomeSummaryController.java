@@ -18,7 +18,6 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.SessionAttribute;
 import org.springframework.web.server.ResponseStatusException;
-import org.springframework.web.util.UriComponentsBuilder;
 import uk.gov.laa.ccms.caab.advice.ActiveCaseModelAdvice;
 import uk.gov.laa.ccms.caab.client.ApiClientException;
 import uk.gov.laa.ccms.caab.constants.FunctionConstants;
@@ -114,11 +113,11 @@ public class OutcomeSummaryController {
           final ApplicationDetail sessionCase,
       @SessionAttribute(USER_DETAILS) final UserDetail user,
       final Model model) {
-    final boolean caseSelected =
-        sessionCase != null
-            && Objects.equals(sessionCase.getCaseReferenceNumber(), caseReferenceNumber);
     final ApplicationDetail currentCase =
-        caseSelected ? sessionCase : loadCase(caseReferenceNumber, user);
+        sessionCase != null
+                && Objects.equals(sessionCase.getCaseReferenceNumber(), caseReferenceNumber)
+            ? sessionCase
+            : loadCase(caseReferenceNumber, user);
     if (currentCase == null
         || !Objects.equals(currentCase.getCaseReferenceNumber(), caseReferenceNumber)) {
       throw new AccessDeniedException("The requested case could not be opened");
@@ -129,15 +128,6 @@ public class OutcomeSummaryController {
     }
     // The session's active case can belong to another case or draft opened since.
     model.addAttribute(ACTIVE_CASE, ActiveCaseModelAdvice.forCase(currentCase));
-    // Reopening the case clears its in-progress forms, so only do so if another case is selected.
-    model.addAttribute(
-        "returnUrl",
-        caseSelected
-            ? "/case/overview"
-            : UriComponentsBuilder.fromPath("/application/{caseReferenceNumber}/view")
-                .encode()
-                .buildAndExpand(caseReferenceNumber)
-                .toUriString());
     model.addAttribute(
         "outcomeSummary",
         summaryService.buildCaseOutcomeSummary(currentCase, user.getProvider().getId().intValue()));
