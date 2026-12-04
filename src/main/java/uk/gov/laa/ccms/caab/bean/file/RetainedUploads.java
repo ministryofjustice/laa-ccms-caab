@@ -197,6 +197,6 @@ public final class RetainedUploads {
 
   /** An empty input posts a part with no filename; a chosen zero-byte file still has its name. */
   private static boolean wasChosen(final MultipartFile file) {
-    return file != null && StringUtils.hasText(file.getOriginalFilename());
+    return file != null && StringUtils.hasLength(file.getOriginalFilename());
   }
 }

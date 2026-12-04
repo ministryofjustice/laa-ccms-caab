@@ -102,6 +102,20 @@ class RetainedUploadsTest {
   }
 
   @Test
+  void leavesAChosenBlankNamedFileForValidationToReject() {
+    final RetainedMultipartFile retained = retainedFile();
+    keep(retained);
+    request.setParameter(RetainedUploads.TOKEN_PARAMETER, retained.getId());
+    final MockMultipartFile blankName =
+        new MockMultipartFile("file", "   ", "application/pdf", CONTENT);
+    final EvidenceUploadFormData form = formWith(blankName);
+
+    RetainedUploads.restore(request, form);
+
+    assertThat(form.getFile()).isSameAs(blankName);
+  }
+
+  @Test
   void ignoresARetainedFileThePageDidNotShow() {
     keep(retainedFile());
     final EvidenceUploadFormData form = formWith(emptyFilePart());
