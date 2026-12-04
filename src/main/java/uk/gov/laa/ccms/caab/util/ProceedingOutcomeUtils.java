@@ -23,6 +23,17 @@ public final class ProceedingOutcomeUtils {
         && StringUtils.hasText(outcome.getWiderBenefits());
   }
 
+  /**
+   * The completeness gate for record-outcome's fallback to the outcome on the EBS case. An EBS
+   * result or stage-end code with no reference-data match is kept for View outcome without a
+   * display value, and does not count towards a recorded outcome being complete.
+   */
+  public static boolean isCompleteWithRecognisedCodes(final ProceedingOutcomeDetail outcome) {
+    return isComplete(outcome)
+        && StringUtils.hasText(outcome.getStageEnd().getDisplayValue())
+        && StringUtils.hasText(outcome.getResult().getDisplayValue());
+  }
+
   public static boolean isCleared(final ProceedingOutcomeDetail outcome) {
     return outcome != null
         && outcome.getProceedingCaseId() != null

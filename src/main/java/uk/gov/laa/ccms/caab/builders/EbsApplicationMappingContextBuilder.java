@@ -493,25 +493,27 @@ public class EbsApplicationMappingContextBuilder {
                 .code(ebsProceeding.getOutcome().getCourtCode())
                 .description(ebsProceeding.getOutcome().getCourtCode());
 
-    // Use the outcome result display data if we have it, otherwise keep the submitted code.
+    /*
+     * As for Court, only use a single looked up match for the result and stage end. A blank code is
+     * left unset, as the lookup would then return every option for the proceeding type. An
+     * unmatched code is kept without a description, so it can be shown but is distinguishable from
+     * a recognised value.
+     */
     final String resultCode = ebsProceeding.getOutcome().getResult();
     final OutcomeResultLookupValueDetail outcomeResultLookup =
-        combinedOutcomeResults.getT2().getContent().isEmpty()
-            ? StringUtils.hasText(resultCode)
-                ? new OutcomeResultLookupValueDetail()
-                    .outcomeResult(resultCode)
-                    .outcomeResultDescription(resultCode)
-                : null
-            : combinedOutcomeResults.getT2().getContent().getFirst();
+        !StringUtils.hasText(resultCode)
+            ? null
+            : combinedOutcomeResults.getT2().getContent().size() == 1
+                ? combinedOutcomeResults.getT2().getContent().getFirst()
+                : new OutcomeResultLookupValueDetail().outcomeResult(resultCode);
 
-    // Lookup the stage end display value, otherwise keep the submitted code.
     final String stageEndCode = ebsProceeding.getOutcome().getStageEnd();
     final StageEndLookupValueDetail stageEndLookup =
-        combinedOutcomeResults.getT3().getContent().isEmpty()
-            ? StringUtils.hasText(stageEndCode)
-                ? new StageEndLookupValueDetail().stageEnd(stageEndCode).description(stageEndCode)
-                : null
-            : combinedOutcomeResults.getT3().getContent().getFirst();
+        !StringUtils.hasText(stageEndCode)
+            ? null
+            : combinedOutcomeResults.getT3().getContent().size() == 1
+                ? combinedOutcomeResults.getT3().getContent().getFirst()
+                : new StageEndLookupValueDetail().stageEnd(stageEndCode);
 
     // Update the builder with outcome-related lookup data
     contextBuilder

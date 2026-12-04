@@ -18,7 +18,9 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.SessionAttribute;
 import org.springframework.web.server.ResponseStatusException;
+import org.springframework.web.util.UriComponentsBuilder;
 import uk.gov.laa.ccms.caab.advice.ActiveCaseModelAdvice;
+import uk.gov.laa.ccms.caab.client.ApiClientException;
 import uk.gov.laa.ccms.caab.constants.FunctionConstants;
 import uk.gov.laa.ccms.caab.model.ApplicationDetail;
 import uk.gov.laa.ccms.caab.model.CaseOutcomeDetail;
@@ -112,12 +114,11 @@ public class OutcomeSummaryController {
           final ApplicationDetail sessionCase,
       @SessionAttribute(USER_DETAILS) final UserDetail user,
       final Model model) {
-    final ApplicationDetail currentCase =
+    final boolean caseSelected =
         sessionCase != null
-                && Objects.equals(sessionCase.getCaseReferenceNumber(), caseReferenceNumber)
-            ? sessionCase
-            : applicationService.getCase(
-                caseReferenceNumber, user.getProvider().getId(), user.getLoginId());
+            && Objects.equals(sessionCase.getCaseReferenceNumber(), caseReferenceNumber);
+    final ApplicationDetail currentCase =
+        caseSelected ? sessionCase : loadCase(caseReferenceNumber, user);
     if (currentCase == null
         || !Objects.equals(currentCase.getCaseReferenceNumber(), caseReferenceNumber)) {
       throw new AccessDeniedException("The requested case could not be opened");
@@ -128,11 +129,31 @@ public class OutcomeSummaryController {
     }
     // The session's active case can belong to another case or draft opened since.
     model.addAttribute(ACTIVE_CASE, ActiveCaseModelAdvice.forCase(currentCase));
-    model.addAttribute("caseReferenceNumber", caseReferenceNumber);
+    // Reopening the case clears its in-progress forms, so only do so if another case is selected.
+    model.addAttribute(
+        "returnUrl",
+        caseSelected
+            ? "/case/overview"
+            : UriComponentsBuilder.fromPath("/application/{caseReferenceNumber}/view")
+                .encode()
+                .buildAndExpand(caseReferenceNumber)
+                .toUriString());
     model.addAttribute(
         "outcomeSummary",
         summaryService.buildCaseOutcomeSummary(currentCase, user.getProvider().getId().intValue()));
     return "application/view-outcome";
+  }
+
+  private ApplicationDetail loadCase(final String caseReferenceNumber, final UserDetail user) {
+    try {
+      return applicationService.getCase(
+          caseReferenceNumber, user.getProvider().getId(), user.getLoginId());
+    } catch (final ApiClientException e) {
+      if (e.hasHttpStatus(HttpStatus.NOT_FOUND)) {
+        throw new AccessDeniedException("The requested case could not be opened", e);
+      }
+      throw e;
+    }
   }
 
   private OutcomeSummaryDisplay requireOutcomeSummarySnapshot(

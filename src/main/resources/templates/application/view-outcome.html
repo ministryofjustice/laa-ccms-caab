@@ -9,7 +9,7 @@
 <div class="govuk-width-container">
   <div id="breadcrumbs">
     <a class="govuk-back-link" id="returnToCaseOverview"
-       th:href="@{/application/{caseReferenceNumber}/view(caseReferenceNumber=${caseReferenceNumber})}"
+       th:href="@{${returnUrl}}"
        th:text="#{site.returnToCaseOverview}"></a>
   </div>
   <div id="view-outcome-content">

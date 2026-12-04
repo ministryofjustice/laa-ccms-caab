@@ -3,6 +3,7 @@ package uk.gov.laa.ccms.caab.controller.application;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -30,6 +31,7 @@ import org.mockito.Answers;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.support.ResourceBundleMessageSource;
+import org.springframework.http.HttpStatus;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.test.web.servlet.MockMvc;
@@ -41,6 +43,7 @@ import org.thymeleaf.templateresolver.ClassLoaderTemplateResolver;
 import reactor.core.publisher.Mono;
 import uk.gov.laa.ccms.caab.advice.ActiveCaseModelAdvice;
 import uk.gov.laa.ccms.caab.bean.ActiveCase;
+import uk.gov.laa.ccms.caab.client.EbsApiClientException;
 import uk.gov.laa.ccms.caab.model.ApplicationDetail;
 import uk.gov.laa.ccms.caab.model.ApplicationProviderDetails;
 import uk.gov.laa.ccms.caab.model.CaseOutcomeDetail;
@@ -392,7 +395,7 @@ class OutcomeSummaryControllerTest {
         .andExpect(status().isOk())
         .andExpect(view().name("application/view-outcome"))
         .andExpect(model().attribute("outcomeSummary", summary))
-        .andExpect(model().attribute("caseReferenceNumber", "case"));
+        .andExpect(model().attribute("returnUrl", "/case/overview"));
     assertThat(session.getAttribute(OUTCOME_SUMMARY)).isNull();
     verify(summaries, never()).buildSummary(any(), any(), any());
     verifyNoInteractions(outcomes, lookup, applications);
@@ -413,6 +416,7 @@ class OutcomeSummaryControllerTest {
     mvc.perform(viewOutcome("other"))
         .andExpect(status().isOk())
         .andExpect(model().attribute("outcomeSummary", summary))
+        .andExpect(model().attribute("returnUrl", "/application/other/view"))
         .andExpect(
             model()
                 .attribute(
@@ -430,6 +434,23 @@ class OutcomeSummaryControllerTest {
         .thenReturn(new ApplicationDetail().caseReferenceNumber("case"));
     assertThatThrownBy(() -> mvc.perform(viewOutcome("other")))
         .hasRootCauseInstanceOf(AccessDeniedException.class);
+    verifyNoInteractions(outcomes, summaries, lookup);
+  }
+
+  @Test
+  void viewOutcomeTreatsCaseNotFoundAsNotAuthorisedWithoutMaskingOtherErrors() {
+    when(applications.getCase("other", user.getProvider().getId(), user.getLoginId()))
+        .thenThrow(new EbsApiClientException("Not found", HttpStatus.NOT_FOUND));
+    assertThatThrownBy(() -> mvc.perform(viewOutcome("other")))
+        .hasRootCauseInstanceOf(EbsApiClientException.class)
+        .cause()
+        .isInstanceOf(AccessDeniedException.class);
+
+    final var upstreamError = new EbsApiClientException("Down", HttpStatus.INTERNAL_SERVER_ERROR);
+    doThrow(upstreamError)
+        .when(applications)
+        .getCase("other", user.getProvider().getId(), user.getLoginId());
+    assertThatThrownBy(() -> mvc.perform(viewOutcome("other"))).cause().isSameAs(upstreamError);
     verifyNoInteractions(outcomes, summaries, lookup);
   }
 
@@ -480,7 +501,7 @@ class OutcomeSummaryControllerTest {
         .contains("Provider reference")
         .doesNotContain("Draft Person")
         .doesNotContain("Draft provider ref")
-        .contains("href=\"/application/case/view\"")
+        .contains("href=\"/case/overview\"")
         .contains("Return to case overview")
         .contains("id=\"view-outcome-content\"")
         .contains("Cost Award")

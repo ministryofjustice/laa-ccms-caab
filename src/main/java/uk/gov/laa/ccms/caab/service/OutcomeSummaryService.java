@@ -75,8 +75,9 @@ public class OutcomeSummaryService {
 
   /**
    * Summarises the outcome held on the case loaded from EBS for Case Overview's View Outcome. Local
-   * drafts are never consulted: an absent EBS outcome is summarised as an empty outcome, and EBS
-   * party ids are matched to the case's other parties.
+   * drafts are never consulted. An absent case outcome is treated as having no awards, discharge
+   * details or proceeding outcomes of its own, but, as in legacy, each complete outcome held on the
+   * case's EBS proceedings is still shown. EBS party ids are matched to the case's other parties.
    */
   public OutcomeSummaryDisplay buildCaseOutcomeSummary(
       final ApplicationDetail currentCase, final Integer providerId) {
@@ -107,13 +108,18 @@ public class OutcomeSummaryService {
 
     OutcomeSummaryDisplay buildSummary() {
       for (final var proceeding : orEmptyList(currentCase.getProceedings())) {
-        final var resolved =
+        final var recorded =
             orEmptyList(outcome.getProceedingOutcomes()).stream()
                 .filter(
                     o -> Objects.equals(proceeding.getProceedingCaseId(), o.getProceedingCaseId()))
-                .findFirst()
-                .orElse(proceeding.getOutcome());
-        if (ProceedingOutcomeUtils.isComplete(resolved)) {
+                .findFirst();
+        final var resolved = recorded.orElse(proceeding.getOutcome());
+        // Record outcome only falls back to an EBS outcome whose codes are recognised.
+        final boolean complete =
+            recorded.isPresent() || ebsOutcome
+                ? ProceedingOutcomeUtils.isComplete(resolved)
+                : ProceedingOutcomeUtils.isCompleteWithRecognisedCodes(resolved);
+        if (complete) {
           addProceedingSummarySection(
               resolved,
               proceeding.getProceedingType(),

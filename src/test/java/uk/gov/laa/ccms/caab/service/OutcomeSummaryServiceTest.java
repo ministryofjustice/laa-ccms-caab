@@ -799,6 +799,48 @@ class OutcomeSummaryServiceTest {
   }
 
   @Test
+  void absentCaseOutcomeStillShowsCompleteEbsProceedingOutcomesAsInLegacy() {
+    lookups();
+    currentCase.setProceedings(
+        List.of(
+            new ProceedingDetail()
+                .proceedingCaseId("a")
+                .proceedingType(value("a"))
+                .outcome(complete("a"))));
+
+    final var summary = service.buildCaseOutcomeSummary(currentCase, 7);
+
+    assertThat(summary.sections())
+        .extracting(Section::titleKey)
+        .containsExactly(key("proceeding"), key("costs"), key("legalHelp"));
+    assertThat(summary.discharge()).isNull();
+  }
+
+  @Test
+  void unrecognisedEbsCodesShowOnViewOutcomeButNotInRecordOutcomeSummary() {
+    lookups();
+    final var unrecognised =
+        complete("a")
+            .stageEnd(new StringDisplayValue().id("SE"))
+            .result(new StringDisplayValue().id("RES"));
+    currentCase.setProceedings(
+        List.of(
+            new ProceedingDetail()
+                .proceedingCaseId("a")
+                .proceedingType(value("a"))
+                .outcome(unrecognised)));
+
+    assertThat(rows(service.buildCaseOutcomeSummary(currentCase, 7)))
+        .contains(new Row(key("stageEnd"), "SE"), new Row(key("result"), "RES"));
+    assertThat(build(new CaseOutcomeDetail()).sections())
+        .extracting(Section::titleKey)
+        .doesNotContain(key("proceeding"));
+    assertThat(build(new CaseOutcomeDetail().proceedingOutcomes(List.of(unrecognised))).sections())
+        .extracting(Section::titleKey)
+        .contains(key("proceeding"));
+  }
+
+  @Test
   void absentCaseOutcomeIsSummarisedAsEmptyOutcomeWithZeroCostsAndNoDischarge() {
     currentCase.setProceedings(
         List.of(

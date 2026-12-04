@@ -239,6 +239,8 @@ class ActionViewHelperTest {
 
     assertThat(ActionViewHelper.enhanceActionUrl(action, "300001").link())
         .isEqualTo("/case/view-outcome?caseReferenceNumber=300001");
+    assertThat(ActionViewHelper.enhanceActionUrl(action, "a&b c").link())
+        .isEqualTo("/case/view-outcome?caseReferenceNumber=a%26b%20c");
     assertThat(ActionViewHelper.enhanceActionUrl(action, null)).isSameAs(action);
   }
 }
