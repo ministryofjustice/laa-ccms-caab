@@ -554,7 +554,7 @@ public class CaseController {
    * @param user The current user details.
    * @param outcomeAndAwardsDocumentUploadForm The upload form data.
    * @param bindingResult The binding result for validation.
-   * @param session the HTTP session, which holds a file kept from a failed submission.
+   * @param request the current request, which may name a file kept from a failed submission.
    * @param model the model
    * @return the outcome and awards document upload view, or a redirect to outcome and awards.
    */
@@ -565,18 +565,18 @@ public class CaseController {
       @ModelAttribute("outcomeAndAwardsDocumentUploadForm")
           final EvidenceUploadFormData outcomeAndAwardsDocumentUploadForm,
       final BindingResult bindingResult,
-      final HttpSession session,
+      final HttpServletRequest request,
       final Model model) {
     if (!ActionViewHelper.isOutcomeDocumentActionAllowed(ebsCase)) {
       throw new CaabApplicationException(
           "User is not authorised to upload outcome documents for this case");
     }
 
-    RetainedUploads.restore(session, outcomeAndAwardsDocumentUploadForm);
+    RetainedUploads.restore(request, outcomeAndAwardsDocumentUploadForm);
     providerRequestDocumentUploadValidator.validate(
         outcomeAndAwardsDocumentUploadForm, bindingResult);
     RetainedUploads.retainIfOnlyOtherFieldsFailed(
-        session, outcomeAndAwardsDocumentUploadForm, bindingResult);
+        request, outcomeAndAwardsDocumentUploadForm, bindingResult);
 
     if (bindingResult.hasErrors()) {
       populateOutcomeAndAwardsDocumentUploadModel(model);
@@ -603,7 +603,7 @@ public class CaseController {
     }
 
     if (avScanResultHandler.isScanRejected(outcomeAndAwardsDocumentUploadForm, bindingResult)) {
-      RetainedUploads.discard(session, outcomeAndAwardsDocumentUploadForm);
+      RetainedUploads.discard(request, outcomeAndAwardsDocumentUploadForm);
       populateOutcomeAndAwardsDocumentUploadModel(model);
       return "application/outcome-and-awards-document-upload";
     }
@@ -634,7 +634,7 @@ public class CaseController {
             user.getLoginId())
         .blockOptional()
         .orElseThrow(() -> new CaabApplicationException("Failed to save document"));
-    RetainedUploads.discard(session, outcomeAndAwardsDocumentUploadForm);
+    RetainedUploads.discard(request, outcomeAndAwardsDocumentUploadForm);
 
     return "redirect:/case/outcome-and-awards";
   }
@@ -1528,14 +1528,14 @@ public class CaseController {
   /**
    * Handles MaxUploadSizeExceededException for outcome and awards document upload.
    *
-   * @param session the HTTP session
+   * @param request the current request
    * @param model the model
    * @return the outcome and awards document upload view
    */
   @ExceptionHandler(MaxUploadSizeExceededException.class)
   public String handleOutcomeAndAwardsUploadFileTooLarge(
-      final HttpSession session, final Model model) {
-    RetainedUploads.discard(session);
+      final HttpServletRequest request, final Model model) {
+    RetainedUploads.discard(request);
     final EvidenceUploadFormData outcomeAndAwardsDocumentUploadForm = new EvidenceUploadFormData();
 
     // Manually construct a BindingResult to hold the file size error.

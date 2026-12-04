@@ -1197,15 +1197,17 @@ class ProviderRequestsControllerTest {
         .thenReturn(Mono.empty());
 
     ProviderRequestFlowType providerRequestFlowType = ProviderRequestFlowType.valueOf(requestType);
+    final MockHttpServletRequest request = new MockHttpServletRequest();
+    request.setSession(session);
     final String viewName;
     if (providerRequestFlowType.isCaseScoped()) {
       viewName =
           providerRequestsController.postCaseRequestDetail(
-              user, providerRequestFlow, "submit", details, model, binding, session);
+              user, providerRequestFlow, "submit", details, model, binding, session, request);
     } else {
       viewName =
           providerRequestsController.postGeneralRequestDetail(
-              user, providerRequestFlow, "submit", details, model, binding, session);
+              user, providerRequestFlow, "submit", details, model, binding, session, request);
     }
 
     verify(providerRequestService)

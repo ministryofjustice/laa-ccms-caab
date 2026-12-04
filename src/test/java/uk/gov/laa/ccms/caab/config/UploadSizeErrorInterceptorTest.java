@@ -14,12 +14,15 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.mock.web.MockHttpSession;
+import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.validation.BeanPropertyBindingResult;
 import org.springframework.validation.BindingResult;
 import org.springframework.web.servlet.DispatcherServlet;
 import org.springframework.web.servlet.FlashMap;
 import org.springframework.web.servlet.ModelAndView;
 import org.springframework.web.servlet.support.SessionFlashMapManager;
 import uk.gov.laa.ccms.caab.bean.evidence.EvidenceUploadFormData;
+import uk.gov.laa.ccms.caab.bean.file.RetainedUploads;
 import uk.gov.laa.ccms.caab.bean.validators.request.ProviderRequestDocumentUploadValidator;
 
 class UploadSizeErrorInterceptorTest {
@@ -122,6 +125,35 @@ class UploadSizeErrorInterceptorTest {
     assertError(first, session, "generalProviderRequestEvidenceUploadForm");
     assertNoError(first, session, "generalProviderRequestEvidenceUploadForm");
     assertNoError(second, session, "evidenceUploadForm");
+  }
+
+  @Test
+  void oversizedReplacementDropsAFileKeptFromAnEarlierAttempt() throws IOException {
+    MockHttpSession session = new MockHttpSession();
+    MockHttpServletRequest earlier = new MockHttpServletRequest();
+    earlier.setSession(session);
+    EvidenceUploadFormData form = new EvidenceUploadFormData();
+    form.setFile(new MockMultipartFile("file", "report.pdf", "application/pdf", new byte[] {1}));
+    BindingResult otherFieldError = new BeanPropertyBindingResult(form, "evidenceUploadForm");
+    otherFieldError.rejectValue("documentType", "required");
+    RetainedUploads.retainIfOnlyOtherFieldsFailed(earlier, form, otherFieldError);
+    String token = form.getRetainedFileId();
+
+    String redirect = failedUpload("/application/evidence/add", null, session);
+    MockHttpServletRequest request = redirectedRequest(redirect, session);
+    consumeFlash(request);
+    ModelAndView view = new ModelAndView("application/evidence/evidence-add");
+    view.addObject("evidenceUploadForm", form);
+    interceptor.postHandle(request, new MockHttpServletResponse(), new Object(), view);
+
+    assertNull(form.getRetainedFileId());
+    assertNull(form.getFile());
+    MockHttpServletRequest resubmit = new MockHttpServletRequest();
+    resubmit.setSession(session);
+    resubmit.setParameter("retainedFileId", token);
+    EvidenceUploadFormData resubmitted = new EvidenceUploadFormData();
+    RetainedUploads.restore(resubmit, resubmitted);
+    assertNull(resubmitted.getFile());
   }
 
   private void assertError(String redirect, MockHttpSession session, String formName) {

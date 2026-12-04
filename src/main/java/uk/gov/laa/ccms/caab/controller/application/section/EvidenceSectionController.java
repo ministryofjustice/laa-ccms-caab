@@ -11,6 +11,7 @@ import static uk.gov.laa.ccms.caab.constants.SessionConstants.USER_DETAILS;
 import static uk.gov.laa.ccms.caab.util.DisplayUtil.getCommaDelimitedString;
 import static uk.gov.laa.ccms.caab.util.FileUtil.getFileExtension;
 
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
@@ -169,7 +170,7 @@ public class EvidenceSectionController {
    * @param evidenceRequired List of evidence required.
    * @param userDetail The user details.
    * @param bindingResult The binding result for validation.
-   * @param session The HTTP session, which holds a file kept from a failed submission.
+   * @param request The current request, which may name a file kept from a failed submission.
    * @param model The model for the view.
    * @return The view name for the evidence upload view.
    */
@@ -182,7 +183,7 @@ public class EvidenceSectionController {
           final EvidenceUploadFormData evidenceUploadFormData,
       final BindingResult bindingResult,
       @PathVariable(CASE_CONTEXT) CaseContext context,
-      final HttpSession session,
+      final HttpServletRequest request,
       Model model) {
 
     final Integer userProviderId =
@@ -201,9 +202,9 @@ public class EvidenceSectionController {
     bindToActiveCase(evidenceUploadFormData, activeCase, userDetail, context);
     evidenceUploadFormData.setRegisteredDocumentId(null);
 
-    RetainedUploads.restore(session, evidenceUploadFormData);
+    RetainedUploads.restore(request, evidenceUploadFormData);
     evidenceUploadValidator.validate(evidenceUploadFormData, bindingResult);
-    RetainedUploads.retainIfOnlyOtherFieldsFailed(session, evidenceUploadFormData, bindingResult);
+    RetainedUploads.retainIfOnlyOtherFieldsFailed(request, evidenceUploadFormData, bindingResult);
 
     if (bindingResult.hasErrors()) {
       populateAddEvidenceModel(evidenceRequired, model);
@@ -212,7 +213,7 @@ public class EvidenceSectionController {
     }
 
     if (avScanResultHandler.isScanRejected(evidenceUploadFormData, bindingResult)) {
-      RetainedUploads.discard(session, evidenceUploadFormData);
+      RetainedUploads.discard(request, evidenceUploadFormData);
       model.addAttribute(CASE_CONTEXT, context);
       populateAddEvidenceModel(evidenceRequired, model);
       return "application/evidence/evidence-add";
@@ -242,7 +243,7 @@ public class EvidenceSectionController {
             userDetail.getLoginId())
         .blockOptional()
         .orElseThrow(() -> new CaabApplicationException("Failed to save document"));
-    RetainedUploads.discard(session, evidenceUploadFormData);
+    RetainedUploads.discard(request, evidenceUploadFormData);
 
     if (context.isAmendment()) {
       return "redirect:/amendments/summary";
@@ -255,7 +256,7 @@ public class EvidenceSectionController {
    *
    * @param evidenceRequired - the list of required evidence from the session.
    * @param evidenceUploadFormData - the form data for the page.
-   * @param session - the HTTP session.
+   * @param request - the current request.
    * @param model - the model
    * @return the view name for the evidence-add screen.
    */
@@ -264,9 +265,9 @@ public class EvidenceSectionController {
       @SessionAttribute(EVIDENCE_REQUIRED) final List<EvidenceRequired> evidenceRequired,
       @SessionAttribute(EVIDENCE_UPLOAD_FORM_DATA)
           final EvidenceUploadFormData evidenceUploadFormData,
-      final HttpSession session,
+      final HttpServletRequest request,
       final Model model) {
-    RetainedUploads.discard(session, evidenceUploadFormData);
+    RetainedUploads.discard(request, evidenceUploadFormData);
 
     // Manually construct a BindingResult to hold the file size error.
     BindingResult bindingResult =

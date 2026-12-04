@@ -1284,8 +1284,7 @@ class ActionsAndNotificationsControllerTest {
             }
           };
 
-      actionsAndNotificationsController.handleAttachmentTooLarge(
-          request, response, new MockHttpSession());
+      actionsAndNotificationsController.handleAttachmentTooLarge(request, response);
 
       assertTrue(
           response
@@ -1515,7 +1514,6 @@ class ActionsAndNotificationsControllerTest {
           request,
           form,
           new BeanPropertyBindingResult(form, "attachmentUploadFormData"),
-          new MockHttpSession(),
           new ExtendedModelMap());
     }
 

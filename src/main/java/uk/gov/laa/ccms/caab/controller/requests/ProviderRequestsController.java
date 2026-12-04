@@ -367,7 +367,8 @@ public class ProviderRequestsController {
           final ProviderRequestDetailsFormData providerRequestDetailsForm,
       final Model model,
       final BindingResult bindingResult,
-      final HttpSession session) {
+      final HttpSession session,
+      final HttpServletRequest request) {
     return requestDetailPost(
         userDetail,
         providerRequestFlow,
@@ -376,6 +377,7 @@ public class ProviderRequestsController {
         model,
         bindingResult,
         session,
+        request,
         ProviderRequestFlowType.GENERAL);
   }
 
@@ -390,7 +392,8 @@ public class ProviderRequestsController {
           final ProviderRequestDetailsFormData providerRequestDetailsForm,
       final Model model,
       final BindingResult bindingResult,
-      final HttpSession session) {
+      final HttpSession session,
+      final HttpServletRequest request) {
     return requestDetailPost(
         userDetail,
         providerRequestFlow,
@@ -399,6 +402,7 @@ public class ProviderRequestsController {
         model,
         bindingResult,
         session,
+        request,
         ProviderRequestFlowType.CASE);
   }
 
@@ -410,6 +414,7 @@ public class ProviderRequestsController {
       final Model model,
       final BindingResult bindingResult,
       final HttpSession session,
+      final HttpServletRequest request,
       final ProviderRequestFlowType flowType) {
     providerRequestsMapper.toProviderRequestDetailsFormData(
         providerRequestDetailsForm, providerRequestFlow);
@@ -432,10 +437,10 @@ public class ProviderRequestsController {
       return providerRequestsDetails(
           providerRequestFlow, providerRequestDetailsForm, model, flowType);
     } else {
-      RetainedUploads.restore(session, providerRequestDetailsForm);
+      RetainedUploads.restore(request, providerRequestDetailsForm);
       providerRequestDetailsValidator.validate(providerRequestDetailsForm, bindingResult);
       RetainedUploads.retainIfOnlyOtherFieldsFailed(
-          session, providerRequestDetailsForm, bindingResult);
+          request, providerRequestDetailsForm, bindingResult);
 
       if (bindingResult.hasErrors()) {
         populateAddEvidenceModel(model);
@@ -449,7 +454,7 @@ public class ProviderRequestsController {
             providerRequestDetailsForm.getFile(),
             bindingResult)) {
           providerRequestDetailsForm.setFile(null);
-          RetainedUploads.discard(session, providerRequestDetailsForm);
+          RetainedUploads.discard(request, providerRequestDetailsForm);
           return providerRequestsDetails(
               providerRequestFlow, providerRequestDetailsForm, model, flowType);
         }
@@ -488,7 +493,8 @@ public class ProviderRequestsController {
                 documents, UNRELATED_CASE_REFERENCE, notificationId, userDetail)
             .block();
       }
-      RetainedUploads.discard(session, providerRequestDetailsForm);
+      RetainedUploads.discard(request, providerRequestDetailsForm);
+      RetainedUploads.discard(request, providerRequestFlow.getRequestDetailsFormData());
       session.setAttribute(SUBMISSION_RESULT, "confirmed");
       final String redirectUrl;
       if (flowType.isCaseScoped()) {
@@ -576,7 +582,7 @@ public class ProviderRequestsController {
           final EvidenceUploadFormData evidenceUploadFormData,
       final BindingResult bindingResult,
       final Model model,
-      final HttpSession session) {
+      final HttpServletRequest request) {
     return addDocumentsToRequestPost(
         userDetail,
         providerRequestFlow,
@@ -584,7 +590,7 @@ public class ProviderRequestsController {
         UNRELATED_CASE_REFERENCE,
         bindingResult,
         model,
-        session,
+        request,
         ProviderRequestFlowType.GENERAL);
   }
 
@@ -599,7 +605,7 @@ public class ProviderRequestsController {
       @RequestParam(required = false) String caseReferenceNumber,
       final BindingResult bindingResult,
       final Model model,
-      final HttpSession session) {
+      final HttpServletRequest request) {
     return addDocumentsToRequestPost(
         userDetail,
         providerRequestFlow,
@@ -607,7 +613,7 @@ public class ProviderRequestsController {
         caseReferenceNumber,
         bindingResult,
         model,
-        session,
+        request,
         ProviderRequestFlowType.CASE);
   }
 
@@ -618,7 +624,7 @@ public class ProviderRequestsController {
       final String caseReferenceNumber,
       final BindingResult bindingResult,
       final Model model,
-      final HttpSession session,
+      final HttpServletRequest request,
       final ProviderRequestFlowType flowType) {
     final String documentSessionId =
         providerRequestFlow.getRequestDetailsFormData().getDocumentSessionId().toString();
@@ -638,9 +644,9 @@ public class ProviderRequestsController {
     addEvidenceUploadFormModel(model, flowType, evidenceUploadFormData);
     addProviderRequestFlowModel(
         model, flowType, providerRequestFlow, caseRef, "/documents", "/details");
-    RetainedUploads.restore(session, evidenceUploadFormData);
+    RetainedUploads.restore(request, evidenceUploadFormData);
     providerRequestDocumentUploadValidator.validate(evidenceUploadFormData, bindingResult);
-    RetainedUploads.retainIfOnlyOtherFieldsFailed(session, evidenceUploadFormData, bindingResult);
+    RetainedUploads.retainIfOnlyOtherFieldsFailed(request, evidenceUploadFormData, bindingResult);
 
     if (bindingResult.hasErrors()) {
       addCaseReferenceIfValid(model, caseRef);
@@ -649,7 +655,7 @@ public class ProviderRequestsController {
     }
 
     if (avScanResultHandler.isScanRejected(evidenceUploadFormData, bindingResult)) {
-      RetainedUploads.discard(session, evidenceUploadFormData);
+      RetainedUploads.discard(request, evidenceUploadFormData);
       addCaseReferenceIfValid(model, caseRef);
       populateAddEvidenceModel(model);
       return "requests/provider-request-doc-upload";
@@ -682,7 +688,7 @@ public class ProviderRequestsController {
             userDetail.getLoginId())
         .blockOptional()
         .orElseThrow(() -> new CaabApplicationException("Failed to save document"));
-    RetainedUploads.discard(session, evidenceUploadFormData);
+    RetainedUploads.discard(request, evidenceUploadFormData);
 
     return "redirect:" + buildFlowUrl(flowType, "/details", caseRef);
   }
@@ -706,7 +712,7 @@ public class ProviderRequestsController {
 
     if (request.getRequestURI().endsWith("/details")) {
       ProviderRequestDetailsFormData details = providerRequestFlow.getRequestDetailsFormData();
-      RetainedUploads.discard(session, details);
+      RetainedUploads.discard(request, details);
       BindingResult errors = new BeanPropertyBindingResult(details, "providerRequestDetails");
       providerRequestDetailsValidator.rejectFileSize(errors);
       addProviderRequestFlowModel(
@@ -719,7 +725,7 @@ public class ProviderRequestsController {
     final String evidenceUploadSessionAttribute = flowType.getEvidenceUploadSessionAttribute();
     EvidenceUploadFormData evidenceUploadFormData =
         (EvidenceUploadFormData) session.getAttribute(evidenceUploadSessionAttribute);
-    RetainedUploads.discard(session, evidenceUploadFormData);
+    RetainedUploads.discard(request, evidenceUploadFormData);
     // Manually construct a BindingResult to hold the file size error.
     final BindingResult bindingResult =
         new BeanPropertyBindingResult(evidenceUploadFormData, evidenceUploadSessionAttribute);

@@ -18,6 +18,7 @@ import org.springframework.web.servlet.FlashMap;
 import org.springframework.web.servlet.FlashMapManager;
 import org.springframework.web.servlet.support.RequestContextUtils;
 import org.springframework.web.servlet.support.SessionFlashMapManager;
+import uk.gov.laa.ccms.caab.bean.file.RetainedUploads;
 import uk.gov.laa.ccms.caab.logging.RequestRoute;
 import uk.gov.laa.ccms.caab.logging.UserIdentifier;
 import uk.gov.laa.ccms.caab.security.SecurityEventLogger;
@@ -65,6 +66,7 @@ public class UploadSizeErrorFilter extends OncePerRequestFilter {
     if (UploadSizeErrorRoutes.formName(path) == null) {
       throw new IllegalArgumentException("Not an upload path: " + path);
     }
+    RetainedUploads.discard(request);
     String query = UploadSizeErrorRoutes.redirectQuery(path, request.getQueryString());
     String token = UUID.randomUUID().toString();
     String targetPath = request.getContextPath() + path;

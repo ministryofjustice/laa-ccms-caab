@@ -755,10 +755,8 @@ public class ActionsAndNotificationsController {
   }
 
   @ExceptionHandler(MaxUploadSizeExceededException.class)
-  public void handleAttachmentTooLarge(
-      HttpServletRequest request, HttpServletResponse response, HttpSession session)
+  public void handleAttachmentTooLarge(HttpServletRequest request, HttpServletResponse response)
       throws IOException {
-    RetainedUploads.discard(session);
     redirectToUploadForm(request, response);
   }
 
@@ -769,7 +767,6 @@ public class ActionsAndNotificationsController {
    * @param notificationId the ID of the notification.
    * @param attachmentUploadFormData the attachment upload form data object.
    * @param bindingResult validation result of the attachment upload form.
-   * @param session the HTTP session, which holds a file kept from a failed submission.
    * @param model the view model.
    * @return the provide documents or evidence page.
    */
@@ -782,7 +779,6 @@ public class ActionsAndNotificationsController {
       @ModelAttribute(value = "attachmentUploadFormData")
           NotificationAttachmentUploadFormData attachmentUploadFormData,
       BindingResult bindingResult,
-      HttpSession session,
       Model model) {
 
     Integer attachmentId = attachmentIdFromQuery(request);
@@ -794,9 +790,9 @@ public class ActionsAndNotificationsController {
       validateDraftNotificationAttachment(notificationId, user, attachmentId);
     }
 
-    RetainedUploads.restore(session, attachmentUploadFormData);
+    RetainedUploads.restore(request, attachmentUploadFormData);
     attachmentUploadValidator.validate(attachmentUploadFormData, bindingResult);
-    RetainedUploads.retainIfOnlyOtherFieldsFailed(session, attachmentUploadFormData, bindingResult);
+    RetainedUploads.retainIfOnlyOtherFieldsFailed(request, attachmentUploadFormData, bindingResult);
 
     if (bindingResult.hasErrors()) {
       populateNotificationAttachmentModel(model);
@@ -816,7 +812,7 @@ public class ActionsAndNotificationsController {
         populateNotificationAttachmentModel(model);
 
         attachmentUploadFormData.setFile(null);
-        RetainedUploads.discard(session, attachmentUploadFormData);
+        RetainedUploads.discard(request, attachmentUploadFormData);
 
         model.addAttribute("attachmentUploadFormData", attachmentUploadFormData);
         model.addAttribute("notificationId", notificationId);
@@ -845,7 +841,7 @@ public class ActionsAndNotificationsController {
       notificationService.addDraftNotificationAttachment(
           notificationAttachmentDetail, user.getLoginId());
     }
-    RetainedUploads.discard(session, attachmentUploadFormData);
+    RetainedUploads.discard(request, attachmentUploadFormData);
 
     return "redirect:/notifications/%s/provide-documents-or-evidence".formatted(notificationId);
   }

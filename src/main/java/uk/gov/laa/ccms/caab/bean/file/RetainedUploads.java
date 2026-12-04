@@ -1,10 +1,12 @@
 package uk.gov.laa.ccms.caab.bean.file;
 
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
 import java.io.IOException;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.util.StringUtils;
 import org.springframework.validation.Errors;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -19,25 +21,34 @@ public final class RetainedUploads {
 
   static final String SESSION_KEY = "retainedUploadFile";
 
+  static final String TOKEN_PARAMETER = "retainedFileId";
+
   private static final String FILE_FIELD = "file";
 
   /**
    * Puts the retained file back on the form when the user resubmits without choosing a new one.
    * Call before validating, so the retained file is checked again like a fresh upload.
    *
-   * @param session the HTTP session.
+   * <p>The token is read from this request only: a session-scoped form still holds the token from
+   * the page that showed it, which a page that never showed the file must not be able to reuse.
+   *
+   * @param request the current request.
    * @param form the posted upload form.
    */
-  public static void restore(final HttpSession session, final FileUploadFormData form) {
-    final MultipartFile chosen = form.getFile();
-    final String token = form.getRetainedFileId();
+  public static void restore(final HttpServletRequest request, final FileUploadFormData form) {
+    if (form.getFile() instanceof RetainedMultipartFile) {
+      form.setFile(null);
+    }
     form.setRetainedFileId(null);
     form.setRetainedFileName(null);
 
-    if ((chosen != null && !chosen.isEmpty()) || token == null) {
+    final String token = request.getParameter(TOKEN_PARAMETER);
+    if (wasChosen(form.getFile()) || !StringUtils.hasText(token)) {
       return;
     }
-    if (session.getAttribute(SESSION_KEY) instanceof RetainedMultipartFile retained
+    final HttpSession session = request.getSession(false);
+    if (session != null
+        && session.getAttribute(SESSION_KEY) instanceof RetainedMultipartFile retained
         && retained.getId().equals(token)) {
       form.setFile(retained);
       form.setRetainedFileId(retained.getId());
@@ -49,18 +60,18 @@ public final class RetainedUploads {
    * After validation, keeps the file if only other fields failed, and drops it if the file itself
    * was rejected.
    *
-   * @param session the HTTP session.
+   * @param request the current request.
    * @param form the validated upload form.
    * @param errors the validation result.
    */
   public static void retainIfOnlyOtherFieldsFailed(
-      final HttpSession session, final FileUploadFormData form, final Errors errors) {
+      final HttpServletRequest request, final FileUploadFormData form, final Errors errors) {
     if (!errors.hasErrors()) {
       return;
     }
     final MultipartFile file = form.getFile();
     if (errors.hasFieldErrors(FILE_FIELD) || file == null || file.isEmpty()) {
-      discard(session, form);
+      discard(request, form);
       return;
     }
 
@@ -72,24 +83,26 @@ public final class RetainedUploads {
         retained = RetainedMultipartFile.copyOf(file);
       } catch (IOException e) {
         log.warn("Could not retain the uploaded file for resubmission", e);
-        discard(session, form);
+        discard(request, form);
         return;
       }
     }
-    session.setAttribute(SESSION_KEY, retained);
+    request.getSession().setAttribute(SESSION_KEY, retained);
     form.setRetainedFileId(retained.getId());
     form.setRetainedFileName(retained.getOriginalFilename());
   }
 
   /**
-   * Drops any retained file, after a successful upload or a rejected scan.
+   * Drops any retained file and clears it from the form, after a successful upload or a rejected
+   * file. The form may itself be held in the session, so its file reference is cleared too.
    *
-   * @param session the HTTP session.
-   * @param form the upload form.
+   * @param request the current request.
+   * @param form the upload form, or null when there is none.
    */
-  public static void discard(final HttpSession session, final FileUploadFormData form) {
-    discard(session);
+  public static void discard(final HttpServletRequest request, final FileUploadFormData form) {
+    discard(request);
     if (form != null) {
+      form.setFile(null);
       form.setRetainedFileId(null);
       form.setRetainedFileName(null);
     }
@@ -99,9 +112,17 @@ public final class RetainedUploads {
    * Drops any retained file when there is no form to clear, such as when an oversized upload is
    * rejected before the form is bound.
    *
-   * @param session the HTTP session.
+   * @param request the current request.
    */
-  public static void discard(final HttpSession session) {
-    session.removeAttribute(SESSION_KEY);
+  public static void discard(final HttpServletRequest request) {
+    final HttpSession session = request.getSession(false);
+    if (session != null) {
+      session.removeAttribute(SESSION_KEY);
+    }
+  }
+
+  /** An empty input posts a part with no filename; a chosen zero-byte file still has its name. */
+  private static boolean wasChosen(final MultipartFile file) {
+    return file != null && StringUtils.hasText(file.getOriginalFilename());
   }
 }
