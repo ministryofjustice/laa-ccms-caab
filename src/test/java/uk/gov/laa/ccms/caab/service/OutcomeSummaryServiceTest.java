@@ -841,6 +841,37 @@ class OutcomeSummaryServiceTest {
   }
 
   @Test
+  void ebsOutcomeWithoutWiderBenefitsShowsOnViewOutcomeButNotInRecordOutcomeSummary() {
+    lookups();
+    final var withoutWiderBenefits =
+        complete("a").widerBenefits(null).courtCode("Not Available").courtName("Not Available");
+    currentCase.setProceedings(
+        List.of(
+            new ProceedingDetail()
+                .proceedingCaseId("a")
+                .proceedingType(value("a"))
+                .outcome(withoutWiderBenefits)));
+
+    final var summary = service.buildCaseOutcomeSummary(currentCase, 7);
+
+    assertThat(summary.sections())
+        .extracting(Section::titleKey)
+        .containsExactly(key("proceeding"), key("costs"), key("legalHelp"));
+    assertThat(summary.sections().getFirst().rows())
+        .contains(
+            new Row(key("widerBenefits"), "No such wider public benefits achieved"),
+            new Row(key("court"), "Not Available"));
+    assertThat(build(new CaseOutcomeDetail()).sections())
+        .extracting(Section::titleKey)
+        .doesNotContain(key("proceeding"));
+    assertThat(
+            build(new CaseOutcomeDetail().proceedingOutcomes(List.of(withoutWiderBenefits)))
+                .sections())
+        .extracting(Section::titleKey)
+        .doesNotContain(key("proceeding"));
+  }
+
+  @Test
   void absentCaseOutcomeIsSummarisedAsEmptyOutcomeWithZeroCostsAndNoDischarge() {
     currentCase.setProceedings(
         List.of(
@@ -873,7 +904,7 @@ class OutcomeSummaryServiceTest {
             new ProceedingDetail()
                 .proceedingCaseId("b")
                 .proceedingType(value("b"))
-                .outcome(complete("b").widerBenefits(null))));
+                .outcome(complete("b").stageEnd(null))));
     currentCase.setCaseOutcome(new CaseOutcomeDetail());
 
     final var summary = service.buildCaseOutcomeSummary(currentCase, 7);

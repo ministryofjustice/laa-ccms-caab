@@ -11,6 +11,15 @@ public final class ProceedingOutcomeUtils {
 
   /** Legacy's completeness gate for including a proceeding in the outcome summary. */
   public static boolean isComplete(final ProceedingOutcomeDetail outcome) {
+    return isCompleteIgnoringWiderBenefits(outcome)
+        && StringUtils.hasText(outcome.getWiderBenefits());
+  }
+
+  /**
+   * The completeness gate for View outcome. EBS can return a submitted outcome without its wider
+   * benefits, which legacy still shows, so its absence does not hide the proceeding.
+   */
+  public static boolean isCompleteIgnoringWiderBenefits(final ProceedingOutcomeDetail outcome) {
     return outcome != null
         && outcome.getDateOfFinalWork() != null
         && outcome.getDateOfFinalWork().getTime() > 0
@@ -19,8 +28,7 @@ public final class ProceedingOutcomeUtils {
         && outcome.getResult() != null
         && StringUtils.hasText(outcome.getResult().getId())
         && StringUtils.hasText(outcome.getResolutionMethod())
-        && StringUtils.hasText(outcome.getAlternativeResolution())
-        && StringUtils.hasText(outcome.getWiderBenefits());
+        && StringUtils.hasText(outcome.getAlternativeResolution());
   }
 
   /**
