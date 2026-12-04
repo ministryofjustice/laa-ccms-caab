@@ -712,7 +712,7 @@ public class ProviderRequestsController {
 
     if (request.getRequestURI().endsWith("/details")) {
       ProviderRequestDetailsFormData details = providerRequestFlow.getRequestDetailsFormData();
-      RetainedUploads.discard(request, details);
+      RetainedUploads.discardAfterOversizedUpload(request, details);
       BindingResult errors = new BeanPropertyBindingResult(details, "providerRequestDetails");
       providerRequestDetailsValidator.rejectFileSize(errors);
       addProviderRequestFlowModel(
@@ -725,7 +725,7 @@ public class ProviderRequestsController {
     final String evidenceUploadSessionAttribute = flowType.getEvidenceUploadSessionAttribute();
     EvidenceUploadFormData evidenceUploadFormData =
         (EvidenceUploadFormData) session.getAttribute(evidenceUploadSessionAttribute);
-    RetainedUploads.discard(request, evidenceUploadFormData);
+    RetainedUploads.discardAfterOversizedUpload(request, evidenceUploadFormData);
     // Manually construct a BindingResult to hold the file size error.
     final BindingResult bindingResult =
         new BeanPropertyBindingResult(evidenceUploadFormData, evidenceUploadSessionAttribute);

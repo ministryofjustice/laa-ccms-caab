@@ -2,6 +2,7 @@ package uk.gov.laa.ccms.caab.bean.file;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.LinkedHashMap;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpSession;
@@ -27,7 +28,8 @@ class RetainedUploadsTest {
 
     RetainedUploads.retainIfOnlyOtherFieldsFailed(request, form, errorOn(form, "documentType"));
 
-    final RetainedMultipartFile retained = sessionFile();
+    final RetainedMultipartFile retained = (RetainedMultipartFile) form.getFile();
+    assertThat(RetainedUploads.retainedIds(session)).containsExactly(retained.getId());
     assertThat(retained.getOriginalFilename()).isEqualTo("report.pdf");
     assertThat(retained.getContentType()).isEqualTo("application/pdf");
     assertThat(retained.getBytes()).isEqualTo(CONTENT);
@@ -37,12 +39,14 @@ class RetainedUploadsTest {
 
   @Test
   void dropsTheFileWhenTheFileItselfFailed() {
-    session.setAttribute(RetainedUploads.SESSION_KEY, retainedFile());
+    final RetainedMultipartFile retained = retainedFile();
+    keep(retained);
+    request.setParameter(RetainedUploads.TOKEN_PARAMETER, retained.getId());
     final EvidenceUploadFormData form = formWith(chosenFile());
 
     RetainedUploads.retainIfOnlyOtherFieldsFailed(request, form, errorOn(form, "file"));
 
-    assertThat(session.getAttribute(RetainedUploads.SESSION_KEY)).isNull();
+    assertThat(RetainedUploads.retainedIds(session)).isEmpty();
     assertThat(form.getRetainedFileId()).isNull();
   }
 
@@ -53,13 +57,13 @@ class RetainedUploadsTest {
     RetainedUploads.retainIfOnlyOtherFieldsFailed(
         request, form, new BeanPropertyBindingResult(form, "form"));
 
-    assertThat(session.getAttribute(RetainedUploads.SESSION_KEY)).isNull();
+    assertThat(RetainedUploads.retainedIds(session)).isEmpty();
   }
 
   @Test
   void restoresTheFileWhenResubmittedWithItsTokenAndNoNewFile() {
     final RetainedMultipartFile retained = retainedFile();
-    session.setAttribute(RetainedUploads.SESSION_KEY, retained);
+    keep(retained);
     request.setParameter(RetainedUploads.TOKEN_PARAMETER, retained.getId());
     final EvidenceUploadFormData form = formWith(emptyFilePart());
 
@@ -72,7 +76,7 @@ class RetainedUploadsTest {
   @Test
   void prefersANewlyChosenFile() {
     final RetainedMultipartFile retained = retainedFile();
-    session.setAttribute(RetainedUploads.SESSION_KEY, retained);
+    keep(retained);
     request.setParameter(RetainedUploads.TOKEN_PARAMETER, retained.getId());
     final MockMultipartFile chosen = chosenFile();
     final EvidenceUploadFormData form = formWith(chosen);
@@ -86,7 +90,7 @@ class RetainedUploadsTest {
   @Test
   void leavesAChosenEmptyFileForValidationToReject() {
     final RetainedMultipartFile retained = retainedFile();
-    session.setAttribute(RetainedUploads.SESSION_KEY, retained);
+    keep(retained);
     request.setParameter(RetainedUploads.TOKEN_PARAMETER, retained.getId());
     final MockMultipartFile chosenEmpty =
         new MockMultipartFile("file", "empty.pdf", "application/pdf", new byte[0]);
@@ -99,7 +103,7 @@ class RetainedUploadsTest {
 
   @Test
   void ignoresARetainedFileThePageDidNotShow() {
-    session.setAttribute(RetainedUploads.SESSION_KEY, retainedFile());
+    keep(retainedFile());
     final EvidenceUploadFormData form = formWith(emptyFilePart());
 
     RetainedUploads.restore(request, form);
@@ -110,7 +114,7 @@ class RetainedUploadsTest {
   @Test
   void ignoresATokenHeldOnlyBySessionScopedForm() {
     final RetainedMultipartFile retained = retainedFile();
-    session.setAttribute(RetainedUploads.SESSION_KEY, retained);
+    keep(retained);
     final EvidenceUploadFormData form = formWith(emptyFilePart());
     form.setRetainedFileId(retained.getId());
 
@@ -123,7 +127,7 @@ class RetainedUploadsTest {
   @Test
   void dropsAFileLeftOnSessionScopedFormFromAnEarlierRestore() {
     final RetainedMultipartFile retained = retainedFile();
-    session.setAttribute(RetainedUploads.SESSION_KEY, retained);
+    keep(retained);
     final EvidenceUploadFormData form = new EvidenceUploadFormData();
     form.setFile(retained);
 
@@ -134,7 +138,7 @@ class RetainedUploadsTest {
 
   @Test
   void ignoresATokenForADifferentFile() {
-    session.setAttribute(RetainedUploads.SESSION_KEY, retainedFile());
+    keep(retainedFile());
     request.setParameter(RetainedUploads.TOKEN_PARAMETER, "another-id");
     final EvidenceUploadFormData form = formWith(emptyFilePart());
 
@@ -146,14 +150,15 @@ class RetainedUploadsTest {
 
   @Test
   void discardRemovesTheFileFromSessionAndForm() {
-    session.setAttribute(RetainedUploads.SESSION_KEY, retainedFile());
+    final RetainedMultipartFile retained = retainedFile();
+    keep(retained);
+    request.setParameter(RetainedUploads.TOKEN_PARAMETER, retained.getId());
     final EvidenceUploadFormData form = formWith(chosenFile());
-    form.setRetainedFileId("id");
     form.setRetainedFileName("report.pdf");
 
     RetainedUploads.discard(request, form);
 
-    assertThat(session.getAttribute(RetainedUploads.SESSION_KEY)).isNull();
+    assertThat(RetainedUploads.retainedIds(session)).isEmpty();
     assertThat(form.getFile()).isNull();
     assertThat(form.getRetainedFileId()).isNull();
     assertThat(form.getRetainedFileName()).isNull();
@@ -168,8 +173,91 @@ class RetainedUploadsTest {
     assertThat(noSession.getSession(false)).isNull();
   }
 
-  private RetainedMultipartFile sessionFile() {
-    return (RetainedMultipartFile) session.getAttribute(RetainedUploads.SESSION_KEY);
+  @Test
+  void eachPageKeepsItsOwnFile() {
+    final EvidenceUploadFormData firstTab = formWith(chosenFile());
+    RetainedUploads.retainIfOnlyOtherFieldsFailed(
+        request, firstTab, errorOn(firstTab, "documentType"));
+    final EvidenceUploadFormData secondTab = formWith(chosenFile());
+    RetainedUploads.retainIfOnlyOtherFieldsFailed(
+        requestOnSession(), secondTab, errorOn(secondTab, "documentType"));
+
+    request.setParameter(RetainedUploads.TOKEN_PARAMETER, firstTab.getRetainedFileId());
+    final EvidenceUploadFormData resubmitted = formWith(emptyFilePart());
+    RetainedUploads.restore(request, resubmitted);
+
+    assertThat(resubmitted.getRetainedFileId()).isEqualTo(firstTab.getRetainedFileId());
+    assertThat(RetainedUploads.retainedIds(session))
+        .containsExactlyInAnyOrder(firstTab.getRetainedFileId(), secondTab.getRetainedFileId());
+  }
+
+  @Test
+  void keepsOnlyTheMostRecentFiles() {
+    String oldest = null;
+    for (int i = 0; i <= RetainedUploads.MAX_RETAINED; i++) {
+      final EvidenceUploadFormData form = formWith(chosenFile());
+      RetainedUploads.retainIfOnlyOtherFieldsFailed(
+          requestOnSession(), form, errorOn(form, "documentType"));
+      if (oldest == null) {
+        oldest = form.getRetainedFileId();
+      }
+    }
+
+    assertThat(RetainedUploads.retainedIds(session))
+        .hasSize(RetainedUploads.MAX_RETAINED)
+        .doesNotContain(oldest);
+  }
+
+  @Test
+  void replacingAKeptFileDropsTheOneItReplaced() {
+    final RetainedMultipartFile earlier = retainedFile();
+    keep(earlier);
+    request.setParameter(RetainedUploads.TOKEN_PARAMETER, earlier.getId());
+    final EvidenceUploadFormData form = formWith(chosenFile());
+
+    RetainedUploads.retainIfOnlyOtherFieldsFailed(request, form, errorOn(form, "documentType"));
+
+    assertThat(RetainedUploads.retainedIds(session)).containsExactly(form.getRetainedFileId());
+  }
+
+  @Test
+  void theFormHoldsTheKeptCopyNotTheRequestPart() {
+    final EvidenceUploadFormData form = formWith(chosenFile());
+
+    RetainedUploads.retainIfOnlyOtherFieldsFailed(request, form, errorOn(form, "documentType"));
+
+    assertThat(form.getFile()).isInstanceOf(RetainedMultipartFile.class);
+  }
+
+  @Test
+  void oversizedUploadDropsOnlyTheFileTheFormShows() {
+    final RetainedMultipartFile shown = retainedFile();
+    final RetainedMultipartFile otherTab = retainedFile();
+    keep(shown);
+    keep(otherTab);
+    final EvidenceUploadFormData form = new EvidenceUploadFormData();
+    form.setRetainedFileId(shown.getId());
+
+    RetainedUploads.discardAfterOversizedUpload(request, form);
+
+    assertThat(RetainedUploads.retainedIds(session)).containsExactly(otherTab.getId());
+    assertThat(form.getRetainedFileId()).isNull();
+  }
+
+  private MockHttpServletRequest requestOnSession() {
+    final MockHttpServletRequest other = new MockHttpServletRequest();
+    other.setSession(session);
+    return other;
+  }
+
+  private void keep(final RetainedMultipartFile file) {
+    @SuppressWarnings("unchecked")
+    final LinkedHashMap<String, RetainedMultipartFile> store =
+        session.getAttribute(RetainedUploads.SESSION_KEY) instanceof LinkedHashMap<?, ?> m
+            ? (LinkedHashMap<String, RetainedMultipartFile>) m
+            : new LinkedHashMap<>();
+    store.put(file.getId(), file);
+    session.setAttribute(RetainedUploads.SESSION_KEY, store);
   }
 
   private static RetainedMultipartFile retainedFile() {

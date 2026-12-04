@@ -1528,14 +1528,11 @@ public class CaseController {
   /**
    * Handles MaxUploadSizeExceededException for outcome and awards document upload.
    *
-   * @param request the current request
    * @param model the model
    * @return the outcome and awards document upload view
    */
   @ExceptionHandler(MaxUploadSizeExceededException.class)
-  public String handleOutcomeAndAwardsUploadFileTooLarge(
-      final HttpServletRequest request, final Model model) {
-    RetainedUploads.discard(request);
+  public String handleOutcomeAndAwardsUploadFileTooLarge(final Model model) {
     final EvidenceUploadFormData outcomeAndAwardsDocumentUploadForm = new EvidenceUploadFormData();
 
     // Manually construct a BindingResult to hold the file size error.

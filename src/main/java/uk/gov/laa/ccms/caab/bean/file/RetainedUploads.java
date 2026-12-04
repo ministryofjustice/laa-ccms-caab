@@ -3,25 +3,32 @@ package uk.gov.laa.ccms.caab.bean.file;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
 import java.io.IOException;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
+import java.util.Set;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.util.StringUtils;
 import org.springframework.validation.Errors;
 import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.util.WebUtils;
 
 /**
  * Keeps a chosen file across a failed upload so the user only has to correct the other fields.
- * Browsers never re-populate a file input, so the file is held in the session and the page carries
- * a token naming it. One file is held per session, whichever upload screen it came from.
+ * Browsers never re-populate a file input, so the file is held in the session under a token that
+ * the page carries. Each page keeps its own file, so uploads in other tabs do not disturb it; the
+ * oldest is dropped once {@link #MAX_RETAINED} are held.
  */
 @Slf4j
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class RetainedUploads {
 
-  static final String SESSION_KEY = "retainedUploadFile";
+  static final String SESSION_KEY = "retainedUploadFiles";
 
   static final String TOKEN_PARAMETER = "retainedFileId";
+
+  static final int MAX_RETAINED = 3;
 
   private static final String FILE_FIELD = "file";
 
@@ -43,16 +50,17 @@ public final class RetainedUploads {
     form.setRetainedFileName(null);
 
     final String token = request.getParameter(TOKEN_PARAMETER);
-    if (wasChosen(form.getFile()) || !StringUtils.hasText(token)) {
+    final HttpSession session = request.getSession(false);
+    if (wasChosen(form.getFile()) || !StringUtils.hasText(token) || session == null) {
       return;
     }
-    final HttpSession session = request.getSession(false);
-    if (session != null
-        && session.getAttribute(SESSION_KEY) instanceof RetainedMultipartFile retained
-        && retained.getId().equals(token)) {
-      form.setFile(retained);
-      form.setRetainedFileId(retained.getId());
-      form.setRetainedFileName(retained.getOriginalFilename());
+    synchronized (WebUtils.getSessionMutex(session)) {
+      final RetainedMultipartFile retained = store(session).get(token);
+      if (retained != null) {
+        form.setFile(retained);
+        form.setRetainedFileId(retained.getId());
+        form.setRetainedFileName(retained.getOriginalFilename());
+      }
     }
   }
 
@@ -87,20 +95,64 @@ public final class RetainedUploads {
         return;
       }
     }
-    request.getSession().setAttribute(SESSION_KEY, retained);
+
+    final HttpSession session = request.getSession();
+    synchronized (WebUtils.getSessionMutex(session)) {
+      final LinkedHashMap<String, RetainedMultipartFile> store = store(session);
+      final String replaced = request.getParameter(TOKEN_PARAMETER);
+      if (replaced != null && !replaced.equals(retained.getId())) {
+        store.remove(replaced);
+      }
+      store.remove(retained.getId());
+      store.put(retained.getId(), retained);
+      evictOldest(store);
+      session.setAttribute(SESSION_KEY, store);
+    }
+    // The multipart part is deleted once this request ends; a session-scoped form must hold the
+    // copy.
+    form.setFile(retained);
     form.setRetainedFileId(retained.getId());
     form.setRetainedFileName(retained.getOriginalFilename());
   }
 
   /**
-   * Drops any retained file and clears it from the form, after a successful upload or a rejected
-   * file. The form may itself be held in the session, so its file reference is cleared too.
+   * Drops the file this page retained and clears it from the form, after a successful upload or a
+   * rejected file. The form may itself be held in the session, so its file reference is cleared
+   * too.
    *
    * @param request the current request.
    * @param form the upload form, or null when there is none.
    */
   public static void discard(final HttpServletRequest request, final FileUploadFormData form) {
-    discard(request);
+    remove(request.getSession(false), request.getParameter(TOKEN_PARAMETER), form);
+  }
+
+  /**
+   * Drops the file a form is showing after an oversized upload. The request parameters are not
+   * read, since parsing an over-limit multipart request fails again.
+   *
+   * @param request the current request.
+   * @param form the upload form about to be shown, or null when there is none.
+   */
+  public static void discardAfterOversizedUpload(
+      final HttpServletRequest request, final FileUploadFormData form) {
+    remove(request.getSession(false), null, form);
+  }
+
+  private static void remove(
+      final HttpSession session, final String requestToken, final FileUploadFormData form) {
+    if (session != null) {
+      synchronized (WebUtils.getSessionMutex(session)) {
+        final LinkedHashMap<String, RetainedMultipartFile> store = store(session);
+        boolean changed = requestToken != null && store.remove(requestToken) != null;
+        if (form != null && form.getRetainedFileId() != null) {
+          changed |= store.remove(form.getRetainedFileId()) != null;
+        }
+        if (changed) {
+          session.setAttribute(SESSION_KEY, store);
+        }
+      }
+    }
     if (form != null) {
       form.setFile(null);
       form.setRetainedFileId(null);
@@ -108,16 +160,22 @@ public final class RetainedUploads {
     }
   }
 
-  /**
-   * Drops any retained file when there is no form to clear, such as when an oversized upload is
-   * rejected before the form is bound.
-   *
-   * @param request the current request.
-   */
-  public static void discard(final HttpServletRequest request) {
-    final HttpSession session = request.getSession(false);
-    if (session != null) {
-      session.removeAttribute(SESSION_KEY);
+  static Set<String> retainedIds(final HttpSession session) {
+    return store(session).keySet();
+  }
+
+  @SuppressWarnings("unchecked")
+  private static LinkedHashMap<String, RetainedMultipartFile> store(final HttpSession session) {
+    return session.getAttribute(SESSION_KEY) instanceof LinkedHashMap<?, ?> store
+        ? (LinkedHashMap<String, RetainedMultipartFile>) store
+        : new LinkedHashMap<>();
+  }
+
+  private static void evictOldest(final LinkedHashMap<String, RetainedMultipartFile> store) {
+    final Iterator<String> oldestFirst = store.keySet().iterator();
+    while (store.size() > MAX_RETAINED) {
+      oldestFirst.next();
+      oldestFirst.remove();
     }
   }
 

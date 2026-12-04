@@ -267,7 +267,7 @@ public class EvidenceSectionController {
           final EvidenceUploadFormData evidenceUploadFormData,
       final HttpServletRequest request,
       final Model model) {
-    RetainedUploads.discard(request, evidenceUploadFormData);
+    RetainedUploads.discardAfterOversizedUpload(request, evidenceUploadFormData);
 
     // Manually construct a BindingResult to hold the file size error.
     BindingResult bindingResult =

@@ -46,7 +46,7 @@ public class UploadSizeErrorInterceptor implements HandlerInterceptor {
       return;
     }
     if (form instanceof FileUploadFormData uploadForm) {
-      RetainedUploads.discard(request, uploadForm);
+      RetainedUploads.discardAfterOversizedUpload(request, uploadForm);
     }
     BindingResult errors = new BeanPropertyBindingResult(form, formName);
     fileUploadValidator.rejectFileSize(errors);
