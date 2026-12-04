@@ -26,4 +26,9 @@ public abstract class FileUploadFormData {
 
   /** A description of the document. */
   private String documentDescription;
+
+  /** Names the file kept from a previous failed submission; see {@link RetainedUploads}. */
+  private String retainedFileId;
+
+  private String retainedFileName;
 }
