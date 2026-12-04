@@ -36,6 +36,7 @@ import uk.gov.laa.ccms.caab.model.CaseOutcomeDetail;
 import uk.gov.laa.ccms.caab.model.CostAwardDetail;
 import uk.gov.laa.ccms.caab.model.FinancialAwardDetail;
 import uk.gov.laa.ccms.caab.model.LandAwardDetail;
+import uk.gov.laa.ccms.caab.model.LiablePartyDetail;
 import uk.gov.laa.ccms.caab.model.OpponentDetail;
 import uk.gov.laa.ccms.caab.model.OtherAssetAwardDetail;
 import uk.gov.laa.ccms.caab.model.ProceedingOutcomeDetail;
@@ -60,40 +61,71 @@ import uk.gov.laa.ccms.data.model.CommonLookupValueDetail;
 @RequiredArgsConstructor
 @Slf4j
 public class OutcomeSummaryService {
+  /** Legacy's wording when a submitted outcome holds no wider benefits. */
+  private static final String NO_WIDER_BENEFITS = "No such wider public benefits achieved";
+
   private final LookupService lookupService;
   private final CaabApiClient client;
   private final LiablePartiesDisplayMapper partiesMapper;
 
+  /** Summarises a local Outcome and Awards draft, resolving its parties from the CAAB API. */
   public OutcomeSummaryDisplay buildSummary(
       final ApplicationDetail currentCase,
       final CaseOutcomeDetail outcome,
       final Integer providerId) {
-    return new SummaryBuilder(currentCase, outcome, providerId).buildSummary();
+    return new SummaryBuilder(currentCase, outcome, providerId, false).buildSummary();
+  }
+
+  /**
+   * Summarises the outcome held on the case loaded from EBS for Case Overview's View Outcome. Local
+   * drafts are never consulted. An absent case outcome is treated as having no awards, discharge
+   * details or proceeding outcomes of its own, but, as in legacy, each complete outcome held on the
+   * case's EBS proceedings is still shown. EBS party ids are matched to the case's other parties.
+   */
+  public OutcomeSummaryDisplay buildCaseOutcomeSummary(
+      final ApplicationDetail currentCase, final Integer providerId) {
+    final CaseOutcomeDetail outcome =
+        Objects.requireNonNullElseGet(currentCase.getCaseOutcome(), CaseOutcomeDetail::new);
+    return new SummaryBuilder(currentCase, outcome, providerId, true).buildSummary();
   }
 
   private class SummaryBuilder {
     private final ApplicationDetail currentCase;
     private final CaseOutcomeDetail outcome;
     private final Integer providerId;
+    private final boolean ebsOutcome;
     private final List<Section> sections = new ArrayList<>();
     private final Map<String, List<CommonLookupValueDetail>> lookups = new HashMap<>();
     private LiablePartiesMappingContext partyContext;
 
-    SummaryBuilder(ApplicationDetail currentCase, CaseOutcomeDetail outcome, Integer providerId) {
+    SummaryBuilder(
+        ApplicationDetail currentCase,
+        CaseOutcomeDetail outcome,
+        Integer providerId,
+        boolean ebsOutcome) {
       this.currentCase = currentCase;
       this.outcome = outcome;
       this.providerId = providerId;
+      this.ebsOutcome = ebsOutcome;
     }
 
     OutcomeSummaryDisplay buildSummary() {
       for (final var proceeding : orEmptyList(currentCase.getProceedings())) {
-        final var resolved =
+        final var recorded =
             orEmptyList(outcome.getProceedingOutcomes()).stream()
                 .filter(
                     o -> Objects.equals(proceeding.getProceedingCaseId(), o.getProceedingCaseId()))
-                .findFirst()
-                .orElse(proceeding.getOutcome());
-        if (ProceedingOutcomeUtils.isComplete(resolved)) {
+                .findFirst();
+        final var resolved = recorded.orElse(proceeding.getOutcome());
+        // View outcome shows an EBS outcome without wider benefits, as legacy does. Record outcome
+        // only falls back to an EBS outcome whose codes are recognised.
+        final boolean complete =
+            ebsOutcome
+                ? ProceedingOutcomeUtils.isCompleteIgnoringWiderBenefits(resolved)
+                : recorded.isPresent()
+                    ? ProceedingOutcomeUtils.isComplete(resolved)
+                    : ProceedingOutcomeUtils.isCompleteWithRecognisedCodes(resolved);
+        if (complete) {
           addProceedingSummarySection(
               resolved,
               proceeding.getProceedingType(),
@@ -149,11 +181,14 @@ public class OutcomeSummaryService {
               "court",
               Stream.of(o.getCourtCode(), o.getCourtName())
                   .filter(StringUtils::hasText)
+                  .distinct()
                   .collect(Collectors.joining(" "))),
           buildRow("courtCaseNumber", o.getOutcomeCourtCaseNo()),
           buildRow(
               "widerBenefits",
-              resolveLookupDescription(COMMON_VALUE_WIDER_BENEFITS, o.getWiderBenefits())));
+              StringUtils.hasText(o.getWiderBenefits())
+                  ? resolveLookupDescription(COMMON_VALUE_WIDER_BENEFITS, o.getWiderBenefits())
+                  : NO_WIDER_BENEFITS));
     }
 
     private void addCostAwardSummarySections(CostAwardDetail a) {
@@ -371,20 +406,20 @@ public class OutcomeSummaryService {
                         new IllegalStateException("Outcome party lookups could not be retrieved"));
       }
       final List<OpponentDetail> opponents =
-          client
-              .getAwardLiableParties(outcome.getId(), award.getAwardType(), award.getId())
-              .blockOptional()
-              .orElseThrow(
-                  () -> new IllegalStateException("Outcome parties could not be retrieved"));
+          ebsOutcome
+              ? orEmptyList(currentCase.getOpponents())
+              : client
+                  .getAwardLiableParties(outcome.getId(), award.getAwardType(), award.getId())
+                  .blockOptional()
+                  .orElseThrow(
+                      () -> new IllegalStateException("Outcome parties could not be retrieved"));
       for (final var link : award.getLiableParties()) {
         final OpponentDetail opponent =
-            opponents.stream()
-                .filter(o -> Objects.equals(o.getId(), link.getOpponentId()))
-                .findFirst()
-                .orElse(null);
+            opponents.stream().filter(o -> isLinkedParty(o, link)).findFirst().orElse(null);
         if (opponent == null) {
           log.warn(
-              "Outcome {} award {} liable party {} has unresolved opponent id {}",
+              "Case {} outcome {} award {} liable party {} has unresolved opponent id {}",
+              currentCase.getCaseReferenceNumber(),
               outcome.getId(),
               award.getId(),
               link.getId(),
@@ -412,6 +447,15 @@ public class OutcomeSummaryService {
       }
     }
 
+    /** EBS outcomes link parties by EBS party id; local drafts by CAAB opponent id. */
+    private boolean isLinkedParty(OpponentDetail opponent, LiablePartyDetail link) {
+      if (!ebsOutcome) {
+        return Objects.equals(opponent.getId(), link.getOpponentId());
+      }
+      return link.getOpponentId() != null
+          && Objects.equals(opponent.getEbsId(), link.getOpponentId().toString());
+    }
+
     private Section buildDischargeSummarySection() {
       if (outcome.getDischargeCaseInd() == null
           && outcome.getClientContinueInd() == null
@@ -419,17 +463,18 @@ public class OutcomeSummaryService {
           && !StringUtils.hasLength(outcome.getOtherDetails())) {
         return null;
       }
-      return new Section(
-          "case.outcomeSummary.discharge",
-          2,
-          List.of(
-              buildYesNoRow("dischargeCase", outcome.getDischargeCaseInd()),
-              buildRow(
-                  "dischargeReason",
-                  resolveLookupDescription(
-                      "XXCCMS_DISCHARGE_REASON", outcome.getDischargeReason())),
-              buildYesNoRow("clientContinuing", outcome.getClientContinueInd()),
-              buildRow("dischargeOtherDetails", outcome.getOtherDetails())));
+      final List<Row> rows = new ArrayList<>();
+      // A submitted outcome never answers Discharge Case, so only a draft shows it unanswered.
+      if (!ebsOutcome || outcome.getDischargeCaseInd() != null) {
+        rows.add(buildYesNoRow("dischargeCase", outcome.getDischargeCaseInd()));
+      }
+      rows.add(
+          buildRow(
+              "dischargeReason",
+              resolveLookupDescription("XXCCMS_DISCHARGE_REASON", outcome.getDischargeReason())));
+      rows.add(buildYesNoRow("clientContinuing", outcome.getClientContinueInd()));
+      rows.add(buildRow("dischargeOtherDetails", outcome.getOtherDetails()));
+      return new Section("case.outcomeSummary.discharge", 2, List.copyOf(rows));
     }
 
     private String resolveLookupDescription(String type, String code) {

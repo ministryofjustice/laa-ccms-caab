@@ -735,6 +735,188 @@ class OutcomeSummaryServiceTest {
         .withMessageContaining("lookup could not be retrieved");
   }
 
+  @Test
+  void caseOutcomeSummaryUsesEbsOutcomeAndResolvesPartiesByEbsIdWithoutCaabApi() {
+    when(lookup.getLiablePartiesMappingContext())
+        .thenReturn(
+            Mono.just(
+                LiablePartiesMappingContext.builder()
+                    .contactTitle(new CommonLookupDetail().content(List.of()))
+                    .organisationRelationshipsToCase(
+                        new RelationshipToCaseLookupDetail().content(List.of()))
+                    .individualRelationshipsToCase(
+                        new RelationshipToCaseLookupDetail().content(List.of()))
+                    .build()));
+    final var opponent =
+        new OpponentDetail().id(5).ebsId("200").type("Organisation").organisationName("EBS party");
+    currentCase
+        .opponents(List.of(new OpponentDetail().id(200).ebsId("999"), opponent))
+        .caseOutcome(
+            new CaseOutcomeDetail()
+                .clientContinueInd(false)
+                .financialAwards(
+                    List.of(
+                        new FinancialAwardDetail()
+                            .awardType("DAMAGE")
+                            .liableParties(
+                                List.of(
+                                    new LiablePartyDetail().opponentId(200),
+                                    new LiablePartyDetail().opponentId(404))))));
+
+    final var summary = service.buildCaseOutcomeSummary(currentCase, 7);
+
+    assertThat(summary.caseReference()).isEqualTo("case");
+    assertThat(summary.providerId()).isEqualTo(7);
+    assertThat(summary.sections())
+        .extracting(Section::titleKey)
+        .containsExactly(
+            key("financialAward"),
+            key("liableParty"),
+            key("liableParty"),
+            key("costs"),
+            key("legalHelp"));
+    assertThat(summary.sections().get(1).rows()).contains(new Row(key("partyName"), "EBS party"));
+    assertThat(summary.sections().get(2).rows())
+        .containsExactly(new Row("case.liableParties.partyDetailsUnavailable", ""));
+    assertThat(summary.discharge().rows()).contains(new Row(key("clientContinuing"), "No"));
+    verifyNoInteractions(client);
+  }
+
+  @Test
+  void caseOutcomeDischargeOmitsUnansweredDischargeCaseButKeepsOtherDetails() {
+    currentCase.caseOutcome(
+        new CaseOutcomeDetail().clientContinueInd(true).otherDetails("Submitted details"));
+
+    final var summary = service.buildCaseOutcomeSummary(currentCase, 7);
+
+    assertThat(summary.discharge().rows())
+        .containsExactly(
+            new Row(key("dischargeReason"), ""),
+            new Row(key("clientContinuing"), "Yes"),
+            new Row(key("dischargeOtherDetails"), "Submitted details"));
+    assertThat(build(new CaseOutcomeDetail().otherDetails("Draft details")).discharge().rows())
+        .contains(new Row(key("dischargeCase"), ""));
+  }
+
+  @Test
+  void absentCaseOutcomeStillShowsCompleteEbsProceedingOutcomesAsInLegacy() {
+    lookups();
+    currentCase.setProceedings(
+        List.of(
+            new ProceedingDetail()
+                .proceedingCaseId("a")
+                .proceedingType(value("a"))
+                .outcome(complete("a"))));
+
+    final var summary = service.buildCaseOutcomeSummary(currentCase, 7);
+
+    assertThat(summary.sections())
+        .extracting(Section::titleKey)
+        .containsExactly(key("proceeding"), key("costs"), key("legalHelp"));
+    assertThat(summary.discharge()).isNull();
+  }
+
+  @Test
+  void unrecognisedEbsCodesShowOnViewOutcomeButNotInRecordOutcomeSummary() {
+    lookups();
+    final var unrecognised =
+        complete("a")
+            .stageEnd(new StringDisplayValue().id("SE"))
+            .result(new StringDisplayValue().id("RES"));
+    currentCase.setProceedings(
+        List.of(
+            new ProceedingDetail()
+                .proceedingCaseId("a")
+                .proceedingType(value("a"))
+                .outcome(unrecognised)));
+
+    assertThat(rows(service.buildCaseOutcomeSummary(currentCase, 7)))
+        .contains(new Row(key("stageEnd"), "SE"), new Row(key("result"), "RES"));
+    assertThat(build(new CaseOutcomeDetail()).sections())
+        .extracting(Section::titleKey)
+        .doesNotContain(key("proceeding"));
+    assertThat(build(new CaseOutcomeDetail().proceedingOutcomes(List.of(unrecognised))).sections())
+        .extracting(Section::titleKey)
+        .contains(key("proceeding"));
+  }
+
+  @Test
+  void ebsOutcomeWithoutWiderBenefitsShowsOnViewOutcomeButNotInRecordOutcomeSummary() {
+    lookups();
+    final var withoutWiderBenefits =
+        complete("a").widerBenefits(null).courtCode("Not Available").courtName("Not Available");
+    currentCase.setProceedings(
+        List.of(
+            new ProceedingDetail()
+                .proceedingCaseId("a")
+                .proceedingType(value("a"))
+                .outcome(withoutWiderBenefits)));
+
+    final var summary = service.buildCaseOutcomeSummary(currentCase, 7);
+
+    assertThat(summary.sections())
+        .extracting(Section::titleKey)
+        .containsExactly(key("proceeding"), key("costs"), key("legalHelp"));
+    assertThat(summary.sections().getFirst().rows())
+        .contains(
+            new Row(key("widerBenefits"), "No such wider public benefits achieved"),
+            new Row(key("court"), "Not Available"));
+    assertThat(build(new CaseOutcomeDetail()).sections())
+        .extracting(Section::titleKey)
+        .doesNotContain(key("proceeding"));
+    assertThat(
+            build(new CaseOutcomeDetail().proceedingOutcomes(List.of(withoutWiderBenefits)))
+                .sections())
+        .extracting(Section::titleKey)
+        .doesNotContain(key("proceeding"));
+  }
+
+  @Test
+  void absentCaseOutcomeIsSummarisedAsEmptyOutcomeWithZeroCostsAndNoDischarge() {
+    currentCase.setProceedings(
+        List.of(
+            new ProceedingDetail().proceedingCaseId("a").outcome(complete("a").stageEnd(null))));
+
+    final var summary = service.buildCaseOutcomeSummary(currentCase, 7);
+
+    assertThat(summary.sections())
+        .extracting(Section::titleKey)
+        .containsExactly(key("costs"), key("legalHelp"));
+    assertThat(rows(summary))
+        .containsExactly(
+            new Row(key("preCertificateCosts"), "\u00a30.00"),
+            new Row(key("legalCosts"), "\u00a30.00"),
+            new Row(key("officeCode"), ""),
+            new Row(key("uniqueFileNo"), ""));
+    assertThat(summary.discharge()).isNull();
+    verifyNoInteractions(client, lookup);
+  }
+
+  @Test
+  void caseOutcomeSummaryIncludesOnlyCompleteEbsProceedingOutcomes() {
+    lookups();
+    currentCase.setProceedings(
+        List.of(
+            new ProceedingDetail()
+                .proceedingCaseId("a")
+                .proceedingType(value("a"))
+                .outcome(complete("a")),
+            new ProceedingDetail()
+                .proceedingCaseId("b")
+                .proceedingType(value("b"))
+                .outcome(complete("b").stageEnd(null))));
+    currentCase.setCaseOutcome(new CaseOutcomeDetail());
+
+    final var summary = service.buildCaseOutcomeSummary(currentCase, 7);
+
+    assertThat(summary.sections())
+        .extracting(Section::titleKey)
+        .containsExactly(key("proceeding"), key("costs"), key("legalHelp"));
+    assertThat(summary.sections().getFirst().rows())
+        .contains(new Row(key("proceedingType"), "Description a"));
+    verifyNoInteractions(client);
+  }
+
   private void lookups() {
     when(lookup.getCommonValues(anyString()))
         .thenAnswer(

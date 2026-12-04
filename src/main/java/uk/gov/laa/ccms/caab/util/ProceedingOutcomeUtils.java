@@ -11,6 +11,15 @@ public final class ProceedingOutcomeUtils {
 
   /** Legacy's completeness gate for including a proceeding in the outcome summary. */
   public static boolean isComplete(final ProceedingOutcomeDetail outcome) {
+    return isCompleteIgnoringWiderBenefits(outcome)
+        && StringUtils.hasText(outcome.getWiderBenefits());
+  }
+
+  /**
+   * The completeness gate for View outcome. EBS can return a submitted outcome without its wider
+   * benefits, which legacy still shows, so its absence does not hide the proceeding.
+   */
+  public static boolean isCompleteIgnoringWiderBenefits(final ProceedingOutcomeDetail outcome) {
     return outcome != null
         && outcome.getDateOfFinalWork() != null
         && outcome.getDateOfFinalWork().getTime() > 0
@@ -19,8 +28,18 @@ public final class ProceedingOutcomeUtils {
         && outcome.getResult() != null
         && StringUtils.hasText(outcome.getResult().getId())
         && StringUtils.hasText(outcome.getResolutionMethod())
-        && StringUtils.hasText(outcome.getAlternativeResolution())
-        && StringUtils.hasText(outcome.getWiderBenefits());
+        && StringUtils.hasText(outcome.getAlternativeResolution());
+  }
+
+  /**
+   * The completeness gate for record-outcome's fallback to the outcome on the EBS case. An EBS
+   * result or stage-end code with no reference-data match is kept for View outcome without a
+   * display value, and does not count towards a recorded outcome being complete.
+   */
+  public static boolean isCompleteWithRecognisedCodes(final ProceedingOutcomeDetail outcome) {
+    return isComplete(outcome)
+        && StringUtils.hasText(outcome.getStageEnd().getDisplayValue())
+        && StringUtils.hasText(outcome.getResult().getDisplayValue());
   }
 
   public static boolean isCleared(final ProceedingOutcomeDetail outcome) {
