@@ -126,7 +126,10 @@ class EvidenceUploadRetainedFileTest {
             .getResponse()
             .getContentAsString();
 
-    assertThat(errorPage).contains("Selected file: report.pdf");
+    assertThat(errorPage)
+        .contains("<strong>report.pdf</strong>")
+        .contains("Choose a different file")
+        .containsOnlyOnce("type=\"file\"");
     final Matcher token = RETAINED_TOKEN.matcher(errorPage);
     assertThat(token.find()).isTrue();
 

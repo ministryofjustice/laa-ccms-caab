@@ -6,8 +6,7 @@
     <div id="file-upload-hint" class="govuk-hint">
       <span th:text="#{request.fileValidation(${validExtensions},${maxFileSize})}"></span>
     </div>
-    <th:block th:replace="~{partials/document-upload :: retainedFile}"/>
-    <input class="govuk-file-upload" id="file" name="file" type="file">
+    <th:block th:replace="~{partials/document-upload :: fileInput}"/>
   </div>
   <th:block th:replace="~{partials/forms :: autocompleteSelect(field='documentType', label=#{document.type},
                                                                items=${documentTypes}, itemValue='code',
@@ -16,11 +15,22 @@
       th:replace="~{partials/forms :: largeTextInput('documentDescription', #{site.optional(#{document.description})}, 255)}"></div>
 </div>
 
-<th:block th:fragment="retainedFile">
+<th:block th:fragment="fileInput">
+  <input th:if="*{retainedFileId == null}" class="govuk-file-upload" id="file" name="file" type="file">
   <th:block th:if="*{retainedFileId != null}">
     <input type="hidden" th:field="*{retainedFileId}">
-    <p class="govuk-body govuk-!-margin-bottom-2" id="file-retained"
-       th:text="#{upload.retainedFile(*{retainedFileName})}"></p>
+    <div class="govuk-inset-text govuk-!-margin-top-2 govuk-!-margin-bottom-4" id="file-retained">
+      <span th:text="#{upload.retainedFile.selected}"></span>
+      <strong th:text="*{retainedFileName}"></strong>
+    </div>
+    <details class="govuk-details govuk-!-margin-bottom-0" id="file-change">
+      <summary class="govuk-details__summary">
+        <span class="govuk-details__summary-text" th:text="#{upload.retainedFile.change}"></span>
+      </summary>
+      <div class="govuk-details__text">
+        <input class="govuk-file-upload" id="file" name="file" type="file">
+      </div>
+    </details>
   </th:block>
 </th:block>
 
