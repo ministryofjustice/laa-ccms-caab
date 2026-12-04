@@ -2,7 +2,6 @@ package uk.gov.laa.ccms.caab.util.view;
 
 import java.util.LinkedList;
 import java.util.List;
-import org.springframework.web.util.UriComponentsBuilder;
 import uk.gov.laa.ccms.caab.constants.CaseContext;
 import uk.gov.laa.ccms.caab.constants.FunctionConstants;
 import uk.gov.laa.ccms.caab.model.ApplicationDetail;
@@ -113,21 +112,6 @@ public class ActionViewHelper {
    */
   public static AvailableAction enhanceActionUrl(
       AvailableAction action, String caseReferenceNumber) {
-
-    if (FunctionConstants.VIEW_CASE_OUTCOME.equals(action.actionCode())) {
-      if (caseReferenceNumber == null) {
-        return action;
-      }
-      return new AvailableAction(
-          action.actionCode(),
-          action.actionKey(),
-          action.descriptionKey(),
-          UriComponentsBuilder.fromPath(action.link())
-              .queryParam("caseReferenceNumber", "{caseReferenceNumber}")
-              .encode()
-              .buildAndExpand(caseReferenceNumber)
-              .toUriString());
-    }
 
     if (!FunctionConstants.SUBMIT_CASE_REQUEST.equals(action.actionCode())) {
       return action;

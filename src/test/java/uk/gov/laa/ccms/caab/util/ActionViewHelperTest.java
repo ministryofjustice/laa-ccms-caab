@@ -227,20 +227,4 @@ class ActionViewHelperTest {
 
     assertThat(ActionViewHelper.isClearOutcomeAllowed(proceeding)).isFalse();
   }
-
-  @Test
-  void enhanceActionUrlTiesViewOutcomeToCaseReference() {
-    final var action =
-        new AvailableAction(
-            FunctionConstants.VIEW_CASE_OUTCOME,
-            "action.viewOutcome.name",
-            "action.viewOutcome.description",
-            "/case/view-outcome");
-
-    assertThat(ActionViewHelper.enhanceActionUrl(action, "300001").link())
-        .isEqualTo("/case/view-outcome?caseReferenceNumber=300001");
-    assertThat(ActionViewHelper.enhanceActionUrl(action, "a&b c").link())
-        .isEqualTo("/case/view-outcome?caseReferenceNumber=a%26b%20c");
-    assertThat(ActionViewHelper.enhanceActionUrl(action, null)).isSameAs(action);
-  }
 }

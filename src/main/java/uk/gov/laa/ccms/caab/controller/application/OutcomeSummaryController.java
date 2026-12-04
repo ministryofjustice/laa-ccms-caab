@@ -9,7 +9,6 @@ import jakarta.servlet.http.HttpSession;
 import java.util.Objects;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
-import org.springframework.lang.Nullable;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -19,12 +18,10 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.SessionAttribute;
 import org.springframework.web.server.ResponseStatusException;
 import uk.gov.laa.ccms.caab.advice.ActiveCaseModelAdvice;
-import uk.gov.laa.ccms.caab.client.ApiClientException;
 import uk.gov.laa.ccms.caab.constants.FunctionConstants;
 import uk.gov.laa.ccms.caab.model.ApplicationDetail;
 import uk.gov.laa.ccms.caab.model.CaseOutcomeDetail;
 import uk.gov.laa.ccms.caab.model.summary.OutcomeSummaryDisplay;
-import uk.gov.laa.ccms.caab.service.ApplicationService;
 import uk.gov.laa.ccms.caab.service.CaseOutcomeService;
 import uk.gov.laa.ccms.caab.service.LookupService;
 import uk.gov.laa.ccms.caab.service.OutcomeSubmissionService;
@@ -41,7 +38,6 @@ public class OutcomeSummaryController {
   private final OutcomeSummaryService summaryService;
   private final OutcomeSubmissionService submissionService;
   private final LookupService lookupService;
-  private final ApplicationService applicationService;
 
   /** Distinguishes a fresh working summary from returning to its print snapshot. */
   public enum Mode {
@@ -102,48 +98,24 @@ public class OutcomeSummaryController {
   }
 
   /**
-   * Case Overview's View Outcome: the read-only summary of the outcome held on the named case
-   * loaded from EBS. It never reads or stores the local Outcome and Awards draft or its summary
-   * snapshot, and never changes the case held in the session.
+   * Case Overview's View Outcome: the read-only summary of the outcome held on the case loaded from
+   * EBS. It never reads or stores the local Outcome and Awards draft or its summary snapshot.
    */
   @GetMapping("/case/view-outcome")
   public String viewCaseOutcome(
-      @RequestParam final String caseReferenceNumber,
-      @SessionAttribute(name = CASE, required = false) @Nullable
-          final ApplicationDetail sessionCase,
+      @SessionAttribute(CASE) final ApplicationDetail currentCase,
       @SessionAttribute(USER_DETAILS) final UserDetail user,
       final Model model) {
-    final ApplicationDetail currentCase =
-        sessionCase != null
-                && Objects.equals(sessionCase.getCaseReferenceNumber(), caseReferenceNumber)
-            ? sessionCase
-            : loadCase(caseReferenceNumber, user);
-    if (currentCase == null
-        || !Objects.equals(currentCase.getCaseReferenceNumber(), caseReferenceNumber)) {
-      throw new AccessDeniedException("The requested case could not be opened");
-    }
     if (currentCase.getAvailableFunctions() == null
         || !currentCase.getAvailableFunctions().contains(FunctionConstants.VIEW_CASE_OUTCOME)) {
       throw new AccessDeniedException("View outcome is not available for this case");
     }
-    // The session's active case can belong to another case or draft opened since.
+    // The session's active case can belong to a draft opened since this case was selected.
     model.addAttribute(ACTIVE_CASE, ActiveCaseModelAdvice.forCase(currentCase));
     model.addAttribute(
         "outcomeSummary",
         summaryService.buildCaseOutcomeSummary(currentCase, user.getProvider().getId().intValue()));
     return "application/view-outcome";
-  }
-
-  private ApplicationDetail loadCase(final String caseReferenceNumber, final UserDetail user) {
-    try {
-      return applicationService.getCase(
-          caseReferenceNumber, user.getProvider().getId(), user.getLoginId());
-    } catch (final ApiClientException e) {
-      if (e.hasHttpStatus(HttpStatus.NOT_FOUND)) {
-        throw new AccessDeniedException("The requested case could not be opened", e);
-      }
-      throw e;
-    }
   }
 
   private OutcomeSummaryDisplay requireOutcomeSummarySnapshot(

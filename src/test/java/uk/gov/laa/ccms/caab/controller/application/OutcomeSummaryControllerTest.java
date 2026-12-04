@@ -3,7 +3,6 @@ package uk.gov.laa.ccms.caab.controller.application;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -31,7 +30,6 @@ import org.mockito.Answers;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.support.ResourceBundleMessageSource;
-import org.springframework.http.HttpStatus;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.test.web.servlet.MockMvc;
@@ -43,7 +41,6 @@ import org.thymeleaf.templateresolver.ClassLoaderTemplateResolver;
 import reactor.core.publisher.Mono;
 import uk.gov.laa.ccms.caab.advice.ActiveCaseModelAdvice;
 import uk.gov.laa.ccms.caab.bean.ActiveCase;
-import uk.gov.laa.ccms.caab.client.EbsApiClientException;
 import uk.gov.laa.ccms.caab.model.ApplicationDetail;
 import uk.gov.laa.ccms.caab.model.ApplicationProviderDetails;
 import uk.gov.laa.ccms.caab.model.CaseOutcomeDetail;
@@ -51,7 +48,6 @@ import uk.gov.laa.ccms.caab.model.ClientDetail;
 import uk.gov.laa.ccms.caab.model.summary.OutcomeSummaryDisplay;
 import uk.gov.laa.ccms.caab.model.summary.OutcomeSummaryDisplay.Row;
 import uk.gov.laa.ccms.caab.model.summary.OutcomeSummaryDisplay.Section;
-import uk.gov.laa.ccms.caab.service.ApplicationService;
 import uk.gov.laa.ccms.caab.service.CaseOutcomeService;
 import uk.gov.laa.ccms.caab.service.LookupService;
 import uk.gov.laa.ccms.caab.service.OutcomeSubmissionService;
@@ -71,7 +67,6 @@ class OutcomeSummaryControllerTest {
   private OutcomeSubmissionService submission;
 
   @Mock private LookupService lookup;
-  @Mock private ApplicationService applications;
   private OutcomeSummaryController controller;
   private MockMvc mvc;
   private MockHttpSession session;
@@ -81,8 +76,7 @@ class OutcomeSummaryControllerTest {
 
   @BeforeEach
   void setup() {
-    controller =
-        new OutcomeSummaryController(outcomes, summaries, submission, lookup, applications);
+    controller = new OutcomeSummaryController(outcomes, summaries, submission, lookup);
     mvc = MockMvcBuilders.standaloneSetup(controller).build();
     user = ApplicationTestUtils.buildUser();
     user.setFunctions(List.of("SUBOUT"));
@@ -387,86 +381,28 @@ class OutcomeSummaryControllerTest {
   }
 
   @Test
-  void viewOutcomeSummarisesSessionCaseOutcomeWithoutDraftSnapshotOrReload() throws Exception {
+  void viewOutcomeSummarisesSessionCaseOutcomeWithoutDraftOrSnapshot() throws Exception {
     currentCase.setAvailableFunctions(List.of("VO"));
     final var summary = snapshot();
     when(summaries.buildCaseOutcomeSummary(currentCase, providerId)).thenReturn(summary);
-    mvc.perform(viewOutcome("case"))
+    mvc.perform(viewOutcome())
         .andExpect(status().isOk())
         .andExpect(view().name("application/view-outcome"))
         .andExpect(model().attribute("outcomeSummary", summary));
     assertThat(session.getAttribute(OUTCOME_SUMMARY)).isNull();
     verify(summaries, never()).buildSummary(any(), any(), any());
-    verifyNoInteractions(outcomes, lookup, applications);
-  }
-
-  @Test
-  void viewOutcomeLoadsNamedCaseForProviderWithoutReplacingSessionCase() throws Exception {
-    final var otherCase =
-        new ApplicationDetail()
-            .caseReferenceNumber("other")
-            .availableFunctions(List.of("VO"))
-            .client(new ClientDetail().firstName("Other").surname("Client"));
-    final var summary = snapshot();
-    when(applications.getCase("other", user.getProvider().getId(), user.getLoginId()))
-        .thenReturn(otherCase);
-    when(summaries.buildCaseOutcomeSummary(otherCase, providerId)).thenReturn(summary);
-
-    mvc.perform(viewOutcome("other"))
-        .andExpect(status().isOk())
-        .andExpect(model().attribute("outcomeSummary", summary))
-        .andExpect(
-            model()
-                .attribute(
-                    ACTIVE_CASE,
-                    org.hamcrest.Matchers.hasProperty(
-                        "caseReferenceNumber", org.hamcrest.Matchers.is("other"))));
-
-    assertThat(session.getAttribute(CASE)).isSameAs(currentCase);
-    verify(summaries, never()).buildCaseOutcomeSummary(currentCase, providerId);
-  }
-
-  @Test
-  void viewOutcomeRefusesWhenNamedCaseCannotBeLoadedAsThatCase() {
-    when(applications.getCase("other", user.getProvider().getId(), user.getLoginId()))
-        .thenReturn(new ApplicationDetail().caseReferenceNumber("case"));
-    assertThatThrownBy(() -> mvc.perform(viewOutcome("other")))
-        .hasRootCauseInstanceOf(AccessDeniedException.class);
-    verifyNoInteractions(outcomes, summaries, lookup);
-  }
-
-  @Test
-  void viewOutcomeTreatsCaseNotFoundAsNotAuthorisedWithoutMaskingOtherErrors() {
-    when(applications.getCase("other", user.getProvider().getId(), user.getLoginId()))
-        .thenThrow(new EbsApiClientException("Not found", HttpStatus.NOT_FOUND));
-    assertThatThrownBy(() -> mvc.perform(viewOutcome("other")))
-        .hasRootCauseInstanceOf(EbsApiClientException.class)
-        .cause()
-        .isInstanceOf(AccessDeniedException.class);
-
-    final var upstreamError = new EbsApiClientException("Down", HttpStatus.INTERNAL_SERVER_ERROR);
-    doThrow(upstreamError)
-        .when(applications)
-        .getCase("other", user.getProvider().getId(), user.getLoginId());
-    assertThatThrownBy(() -> mvc.perform(viewOutcome("other"))).cause().isSameAs(upstreamError);
-    verifyNoInteractions(outcomes, summaries, lookup);
-  }
-
-  @Test
-  void viewOutcomeRequiresCaseReference() throws Exception {
-    mvc.perform(get(VIEW_OUTCOME).session(session)).andExpect(status().isBadRequest());
-    verifyNoInteractions(outcomes, summaries, lookup, applications);
+    verifyNoInteractions(outcomes, lookup);
   }
 
   @Test
   void viewOutcomeIsRefusedWhenCaseDoesNotOfferVo() {
     currentCase.setAvailableFunctions(List.of("PO", "POD"));
-    assertThatThrownBy(() -> mvc.perform(viewOutcome("case")))
+    assertThatThrownBy(() -> mvc.perform(viewOutcome()))
         .hasRootCauseInstanceOf(AccessDeniedException.class);
     currentCase.setAvailableFunctions(null);
-    assertThatThrownBy(() -> mvc.perform(viewOutcome("case")))
+    assertThatThrownBy(() -> mvc.perform(viewOutcome()))
         .hasRootCauseInstanceOf(AccessDeniedException.class);
-    verifyNoInteractions(outcomes, summaries, lookup, applications);
+    verifyNoInteractions(outcomes, summaries, lookup);
   }
 
   @Test
@@ -487,7 +423,7 @@ class OutcomeSummaryControllerTest {
     when(summaries.buildCaseOutcomeSummary(currentCase, providerId)).thenReturn(snapshot());
 
     final String html =
-        mvc.perform(viewOutcome("case"))
+        mvc.perform(viewOutcome())
             .andExpect(status().isOk())
             .andReturn()
             .getResponse()
@@ -519,8 +455,8 @@ class OutcomeSummaryControllerTest {
         .isEqualTo("draft-ref");
   }
 
-  private MockHttpServletRequestBuilder viewOutcome(String caseReference) {
-    return get(VIEW_OUTCOME).param("caseReferenceNumber", caseReference).session(session);
+  private MockHttpServletRequestBuilder viewOutcome() {
+    return get(VIEW_OUTCOME).session(session);
   }
 
   private OutcomeSummaryDisplay snapshot() {
