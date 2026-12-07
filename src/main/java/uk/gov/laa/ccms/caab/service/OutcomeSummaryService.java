@@ -61,9 +61,6 @@ import uk.gov.laa.ccms.data.model.CommonLookupValueDetail;
 @RequiredArgsConstructor
 @Slf4j
 public class OutcomeSummaryService {
-  /** Legacy's wording when a submitted outcome holds no wider benefits. */
-  private static final String NO_WIDER_BENEFITS = "No such wider public benefits achieved";
-
   private final LookupService lookupService;
   private final CaabApiClient client;
   private final LiablePartiesDisplayMapper partiesMapper;
@@ -117,14 +114,11 @@ public class OutcomeSummaryService {
                     o -> Objects.equals(proceeding.getProceedingCaseId(), o.getProceedingCaseId()))
                 .findFirst();
         final var resolved = recorded.orElse(proceeding.getOutcome());
-        // View outcome shows an EBS outcome without wider benefits, as legacy does. Record outcome
-        // only falls back to an EBS outcome whose codes are recognised.
+        // Record outcome only falls back to an EBS outcome whose codes are recognised.
         final boolean complete =
-            ebsOutcome
-                ? ProceedingOutcomeUtils.isCompleteIgnoringWiderBenefits(resolved)
-                : recorded.isPresent()
-                    ? ProceedingOutcomeUtils.isComplete(resolved)
-                    : ProceedingOutcomeUtils.isCompleteWithRecognisedCodes(resolved);
+            recorded.isPresent() || ebsOutcome
+                ? ProceedingOutcomeUtils.isComplete(resolved)
+                : ProceedingOutcomeUtils.isCompleteWithRecognisedCodes(resolved);
         if (complete) {
           addProceedingSummarySection(
               resolved,
@@ -186,9 +180,7 @@ public class OutcomeSummaryService {
           buildRow("courtCaseNumber", o.getOutcomeCourtCaseNo()),
           buildRow(
               "widerBenefits",
-              StringUtils.hasText(o.getWiderBenefits())
-                  ? resolveLookupDescription(COMMON_VALUE_WIDER_BENEFITS, o.getWiderBenefits())
-                  : NO_WIDER_BENEFITS));
+              resolveLookupDescription(COMMON_VALUE_WIDER_BENEFITS, o.getWiderBenefits())));
     }
 
     private void addCostAwardSummarySections(CostAwardDetail a) {
