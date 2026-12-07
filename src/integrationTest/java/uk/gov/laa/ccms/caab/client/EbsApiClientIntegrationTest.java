@@ -69,6 +69,7 @@ import uk.gov.laa.ccms.data.model.CommonLookupValueDetail;
 import uk.gov.laa.ccms.data.model.ContactDetail;
 import uk.gov.laa.ccms.data.model.CounselLookupDetail;
 import uk.gov.laa.ccms.data.model.CounselLookupValueDetail;
+import uk.gov.laa.ccms.data.model.FeeEarnerList;
 import uk.gov.laa.ccms.data.model.NameDetail;
 import uk.gov.laa.ccms.data.model.NotificationInfo;
 import uk.gov.laa.ccms.data.model.NotificationSummary;
@@ -421,6 +422,18 @@ public class EbsApiClientIntegrationTest extends AbstractIntegrationTest {
 
     assertNotNull(result);
     assertEquals(providerJson, objectMapper.writeValueAsString(result));
+  }
+
+  @Test
+  void getProviderFeeEarnersReadsTheFeeEarnersField() {
+    wiremock.stubFor(
+        get("/providers/123/fee-earners")
+            .willReturn(okJson("{\"fee_earners\":[{\"id\":1,\"name\":\"a fee earner\"}]}")));
+
+    final FeeEarnerList result = ebsApiClient.getProviderFeeEarners(123).block();
+
+    assertNotNull(result);
+    assertEquals(List.of(new ContactDetail().id(1).name("a fee earner")), result.getFeeEarners());
   }
 
   @Test

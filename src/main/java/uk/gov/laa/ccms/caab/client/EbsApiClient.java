@@ -44,6 +44,7 @@ import uk.gov.laa.ccms.data.model.CommonLookupDetail;
 import uk.gov.laa.ccms.data.model.CounselLookupDetail;
 import uk.gov.laa.ccms.data.model.DeclarationLookupDetail;
 import uk.gov.laa.ccms.data.model.EvidenceDocumentTypeLookupDetail;
+import uk.gov.laa.ccms.data.model.FeeEarnerList;
 import uk.gov.laa.ccms.data.model.InvoiceAssessmentDetails;
 import uk.gov.laa.ccms.data.model.LevelOfServiceLookupDetail;
 import uk.gov.laa.ccms.data.model.MatterTypeLookupDetail;
@@ -185,6 +186,24 @@ public class EbsApiClient extends BaseApiClient {
             e ->
                 ebsApiClientErrorHandler.handleApiRetrieveError(
                     e, "Provider", "id", String.valueOf(providerId)));
+  }
+
+  /**
+   * Retrieves every fee earner of a provider firm, without the rest of the provider.
+   *
+   * @param providerId The ID of the provider.
+   * @return A Mono containing the provider's fee earners, ordered by name.
+   */
+  public Mono<FeeEarnerList> getProviderFeeEarners(final Integer providerId) {
+    return webClient
+        .get()
+        .uri("/providers/{providerId}/fee-earners", String.valueOf(providerId))
+        .retrieve()
+        .bodyToMono(FeeEarnerList.class)
+        .onErrorResume(
+            e ->
+                ebsApiClientErrorHandler.handleApiRetrieveError(
+                    e, "Provider fee earners", "id", String.valueOf(providerId)));
   }
 
   /**

@@ -70,8 +70,7 @@ public class NotificationSearchOptionsCache {
   private Mono<NotificationSearchOptions> load(Integer providerId) {
     Mono<LoadResult<ContactDetail>> feeEarners =
         providerService
-            .getProvider(providerId)
-            .map(providerService::getAllFeeEarners)
+            .getFeeEarners(providerId)
             .map(LoadResult::success)
             .switchIfEmpty(Mono.fromSupplier(LoadResult::failure))
             .onErrorResume(
