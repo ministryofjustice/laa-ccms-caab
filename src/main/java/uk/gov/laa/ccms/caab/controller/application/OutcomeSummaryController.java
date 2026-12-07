@@ -1,5 +1,6 @@
 package uk.gov.laa.ccms.caab.controller.application;
 
+import static uk.gov.laa.ccms.caab.constants.SessionConstants.ACTIVE_CASE;
 import static uk.gov.laa.ccms.caab.constants.SessionConstants.CASE;
 import static uk.gov.laa.ccms.caab.constants.SessionConstants.OUTCOME_SUMMARY;
 import static uk.gov.laa.ccms.caab.constants.SessionConstants.USER_DETAILS;
@@ -8,6 +9,7 @@ import jakarta.servlet.http.HttpSession;
 import java.util.Objects;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -15,6 +17,8 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.SessionAttribute;
 import org.springframework.web.server.ResponseStatusException;
+import uk.gov.laa.ccms.caab.advice.ActiveCaseModelAdvice;
+import uk.gov.laa.ccms.caab.constants.FunctionConstants;
 import uk.gov.laa.ccms.caab.model.ApplicationDetail;
 import uk.gov.laa.ccms.caab.model.CaseOutcomeDetail;
 import uk.gov.laa.ccms.caab.model.summary.OutcomeSummaryDisplay;
@@ -91,6 +95,27 @@ public class OutcomeSummaryController {
       return DECLARATION;
     }
     return DECLARATION;
+  }
+
+  /**
+   * Case Overview's View Outcome: the read-only summary of the outcome held on the case loaded from
+   * EBS. It never reads or stores the local Outcome and Awards draft or its summary snapshot.
+   */
+  @GetMapping("/case/view-outcome")
+  public String viewCaseOutcome(
+      @SessionAttribute(CASE) final ApplicationDetail currentCase,
+      @SessionAttribute(USER_DETAILS) final UserDetail user,
+      final Model model) {
+    if (currentCase.getAvailableFunctions() == null
+        || !currentCase.getAvailableFunctions().contains(FunctionConstants.VIEW_CASE_OUTCOME)) {
+      throw new AccessDeniedException("View outcome is not available for this case");
+    }
+    // The session's active case can belong to a draft opened since this case was selected.
+    model.addAttribute(ACTIVE_CASE, ActiveCaseModelAdvice.forCase(currentCase));
+    model.addAttribute(
+        "outcomeSummary",
+        summaryService.buildCaseOutcomeSummary(currentCase, user.getProvider().getId().intValue()));
+    return "application/view-outcome";
   }
 
   private OutcomeSummaryDisplay requireOutcomeSummarySnapshot(

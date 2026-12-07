@@ -320,6 +320,7 @@ class UserFunctionAuthorizationTest {
             "/case/outcome-and-awards/asset",
             UserRole.RECORD_OUTCOME,
             UserRole.VIEW_CASE_DETAILS),
+        route("GET", "/case/view-outcome", UserRole.VIEW_OUTCOME, UserRole.VIEW_CASE_DETAILS),
         route(
             "GET",
             "/amendments/sections/opponents",

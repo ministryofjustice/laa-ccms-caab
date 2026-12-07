@@ -99,7 +99,8 @@ public class OutcomeSubmissionService {
                       .findFirst()
                       .orElse(null);
               // Legacy counts any persisted local outcome, including a cleared one, as complete.
-              return local != null || ProceedingOutcomeUtils.isComplete(proceeding.getOutcome());
+              return local != null
+                  || ProceedingOutcomeUtils.isCompleteWithRecognisedCodes(proceeding.getOutcome());
             });
   }
 

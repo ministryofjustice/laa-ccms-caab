@@ -31,13 +31,16 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.support.ResourceBundleMessageSource;
 import org.springframework.mock.web.MockHttpSession;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.thymeleaf.spring6.SpringTemplateEngine;
 import org.thymeleaf.spring6.view.ThymeleafViewResolver;
 import org.thymeleaf.templateresolver.ClassLoaderTemplateResolver;
 import reactor.core.publisher.Mono;
 import uk.gov.laa.ccms.caab.advice.ActiveCaseModelAdvice;
+import uk.gov.laa.ccms.caab.bean.ActiveCase;
 import uk.gov.laa.ccms.caab.model.ApplicationDetail;
 import uk.gov.laa.ccms.caab.model.ApplicationProviderDetails;
 import uk.gov.laa.ccms.caab.model.CaseOutcomeDetail;
@@ -56,6 +59,7 @@ import uk.gov.laa.ccms.data.model.UserDetail;
 @ExtendWith(MockitoExtension.class)
 class OutcomeSummaryControllerTest {
   private static final String SUMMARY = "/case/outcome-and-awards/summary";
+  private static final String VIEW_OUTCOME = "/case/view-outcome";
   @Mock private CaseOutcomeService outcomes;
   @Mock private OutcomeSummaryService summaries;
 
@@ -374,6 +378,85 @@ class OutcomeSummaryControllerTest {
         .doesNotContain("??");
     assertThat(html.indexOf("Party details unavailable"))
         .isLessThan(html.indexOf("Resolved party"));
+  }
+
+  @Test
+  void viewOutcomeSummarisesSessionCaseOutcomeWithoutDraftOrSnapshot() throws Exception {
+    currentCase.setAvailableFunctions(List.of("VO"));
+    final var summary = snapshot();
+    when(summaries.buildCaseOutcomeSummary(currentCase, providerId)).thenReturn(summary);
+    mvc.perform(viewOutcome())
+        .andExpect(status().isOk())
+        .andExpect(view().name("application/view-outcome"))
+        .andExpect(model().attribute("outcomeSummary", summary));
+    assertThat(session.getAttribute(OUTCOME_SUMMARY)).isNull();
+    verify(summaries, never()).buildSummary(any(), any(), any());
+    verifyNoInteractions(outcomes, lookup);
+  }
+
+  @Test
+  void viewOutcomeIsRefusedWhenCaseDoesNotOfferVo() {
+    currentCase.setAvailableFunctions(List.of("PO", "POD"));
+    assertThatThrownBy(() -> mvc.perform(viewOutcome()))
+        .hasRootCauseInstanceOf(AccessDeniedException.class);
+    currentCase.setAvailableFunctions(null);
+    assertThatThrownBy(() -> mvc.perform(viewOutcome()))
+        .hasRootCauseInstanceOf(AccessDeniedException.class);
+    verifyNoInteractions(outcomes, summaries, lookup);
+  }
+
+  @Test
+  void viewOutcomeRendersOutcomeCaseHeaderOverStaleActiveCaseWithoutJourneyControls()
+      throws Exception {
+    renderTemplates();
+    session.setAttribute(
+        ACTIVE_CASE,
+        ActiveCase.builder()
+            .caseReferenceNumber("draft-ref")
+            .client("Draft Person")
+            .providerCaseReferenceNumber("Draft provider ref")
+            .build());
+    currentCase.setAvailableFunctions(List.of("VO"));
+    currentCase.setClient(new ClientDetail().firstName("Test").surname("Client"));
+    currentCase.setProviderDetails(
+        new ApplicationProviderDetails().providerCaseReference("Provider reference"));
+    when(summaries.buildCaseOutcomeSummary(currentCase, providerId)).thenReturn(snapshot());
+
+    final String html =
+        mvc.perform(viewOutcome())
+            .andExpect(status().isOk())
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+
+    assertThat(html)
+        .contains("Your cases and applications")
+        .contains("Test Client")
+        .contains("Provider reference")
+        .doesNotContain("Draft Person")
+        .doesNotContain("Draft provider ref")
+        .contains("href=\"/case/overview\"")
+        .contains("Return to case overview")
+        .contains("id=\"view-outcome-content\"")
+        .contains("Cost Award")
+        .contains("Recovery offer details")
+        .contains("Request Case Discharge")
+        .contains("Discharge details")
+        .contains("&lt;script&gt;unsafe&lt;/script&gt;")
+        .doesNotContain("<script>unsafe</script>")
+        .doesNotContain("nextOutcomeSummary")
+        .doesNotContain("backOutcomeSummary")
+        .doesNotContain("printOutcome")
+        .doesNotContain("/case/outcome-and-awards")
+        .doesNotContain("??");
+    assertThat(html.indexOf("Cost Award")).isLessThan(html.indexOf("Request Case Discharge"));
+    assertThat(html.split("id=\"main-content\"", -1)).hasSize(2);
+    assertThat(((ActiveCase) session.getAttribute(ACTIVE_CASE)).getCaseReferenceNumber())
+        .isEqualTo("draft-ref");
+  }
+
+  private MockHttpServletRequestBuilder viewOutcome() {
+    return get(VIEW_OUTCOME).session(session);
   }
 
   private OutcomeSummaryDisplay snapshot() {

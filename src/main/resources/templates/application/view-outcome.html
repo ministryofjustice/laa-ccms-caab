@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en"
+      th:replace="~{layout :: layout(title=~{::title},mainContent=~{::#view-outcome-content},pageCategory=${'cases'},breadcrumbs=~{::#breadcrumbs})}"
+      xmlns:th="http://www.thymeleaf.org">
+<head>
+  <title th:text="|#{service.name} - #{viewOutcome.title}|"></title>
+</head>
+<body>
+<div class="govuk-width-container">
+  <div id="breadcrumbs">
+    <a class="govuk-back-link" th:href="@{/case/overview}" th:text="#{site.returnToCaseOverview}"></a>
+  </div>
+  <div id="view-outcome-content">
+    <h1 class="govuk-heading-l" th:text="#{viewOutcome.title}"></h1>
+    <div th:replace="~{application/partials/outcome-summary :: sections(${outcomeSummary.sections})}"></div>
+    <th:block th:if="${outcomeSummary.discharge != null}">
+      <div th:replace="~{application/partials/outcome-summary :: sections(${ {outcomeSummary.discharge} })}"></div>
+    </th:block>
+  </div>
+</div>
+</body>
+</html>

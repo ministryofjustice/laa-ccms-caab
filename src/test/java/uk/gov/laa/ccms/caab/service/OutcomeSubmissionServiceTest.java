@@ -162,6 +162,15 @@ class OutcomeSubmissionServiceTest {
   }
 
   @Test
+  void ebsOutcomeWithUnrecognisedCodesDoesNotAllowDischarge() {
+    final var unrecognised = completeOutcome();
+    unrecognised.getStageEnd().setDisplayValue(null);
+    currentCase.setProceedings(
+        List.of(new ProceedingDetail().proceedingCaseId("p").outcome(unrecognised)));
+    assertThat(service.canDischarge(currentCase, user, draft)).isFalse();
+  }
+
+  @Test
   void noProceedingsCountsAsCompleteAsInLegacy() {
     assertThat(service.canDischarge(currentCase, user, draft)).isTrue();
   }
@@ -556,8 +565,8 @@ class OutcomeSubmissionServiceTest {
     return new ProceedingOutcomeDetail()
         .proceedingCaseId("p")
         .dateOfFinalWork(new Date(1000))
-        .stageEnd(new StringDisplayValue().id("END"))
-        .result(new StringDisplayValue().id("SUCCESS"))
+        .stageEnd(new StringDisplayValue().id("END").displayValue("End"))
+        .result(new StringDisplayValue().id("SUCCESS").displayValue("Success"))
         .resolutionMethod("COURT")
         .alternativeResolution("N")
         .widerBenefits("N");
