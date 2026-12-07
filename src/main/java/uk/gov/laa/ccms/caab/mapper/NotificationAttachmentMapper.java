@@ -61,6 +61,8 @@ public interface NotificationAttachmentMapper {
   @InheritInverseConfiguration(name = "toNotificationAttachmentDetail")
   @Mapping(target = "fileExtension", ignore = true)
   @Mapping(target = "file", source = ".", qualifiedByName = "toMultipartFile")
+  @Mapping(target = "retainedFileId", ignore = true)
+  @Mapping(target = "retainedFileName", ignore = true)
   @Mapping(target = "sendBy", source = "sendBy", qualifiedByName = "toSendBy")
   NotificationAttachmentUploadFormData toNotificationAttachmentUploadFormData(
       NotificationAttachmentDetail notificationAttachmentDetail);

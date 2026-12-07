@@ -161,7 +161,7 @@ class ProceedingsTemplateRenderTest {
         .contains("id=\"matterType\"")
         .contains("Next")
         .contains("Cancel and return to proceedings and costs")
-        .contains(">Back</a>")
+        .doesNotContain(">Back</a>")
         .doesNotContain("There are no available proceedings for this application.");
   }
 
@@ -185,7 +185,7 @@ class ProceedingsTemplateRenderTest {
     assertThat(html)
         .contains("There are no available proceedings for this application.")
         .contains("Cancel and return to proceedings and costs")
-        .contains(">Back</a>")
+        .doesNotContain(">Back</a>")
         .doesNotContain("id=\"matterType\"")
         .doesNotContain("Next")
         .doesNotContain("Matter type is required")
@@ -201,14 +201,120 @@ class ProceedingsTemplateRenderTest {
         .contains("information about this application is missing")
         .contains("contact support")
         .contains("Cancel and return to proceedings and costs")
-        .contains(">Back</a>")
+        .doesNotContain(">Back</a>")
         .doesNotContain("id=\"matterType\"")
         .doesNotContain("Next")
         .doesNotContain("There are no available proceedings for this application.");
   }
 
+  @Test
+  @DisplayName("Proceedings confirm Back returns to the summary when editing scope limitations")
+  void proceedingsConfirmBackReturnsToSummaryWhenEditingScopeLimitations() {
+    final ProceedingFlowFormData proceedingFlow = proceedingFlow("edit");
+    proceedingFlow.setEditingScopeLimitations(true);
+
+    final String html = renderConfirm(proceedingFlow);
+
+    assertThat(backLinkHref(html)).isEqualTo("/amendments/proceedings/7/summary");
+  }
+
+  @Test
+  @DisplayName("Proceedings confirm Back returns to further details within the edit journey")
+  void proceedingsConfirmBackReturnsToFurtherDetailsWithinEditJourney() {
+    final String html = renderConfirm(proceedingFlow("edit"));
+
+    assertThat(backLinkHref(html)).isEqualTo("/amendments/proceedings/edit/further-details");
+  }
+
+  @Test
+  @DisplayName("Further details Back returns to the summary for an original proceeding")
+  void furtherDetailsBackReturnsToSummaryForOriginalProceeding() throws Exception {
+    final String html = renderFurtherDetailsPage("edit", true);
+
+    assertThat(backLinkHref(html)).isEqualTo("/amendments/proceedings/7/summary");
+  }
+
+  @Test
+  @DisplayName("Further details Back returns to proceeding type for a new proceeding")
+  void furtherDetailsBackReturnsToProceedingTypeForNewProceeding() throws Exception {
+    assertThat(backLinkHref(renderFurtherDetailsPage("edit", false)))
+        .isEqualTo("/amendments/proceedings/edit/proceeding-type");
+    assertThat(backLinkHref(renderFurtherDetailsPage("add", true)))
+        .isEqualTo("/amendments/proceedings/add/proceeding-type");
+  }
+
+  private String renderConfirm(final ProceedingFlowFormData proceedingFlow) {
+    final ProceedingDetail proceeding = proceeding();
+    proceeding.setId(7);
+    return render(
+        "application/proceedings-confirm",
+        Map.of(
+            "caseContext",
+            CaseContext.AMENDMENTS,
+            "proceedingFlow",
+            proceedingFlow,
+            "proceeding",
+            proceeding,
+            "scopeLimitations",
+            proceeding.getScopeLimitations(),
+            "isSubstantiveDevolvedPowersApp",
+            false));
+  }
+
+  private String renderFurtherDetailsPage(final String action, final boolean isOriginalProceeding)
+      throws Exception {
+    final ThymeleafViewResolver viewResolver = new ThymeleafViewResolver();
+    viewResolver.setTemplateEngine(engine);
+    viewResolver.setCharacterEncoding("UTF-8");
+    viewResolver.setCache(false);
+    final MockMvc mockMvc =
+        MockMvcBuilders.standaloneSetup(
+                new FurtherDetailsPageHarnessController(action, isOriginalProceeding))
+            .setViewResolvers(viewResolver)
+            .build();
+    return mockMvc
+        .perform(get("/test/proceedings-further-details"))
+        .andExpect(status().isOk())
+        .andReturn()
+        .getResponse()
+        .getContentAsString();
+  }
+
+  private static String backLinkHref(final String html) {
+    final int backIndex = html.indexOf(">Back</a>");
+    assertThat(backIndex).isGreaterThanOrEqualTo(0);
+    assertThat(html.indexOf(">Back</a>", backIndex + 1)).isNegative();
+    final int anchorStart = html.lastIndexOf("<a ", backIndex);
+    final int hrefStart = html.indexOf("href=\"", anchorStart) + "href=\"".length();
+    return html.substring(hrefStart, html.indexOf('"', hrefStart));
+  }
+
+  @Test
+  @DisplayName("Matter type has only the cancel link when adding a proceeding")
+  void matterTypeHasOnlyCancelLinkWhenAdding() throws Exception {
+    assertThat(renderMatterTypePage(true, false, false))
+        .contains("Cancel and return to proceedings and costs")
+        .doesNotContain(">Back</a>");
+  }
+
+  @Test
+  @DisplayName("Matter type Back returns to the summary when editing a proceeding")
+  void matterTypeBackReturnsToSummaryWhenEditing() throws Exception {
+    assertThat(backLinkHref(renderMatterTypePage("edit", true, false, false)))
+        .isEqualTo("/application/proceedings/7/summary");
+  }
+
   private String renderMatterTypePage(
       final boolean optionsAvailable, final boolean contextMissing, final boolean validationError)
+      throws Exception {
+    return renderMatterTypePage("add", optionsAvailable, contextMissing, validationError);
+  }
+
+  private String renderMatterTypePage(
+      final String action,
+      final boolean optionsAvailable,
+      final boolean contextMissing,
+      final boolean validationError)
       throws Exception {
     final ThymeleafViewResolver viewResolver = new ThymeleafViewResolver();
     viewResolver.setTemplateEngine(engine);
@@ -217,7 +323,7 @@ class ProceedingsTemplateRenderTest {
     final MockMvc mockMvc =
         MockMvcBuilders.standaloneSetup(
                 new MatterTypePageHarnessController(
-                    optionsAvailable, contextMissing, validationError))
+                    action, optionsAvailable, contextMissing, validationError))
             .setViewResolvers(viewResolver)
             .build();
     return mockMvc
@@ -244,7 +350,11 @@ class ProceedingsTemplateRenderTest {
   }
 
   private static ProceedingFlowFormData proceedingFlow() {
-    final ProceedingFlowFormData proceedingFlow = new ProceedingFlowFormData("add");
+    return proceedingFlow("add");
+  }
+
+  private static ProceedingFlowFormData proceedingFlow(final String action) {
+    final ProceedingFlowFormData proceedingFlow = new ProceedingFlowFormData(action);
     proceedingFlow.getMatterTypeDetails().setMatterTypeDisplayValue("Matter type");
     proceedingFlow.getProceedingDetails().setProceedingTypeDisplayValue("Proceeding type");
     proceedingFlow.getProceedingDetails().setProceedingDescription("Proceeding description");
@@ -290,16 +400,50 @@ class ProceedingsTemplateRenderTest {
   }
 
   @Controller
+  private static class FurtherDetailsPageHarnessController {
+
+    private final String action;
+    private final boolean isOriginalProceeding;
+
+    private FurtherDetailsPageHarnessController(
+        final String action, final boolean isOriginalProceeding) {
+      this.action = action;
+      this.isOriginalProceeding = isOriginalProceeding;
+    }
+
+    @GetMapping("/test/proceedings-further-details")
+    private String renderPage(final Model model) {
+      final ProceedingFlowFormData proceedingFlow = proceedingFlow(action);
+      final ProceedingDetail proceeding = proceeding();
+      proceeding.setId(7);
+      model.addAttribute("caseContext", CaseContext.AMENDMENTS);
+      model.addAttribute("proceedingFlow", proceedingFlow);
+      model.addAttribute("furtherDetails", proceedingFlow.getFurtherDetails());
+      model.addAttribute("proceeding", proceeding);
+      model.addAttribute("isOriginalProceeding", isOriginalProceeding);
+      model.addAttribute("clientInvolvementTypes", List.of());
+      model.addAttribute("levelOfServiceTypes", List.of());
+      model.addAttribute("cspNonce", "test-nonce");
+      model.addAttribute("researchPanelLink", "/research");
+      model.addAttribute("user", new UserDetail().functions(List.of()));
+      return "application/proceedings-further-details";
+    }
+  }
+
+  @Controller
   private static class MatterTypePageHarnessController {
 
+    private final String action;
     private final boolean optionsAvailable;
     private final boolean contextMissing;
     private final boolean validationError;
 
     private MatterTypePageHarnessController(
+        final String action,
         final boolean optionsAvailable,
         final boolean contextMissing,
         final boolean validationError) {
+      this.action = action;
       this.optionsAvailable = optionsAvailable;
       this.contextMissing = contextMissing;
       this.validationError = validationError;
@@ -307,10 +451,13 @@ class ProceedingsTemplateRenderTest {
 
     @GetMapping("/test/proceedings-matter-type")
     private String renderPage(final Model model) {
-      final ProceedingFlowFormData proceedingFlow = new ProceedingFlowFormData("add");
+      final ProceedingFlowFormData proceedingFlow = new ProceedingFlowFormData(action);
       final ProceedingFormDataMatterTypeDetails matterTypeDetails =
           proceedingFlow.getMatterTypeDetails();
+      final ProceedingDetail proceeding = proceeding();
+      proceeding.setId(7);
       model.addAttribute("caseContext", CaseContext.APPLICATION);
+      model.addAttribute("proceeding", proceeding);
       model.addAttribute("proceedingFlow", proceedingFlow);
       model.addAttribute("matterTypeDetails", matterTypeDetails);
       model.addAttribute(

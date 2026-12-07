@@ -39,7 +39,8 @@
       <div class="govuk-button-group">
         <govuk:button th:if="${matterTypeOptionsAvailable}"
                       type="submit" th:text="#{site.next}"/>
-        <a th:href="@{/{caseContext}/proceedings-and-costs(caseContext=${caseContext.pathValue})}"
+        <a th:if="${proceedingFlow.action == 'edit'}"
+           th:href="@{/{caseContext}/proceedings/{id}/summary(id=${proceeding.id}, caseContext=${caseContext.pathValue})}"
            class="govuk-link" th:text="#{site.back}"></a>
       </div>
     </form>
