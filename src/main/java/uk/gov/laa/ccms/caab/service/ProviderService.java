@@ -1,6 +1,5 @@
 package uk.gov.laa.ccms.caab.service;
 
-import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
@@ -15,7 +14,6 @@ import reactor.core.publisher.Mono;
 import uk.gov.laa.ccms.caab.client.EbsApiClient;
 import uk.gov.laa.ccms.caab.client.SoaApiClient;
 import uk.gov.laa.ccms.data.model.ContactDetail;
-import uk.gov.laa.ccms.data.model.OfficeDetail;
 import uk.gov.laa.ccms.data.model.ProviderDetail;
 import uk.gov.laa.ccms.soa.gateway.model.ContractDetail;
 import uk.gov.laa.ccms.soa.gateway.model.ContractDetails;
@@ -104,23 +102,15 @@ public class ProviderService {
   }
 
   /**
-   * Fetches a single list of fee earners across all offices of a provider.
+   * Retrieves every fee earner of a provider firm, ordered by name.
    *
-   * @param provider The Provider details.
-   * @return List of contact details representing fee earners.
+   * @param providerId The ID of the provider.
+   * @return A Mono containing the fee earners.
    */
-  public List<ContactDetail> getAllFeeEarners(ProviderDetail provider) {
-    return provider.getOffices() != null
-        ? provider.getOffices().stream()
-            .map(OfficeDetail::getFeeEarners)
-            .filter(Objects::nonNull)
-            .flatMap(Collection::stream)
-            .collect(Collectors.toSet())
-            .stream()
-            .filter(contactDetail -> contactDetail.getName() != null)
-            .sorted(Comparator.comparing(ContactDetail::getName))
-            .collect(Collectors.toList())
-        : Collections.emptyList();
+  public Mono<List<ContactDetail>> getFeeEarners(Integer providerId) {
+    return ebsApiClient
+        .getProviderFeeEarners(providerId)
+        .map(feeEarners -> Optional.ofNullable(feeEarners.getFeeEarners()).orElse(List.of()));
   }
 
   /**

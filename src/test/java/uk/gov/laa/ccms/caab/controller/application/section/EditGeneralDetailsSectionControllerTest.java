@@ -85,7 +85,6 @@ import uk.gov.laa.ccms.caab.service.ProviderService;
 import uk.gov.laa.ccms.data.model.CaseStatusLookupDetail;
 import uk.gov.laa.ccms.data.model.CommonLookupDetail;
 import uk.gov.laa.ccms.data.model.CommonLookupValueDetail;
-import uk.gov.laa.ccms.data.model.ProviderDetail;
 import uk.gov.laa.ccms.data.model.UserDetail;
 
 @ExtendWith(MockitoExtension.class)
@@ -920,12 +919,11 @@ class EditGeneralDetailsSectionControllerTest {
     @ValueSource(strings = {"application", "amendments"})
     @DisplayName("Should return expected result")
     void shouldReturnExpectedResult(String caseContext) throws Exception {
-      final ProviderDetail mockProviderDetail = new ProviderDetail();
       final CaseStatusLookupDetail mockCaseStatusValues = new CaseStatusLookupDetail();
 
       when(lookupService.getCommonValues(COMMON_VALUE_APPLICATION_STATUS))
           .thenReturn(Mono.just(mockCommonLookupDetail));
-      when(providerService.getProvider(any())).thenReturn(Mono.just(mockProviderDetail));
+      when(providerService.getFeeEarners(any())).thenReturn(Mono.just(List.of()));
       when(lookupService.getCaseStatusValues()).thenReturn(Mono.just(mockCaseStatusValues));
 
       mockMvc
@@ -947,12 +945,11 @@ class EditGeneralDetailsSectionControllerTest {
     @DisplayName("Should handle validation errors")
     void shouldHandleValidationErrors(String caseContext) throws Exception {
 
-      final ProviderDetail mockProviderDetail = new ProviderDetail();
       final CaseStatusLookupDetail mockCaseStatusValues = new CaseStatusLookupDetail();
 
       when(lookupService.getCommonValues(COMMON_VALUE_APPLICATION_STATUS))
           .thenReturn(Mono.just(mockCommonLookupDetail));
-      when(providerService.getProvider(any())).thenReturn(Mono.just(mockProviderDetail));
+      when(providerService.getFeeEarners(any())).thenReturn(Mono.just(List.of()));
       when(lookupService.getCaseStatusValues()).thenReturn(Mono.just(mockCaseStatusValues));
 
       final CaseSearchCriteria caseSearchCriteria = new CaseSearchCriteria();

@@ -1,7 +1,6 @@
 package uk.gov.laa.ccms.caab.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -22,7 +21,6 @@ import uk.gov.laa.ccms.data.model.BaseUser;
 import uk.gov.laa.ccms.data.model.CommonLookupDetail;
 import uk.gov.laa.ccms.data.model.CommonLookupValueDetail;
 import uk.gov.laa.ccms.data.model.ContactDetail;
-import uk.gov.laa.ccms.data.model.ProviderDetail;
 import uk.gov.laa.ccms.data.model.UserDetails;
 
 @ExtendWith(MockitoExtension.class)
@@ -50,15 +48,14 @@ class NotificationSearchOptionsCacheTest {
 
     assertThat(first).isSameAs(second);
     assertThat(first.fullyAvailable()).isTrue();
-    verify(providerService).getProvider(PROVIDER_ID);
+    verify(providerService).getFeeEarners(PROVIDER_ID);
     verify(lookupService).getCommonValues(COMMON_VALUE_NOTIFICATION_TYPE);
     verify(userService).getUsers(PROVIDER_ID);
   }
 
   @Test
   void shouldTreatSuccessfulEmptyListsAsCacheable() {
-    when(providerService.getProvider(PROVIDER_ID)).thenReturn(Mono.just(new ProviderDetail()));
-    when(providerService.getAllFeeEarners(any())).thenReturn(Collections.emptyList());
+    when(providerService.getFeeEarners(PROVIDER_ID)).thenReturn(Mono.just(Collections.emptyList()));
     when(lookupService.getCommonValues(COMMON_VALUE_NOTIFICATION_TYPE))
         .thenReturn(Mono.just(new CommonLookupDetail().content(Collections.emptyList())));
     when(userService.getUsers(PROVIDER_ID))
@@ -67,16 +64,15 @@ class NotificationSearchOptionsCacheTest {
     cache.get(PROVIDER_ID).block();
     cache.get(PROVIDER_ID).block();
 
-    verify(providerService).getProvider(PROVIDER_ID);
+    verify(providerService).getFeeEarners(PROVIDER_ID);
   }
 
   @Test
   void shouldRetryAfterAPartialFailure() {
-    when(providerService.getProvider(PROVIDER_ID))
+    when(providerService.getFeeEarners(PROVIDER_ID))
         .thenReturn(
-            Mono.error(new RuntimeException("Unavailable")), Mono.just(new ProviderDetail()));
-    when(providerService.getAllFeeEarners(any()))
-        .thenReturn(List.of(new ContactDetail().id(1).name("Fee Earner")));
+            Mono.error(new RuntimeException("Unavailable")),
+            Mono.just(List.of(new ContactDetail().id(1).name("Fee Earner"))));
     when(lookupService.getCommonValues(COMMON_VALUE_NOTIFICATION_TYPE))
         .thenReturn(Mono.just(notificationTypes()));
     when(userService.getUsers(PROVIDER_ID)).thenReturn(Mono.just(users()));
@@ -86,14 +82,13 @@ class NotificationSearchOptionsCacheTest {
 
     assertThat(failed.fullyAvailable()).isFalse();
     assertThat(retried.fullyAvailable()).isTrue();
-    verify(providerService, times(2)).getProvider(PROVIDER_ID);
+    verify(providerService, times(2)).getFeeEarners(PROVIDER_ID);
   }
 
   @Test
   void shouldCoalesceConcurrentLoads() {
-    Sinks.One<ProviderDetail> provider = Sinks.one();
-    when(providerService.getProvider(PROVIDER_ID)).thenReturn(provider.asMono());
-    when(providerService.getAllFeeEarners(any())).thenReturn(Collections.emptyList());
+    Sinks.One<List<ContactDetail>> provider = Sinks.one();
+    when(providerService.getFeeEarners(PROVIDER_ID)).thenReturn(provider.asMono());
     when(lookupService.getCommonValues(COMMON_VALUE_NOTIFICATION_TYPE))
         .thenReturn(Mono.just(notificationTypes()));
     when(userService.getUsers(PROVIDER_ID)).thenReturn(Mono.just(users()));
@@ -104,10 +99,10 @@ class NotificationSearchOptionsCacheTest {
     assertThat(first).isSameAs(second);
     first.subscribe();
     second.subscribe();
-    provider.tryEmitValue(new ProviderDetail());
+    provider.tryEmitValue(List.of());
 
     StepVerifier.create(first).expectNextCount(1).verifyComplete();
-    verify(providerService).getProvider(PROVIDER_ID);
+    verify(providerService).getFeeEarners(PROVIDER_ID);
   }
 
   @Test
@@ -120,17 +115,16 @@ class NotificationSearchOptionsCacheTest {
     cache.clear();
     cache.get(456).block();
 
-    verify(providerService).getProvider(PROVIDER_ID);
-    verify(providerService, times(2)).getProvider(456);
+    verify(providerService).getFeeEarners(PROVIDER_ID);
+    verify(providerService, times(2)).getFeeEarners(456);
   }
 
   @Test
   void staleLoadShouldNotOverwriteOrClearNewLoadForSameProvider() {
-    Sinks.One<ProviderDetail> staleProvider = Sinks.one();
-    Sinks.One<ProviderDetail> currentProvider = Sinks.one();
-    when(providerService.getProvider(PROVIDER_ID))
+    Sinks.One<List<ContactDetail>> staleProvider = Sinks.one();
+    Sinks.One<List<ContactDetail>> currentProvider = Sinks.one();
+    when(providerService.getFeeEarners(PROVIDER_ID))
         .thenReturn(staleProvider.asMono(), currentProvider.asMono(), Mono.never());
-    when(providerService.getAllFeeEarners(any())).thenReturn(Collections.emptyList());
     when(lookupService.getCommonValues(COMMON_VALUE_NOTIFICATION_TYPE))
         .thenReturn(Mono.just(notificationTypes()));
     when(userService.getUsers(PROVIDER_ID)).thenReturn(Mono.just(users()));
@@ -141,16 +135,16 @@ class NotificationSearchOptionsCacheTest {
     Mono<NotificationSearchOptions> currentLoad = cache.get(PROVIDER_ID);
     currentLoad.subscribe();
 
-    staleProvider.tryEmitValue(new ProviderDetail());
+    staleProvider.tryEmitValue(List.of());
     StepVerifier.create(staleLoad).expectNextCount(1).verifyComplete();
 
     assertThat(cache.get(PROVIDER_ID)).isSameAs(currentLoad);
 
-    currentProvider.tryEmitValue(new ProviderDetail());
+    currentProvider.tryEmitValue(List.of());
     NotificationSearchOptions currentOptions = currentLoad.block();
 
     assertThat(cache.get(PROVIDER_ID).block()).isSameAs(currentOptions);
-    verify(providerService, times(2)).getProvider(PROVIDER_ID);
+    verify(providerService, times(2)).getFeeEarners(PROVIDER_ID);
   }
 
   @Test
@@ -162,14 +156,12 @@ class NotificationSearchOptionsCacheTest {
     cache.get(PROVIDER_ID).block();
     otherCache.get(PROVIDER_ID).block();
 
-    verify(providerService, times(2)).getProvider(PROVIDER_ID);
+    verify(providerService, times(2)).getFeeEarners(PROVIDER_ID);
   }
 
   private void stubSuccessfulLoad(int providerId) {
-    ProviderDetail provider = new ProviderDetail();
-    when(providerService.getProvider(providerId)).thenReturn(Mono.just(provider));
-    when(providerService.getAllFeeEarners(provider))
-        .thenReturn(List.of(new ContactDetail().id(1).name("Fee Earner")));
+    when(providerService.getFeeEarners(providerId))
+        .thenReturn(Mono.just(List.of(new ContactDetail().id(1).name("Fee Earner"))));
     when(lookupService.getCommonValues(COMMON_VALUE_NOTIFICATION_TYPE))
         .thenReturn(Mono.just(notificationTypes()));
     when(userService.getUsers(providerId)).thenReturn(Mono.just(users()));

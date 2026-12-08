@@ -71,7 +71,7 @@ import uk.gov.laa.ccms.caab.service.ProviderService;
 import uk.gov.laa.ccms.caab.util.PaginationUtil;
 import uk.gov.laa.ccms.caab.util.UserRoleUtil;
 import uk.gov.laa.ccms.data.model.CaseStatusLookupDetail;
-import uk.gov.laa.ccms.data.model.ProviderDetail;
+import uk.gov.laa.ccms.data.model.ContactDetail;
 import uk.gov.laa.ccms.data.model.UserDetail;
 
 /** Controller for the application's general details section. */
@@ -745,18 +745,18 @@ public class EditGeneralDetailsSectionController {
    * @param model the Spring Model to pass attributes for dropdowns and additional data
    */
   private void populateLinkedCasesSearchDropdowns(final UserDetail user, final Model model) {
-    final Tuple2<ProviderDetail, CaseStatusLookupDetail> combinedResults =
+    final Tuple2<List<ContactDetail>, CaseStatusLookupDetail> combinedResults =
         Optional.ofNullable(
                 Mono.zip(
-                        providerService.getProvider(user.getProvider().getId()),
+                        providerService.getFeeEarners(user.getProvider().getId()),
                         lookupService.getCaseStatusValues())
                     .block())
             .orElseThrow(() -> new CaabApplicationException("Failed to retrieve lookup data"));
 
-    final ProviderDetail providerDetail = combinedResults.getT1();
+    final List<ContactDetail> feeEarners = combinedResults.getT1();
     final CaseStatusLookupDetail caseStatusLookupDetail = combinedResults.getT2();
 
-    model.addAttribute("feeEarners", providerService.getAllFeeEarners(providerDetail));
+    model.addAttribute("feeEarners", feeEarners);
     model.addAttribute("offices", user.getProvider().getOffices());
     model.addAttribute("statuses", caseStatusLookupDetail.getContent());
 
@@ -764,7 +764,7 @@ public class EditGeneralDetailsSectionController {
         .addDropdown("Status", lookupService.getCommonValues(COMMON_VALUE_APPLICATION_STATUS))
         .build();
 
-    model.addAttribute("feeEarners", providerService.getAllFeeEarners(providerDetail));
+    model.addAttribute("feeEarners", feeEarners);
     model.addAttribute("offices", user.getProvider().getOffices());
   }
 

@@ -52,7 +52,6 @@ import uk.gov.laa.ccms.caab.service.ProviderService;
 import uk.gov.laa.ccms.data.model.CaseStatusLookupDetail;
 import uk.gov.laa.ccms.data.model.CaseStatusLookupValueDetail;
 import uk.gov.laa.ccms.data.model.ContactDetail;
-import uk.gov.laa.ccms.data.model.ProviderDetail;
 import uk.gov.laa.ccms.data.model.UserDetail;
 
 @ExtendWith(MockitoExtension.class)
@@ -95,14 +94,12 @@ public class ApplicationSearchControllerTest {
     @Test
     @DisplayName("Application search form populates dropdowns")
     public void getApplicationSearchPopulatesDropdowns() throws Exception {
-      ProviderDetail providerDetail = new ProviderDetail();
       List<ContactDetail> feeEarners = ApplicationTestUtils.buildFeeEarners();
       CaseStatusLookupDetail caseStatuses =
           new CaseStatusLookupDetail().addContentItem(new CaseStatusLookupValueDetail());
 
-      when(providerService.getProvider(user.getProvider().getId()))
-          .thenReturn(Mono.just(providerDetail));
-      when(providerService.getAllFeeEarners(providerDetail)).thenReturn(feeEarners);
+      when(providerService.getFeeEarners(user.getProvider().getId()))
+          .thenReturn(Mono.just(feeEarners));
       when(lookupService.getCaseStatusValues()).thenReturn(Mono.just(caseStatuses));
 
       assertThat(mockMvc.perform(get("/application/search").sessionAttr("user", user)))
@@ -144,11 +141,8 @@ public class ApplicationSearchControllerTest {
       previous.setCaseReference("300001");
       MockHttpSession session = new MockHttpSession();
       session.setAttribute(CASE_SEARCH_CRITERIA, previous);
-
-      ProviderDetail providerDetail = new ProviderDetail();
-      when(providerService.getProvider(user.getProvider().getId()))
-          .thenReturn(Mono.just(providerDetail));
-      when(providerService.getAllFeeEarners(providerDetail)).thenReturn(List.of());
+      when(providerService.getFeeEarners(user.getProvider().getId()))
+          .thenReturn(Mono.just(List.of()));
       when(lookupService.getCaseStatusValues()).thenReturn(Mono.just(new CaseStatusLookupDetail()));
 
       assertThat(
@@ -163,7 +157,7 @@ public class ApplicationSearchControllerTest {
     @Test
     @DisplayName("Application search handles missing lookup data")
     public void getApplicationSearchHandlesMissingLookupData() throws Exception {
-      when(providerService.getProvider(user.getProvider().getId())).thenReturn(Mono.empty());
+      when(providerService.getFeeEarners(user.getProvider().getId())).thenReturn(Mono.empty());
       when(lookupService.getCaseStatusValues()).thenReturn(Mono.empty());
 
       assertThat(mockMvc.perform(get("/application/search").sessionAttr(USER_DETAILS, user)))
@@ -175,14 +169,12 @@ public class ApplicationSearchControllerTest {
     @Test
     @DisplayName("Application search is rejected when no search criteria is provided")
     public void postApplicationSearchHandlesValidationFailure() throws Exception {
-      ProviderDetail providerDetail = new ProviderDetail();
       List<ContactDetail> feeEarners = ApplicationTestUtils.buildFeeEarners();
       CaseStatusLookupDetail caseStatusLookupDetail =
           new CaseStatusLookupDetail().addContentItem(new CaseStatusLookupValueDetail());
 
-      when(providerService.getProvider(user.getProvider().getId()))
-          .thenReturn(Mono.just(providerDetail));
-      when(providerService.getAllFeeEarners(providerDetail)).thenReturn(feeEarners);
+      when(providerService.getFeeEarners(user.getProvider().getId()))
+          .thenReturn(Mono.just(feeEarners));
       when(lookupService.getCaseStatusValues()).thenReturn(Mono.just(caseStatusLookupDetail));
 
       doAnswer(
@@ -282,15 +274,12 @@ public class ApplicationSearchControllerTest {
       caseSearchCriteria.setClientSurname(RandomStringUtils.insecure().nextAlphabetic(36));
       caseSearchCriteria.setCaseReference(RandomStringUtils.insecure().nextAlphabetic(36));
       caseSearchCriteria.setProviderCaseReference(RandomStringUtils.insecure().nextAlphabetic(36));
-
-      ProviderDetail providerDetail = new ProviderDetail();
       List<ContactDetail> feeEarners = ApplicationTestUtils.buildFeeEarners();
       CaseStatusLookupDetail caseStatusLookupDetail =
           new CaseStatusLookupDetail().addContentItem(new CaseStatusLookupValueDetail());
 
-      when(providerService.getProvider(user.getProvider().getId()))
-          .thenReturn(Mono.just(providerDetail));
-      when(providerService.getAllFeeEarners(providerDetail)).thenReturn(feeEarners);
+      when(providerService.getFeeEarners(user.getProvider().getId()))
+          .thenReturn(Mono.just(feeEarners));
       when(lookupService.getCaseStatusValues()).thenReturn(Mono.just(caseStatusLookupDetail));
 
       assertThat(
