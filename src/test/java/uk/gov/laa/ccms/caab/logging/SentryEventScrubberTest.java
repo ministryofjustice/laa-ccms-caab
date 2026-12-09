@@ -103,6 +103,16 @@ class SentryEventScrubberTest {
   }
 
   @Test
+  void dropsTheTransactionNameBecauseItCanBeTheRawPath() {
+    SentryEvent event = new SentryEvent();
+    event.setTransaction("GET /civil/application/300001234567/view");
+
+    scrubber.execute(event, new Hint());
+
+    assertThat(event.getTransaction()).isNull();
+  }
+
+  @Test
   void dropsUserBreadcrumbsExtrasAndTheLoggingContext() {
     SentryEvent event = new SentryEvent();
     User user = new User();

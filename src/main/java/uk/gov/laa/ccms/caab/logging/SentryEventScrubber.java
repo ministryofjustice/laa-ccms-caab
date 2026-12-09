@@ -19,8 +19,9 @@ import org.springframework.web.reactive.function.client.WebClientResponseExcepti
 /**
  * Applies the production log rules to Sentry events, whose audience is everyone in MOJ's Sentry
  * organisation: no exception messages or log message arguments, nothing from the request but its
- * method, and none of the logging context or tags except the request id. A log message without
- * arguments may have had values built into it, so only templates with arguments keep their text.
+ * method, no transaction name (it can be the raw request path), and none of the logging context or
+ * tags except the request id. A log message without arguments may have had values built into it, so
+ * only templates with arguments keep their text.
  */
 @Component
 public class SentryEventScrubber implements SentryOptions.BeforeSendCallback {
@@ -34,6 +35,7 @@ public class SentryEventScrubber implements SentryOptions.BeforeSendCallback {
     scrubExceptions(event);
     scrubMessage(event.getMessage());
     scrubRequest(event.getRequest());
+    event.setTransaction(null);
     scrubContexts(event.getContexts());
     event.setUser(null);
     event.setBreadcrumbs(null);
