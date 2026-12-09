@@ -807,8 +807,19 @@ public interface SoaApplicationMapper {
   }
 
   @Mapping(target = "ccmsDocumentId", source = "registeredDocumentId")
-  @Mapping(target = "documentSubject", source = "documentType.displayValue")
+  @Mapping(
+      target = "documentSubject",
+      source = "documentType.displayValue",
+      qualifiedByName = "mapDocumentSubject")
   CaseDoc toSoaCaseDoc(BaseEvidenceDocumentDetail evidenceDocumentDetail);
+
+  /** CaseDocs.DocumentSubject is C30 in the EBS schema; old PUI truncates to fit. */
+  @Named("mapDocumentSubject")
+  default String mapDocumentSubject(final String documentTypeDisplayValue) {
+    return documentTypeDisplayValue != null && documentTypeDisplayValue.length() > 30
+        ? documentTypeDisplayValue.substring(0, 30)
+        : documentTypeDisplayValue;
+  }
 
   @Mapping(target = "priorAuthorityType", source = "type.id")
   @Mapping(target = "description", source = "summary")

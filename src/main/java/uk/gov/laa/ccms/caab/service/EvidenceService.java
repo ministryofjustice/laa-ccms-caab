@@ -87,6 +87,43 @@ public class EvidenceService {
   }
 
   /**
+   * The documents to attach to a case submission: every document uploaded against the application
+   * or amendment that EBS has registered. Not filtered on transfer status, because the submission
+   * uploads them first and EBS only links a document that arrives in the case's CaseDocs.
+   *
+   * @param applicationOrOutcomeId the TDS application or amendment the documents were uploaded to.
+   * @param caseReferenceNumber the case reference number.
+   * @param ccmsModule the documents' CCMS module.
+   * @return the registered documents, or an empty list.
+   */
+  public Mono<List<BaseEvidenceDocumentDetail>> getRegisteredDocumentsForSubmission(
+      final String applicationOrOutcomeId,
+      final String caseReferenceNumber,
+      final CcmsModule ccmsModule) {
+    return caabApiClient
+        .getEvidenceDocuments(
+            applicationOrOutcomeId, caseReferenceNumber, null, null, ccmsModule.getCode(), null)
+        .map(EvidenceService::registeredOnly)
+        .defaultIfEmpty(List.of());
+  }
+
+  /**
+   * Keeps the documents EBS has registered; EBS skips every CaseDoc when the first has no id.
+   *
+   * @param evidenceDocuments the documents to filter, may be null.
+   * @return the registered documents, or an empty list.
+   */
+  public static List<BaseEvidenceDocumentDetail> registeredOnly(
+      final EvidenceDocumentDetails evidenceDocuments) {
+    if (evidenceDocuments == null || evidenceDocuments.getContent() == null) {
+      return List.of();
+    }
+    return evidenceDocuments.getContent().stream()
+        .filter(document -> document.getRegisteredDocumentId() != null)
+        .toList();
+  }
+
+  /**
    * Get a single EvidenceDocumentDetail by its id.
    *
    * @param evidenceDocumentId - the id of the document.

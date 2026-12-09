@@ -98,6 +98,7 @@ import uk.gov.laa.ccms.caab.mapper.context.submission.GeneralDetailsSubmissionSu
 import uk.gov.laa.ccms.caab.mapper.context.submission.OpponentSubmissionSummaryMappingContext;
 import uk.gov.laa.ccms.caab.mapper.context.submission.ProceedingSubmissionSummaryMappingContext;
 import uk.gov.laa.ccms.caab.model.ApplicationDetail;
+import uk.gov.laa.ccms.caab.model.BaseEvidenceDocumentDetail;
 import uk.gov.laa.ccms.caab.model.CostLimitDetail;
 import uk.gov.laa.ccms.caab.model.EvidenceDocumentDetails;
 import uk.gov.laa.ccms.caab.model.PriorAuthorityDetail;
@@ -375,6 +376,10 @@ class ApplicationSubmissionControllerTest {
     doNothing().when(evidenceService).registerPreviouslyUploadedDocuments(any(), any());
     when(evidenceService.uploadAndUpdateDocuments(any(), anyString(), eq(null), any()))
         .thenReturn(Mono.empty());
+    final List<BaseEvidenceDocumentDetail> registeredDocs =
+        List.of(new BaseEvidenceDocumentDetail().id(5).registeredDocumentId("REG-5"));
+    when(evidenceService.getRegisteredDocumentsForSubmission("1", "caseRef123", APPLICATION))
+        .thenReturn(Mono.just(registeredDocs));
 
     // Mock application service
     final ApplicationDetail mockApplicationDetail = mock(ApplicationDetail.class);
@@ -409,12 +414,12 @@ class ApplicationSubmissionControllerTest {
 
     // Verify interactions
     verify(declarationSubmissionValidator, times(1)).validate(any(), any());
-    verify(evidenceService, times(2)).getEvidenceDocumentsForCase(anyString(), eq(APPLICATION));
+    verify(evidenceService, times(1)).getEvidenceDocumentsForCase(anyString(), eq(APPLICATION));
     verify(evidenceService, times(1)).registerPreviouslyUploadedDocuments(any(), any());
     verify(evidenceService, times(1)).uploadAndUpdateDocuments(any(), anyString(), eq(null), any());
     verify(applicationService, times(1)).getApplication(anyString());
     verify(assessmentService, times(2)).getAssessments(anyList(), anyString(), anyString());
-    verify(applicationService, times(1)).createCase(any(), any(), any(), any(), any());
+    verify(applicationService, times(1)).createCase(any(), any(), any(), any(), eq(registeredDocs));
     // Once sent, the application is no longer treated as a draft.
     assertFalse(mockActiveCase.isDraftApplication());
 
