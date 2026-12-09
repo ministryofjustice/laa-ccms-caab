@@ -64,6 +64,7 @@ import uk.gov.laa.ccms.data.model.PriorAuthorityTypeDetails;
 import uk.gov.laa.ccms.data.model.Proceeding;
 import uk.gov.laa.ccms.data.model.ProceedingDetail;
 import uk.gov.laa.ccms.data.model.ProviderDetail;
+import uk.gov.laa.ccms.data.model.ProviderOfficeDetail;
 import uk.gov.laa.ccms.data.model.ScopeLimitationDetail;
 import uk.gov.laa.ccms.data.model.ScopeLimitationDetails;
 import uk.gov.laa.ccms.data.model.StageEndLookupDetail;
@@ -639,10 +640,12 @@ class EbsApplicationMappingContextBuilderTest {
             ebsCase.getApplicationDetails().getApplicationAmendmentType()))
         .thenReturn(Mono.just(Optional.of(applicationTypeLookup)));
 
-    when(providerService.getProvider(
+    when(providerService.getProviderOffice(
             Integer.parseInt(
-                ebsCase.getApplicationDetails().getProviderDetails().getProviderFirmId())))
-        .thenReturn(Mono.just(providerDetail));
+                ebsCase.getApplicationDetails().getProviderDetails().getProviderFirmId()),
+            Integer.parseInt(
+                ebsCase.getApplicationDetails().getProviderDetails().getProviderOfficeId())))
+        .thenReturn(Mono.just(providerOffice(providerDetail)));
 
     CommonLookupValueDetail matterTypeLookup =
         new CommonLookupValueDetail().code("mat1").description("mat 1");
@@ -676,7 +679,7 @@ class EbsApplicationMappingContextBuilderTest {
     assertNotNull(result);
     assertEquals(ebsCase, result.getEbsCaseDetail());
     assertEquals(applicationTypeLookup, result.getApplicationType());
-    assertEquals(providerDetail, result.getProviderDetail());
+    assertEquals(new ProviderDetail().id(42).name("A firm"), result.getProviderDetail());
     assertEquals(providerDetail.getOffices().get(2), result.getProviderOffice());
     assertEquals(
         providerDetail.getOffices().get(2).getFeeEarners().getFirst(),
@@ -741,10 +744,12 @@ class EbsApplicationMappingContextBuilderTest {
             ebsCase.getApplicationDetails().getApplicationAmendmentType()))
         .thenReturn(Mono.just(Optional.of(applicationTypeLookup)));
 
-    when(providerService.getProvider(
+    when(providerService.getProviderOffice(
             Integer.parseInt(
-                ebsCase.getApplicationDetails().getProviderDetails().getProviderFirmId())))
-        .thenReturn(Mono.just(providerDetail));
+                ebsCase.getApplicationDetails().getProviderDetails().getProviderFirmId()),
+            Integer.parseInt(
+                ebsCase.getApplicationDetails().getProviderDetails().getProviderOfficeId())))
+        .thenReturn(Mono.just(providerOffice(providerDetail)));
 
     CommonLookupValueDetail matterTypeLookup =
         new CommonLookupValueDetail().code("mat1").description("mat 1");
@@ -812,10 +817,12 @@ class EbsApplicationMappingContextBuilderTest {
     when(lookupService.getCommonValue(COMMON_VALUE_APPLICATION_TYPE, ebsCase.getCertificateType()))
         .thenReturn(Mono.just(Optional.of(certificateTypeLookup)));
 
-    when(providerService.getProvider(
+    when(providerService.getProviderOffice(
             Integer.parseInt(
-                ebsCase.getApplicationDetails().getProviderDetails().getProviderFirmId())))
-        .thenReturn(Mono.just(providerDetail));
+                ebsCase.getApplicationDetails().getProviderDetails().getProviderFirmId()),
+            Integer.parseInt(
+                ebsCase.getApplicationDetails().getProviderDetails().getProviderOfficeId())))
+        .thenReturn(Mono.just(providerOffice(providerDetail)));
 
     CommonLookupValueDetail matterTypeLookup =
         new CommonLookupValueDetail().code("mat1").description("mat 1");
@@ -851,5 +858,12 @@ class EbsApplicationMappingContextBuilderTest {
     // The ebs case has no applicationAmendmentType, so the lookup should default to the
     // certificateType.
     assertEquals(certificateTypeLookup, result.getApplicationType());
+  }
+
+  private static ProviderOfficeDetail providerOffice(final ProviderDetail providerDetail) {
+    return new ProviderOfficeDetail()
+        .providerId(42)
+        .providerName("A firm")
+        .office(providerDetail.getOffices().get(2));
   }
 }

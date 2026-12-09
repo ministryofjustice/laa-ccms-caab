@@ -13,6 +13,7 @@ import uk.gov.laa.ccms.caab.client.EbsApiClient;
 import uk.gov.laa.ccms.caab.client.SoaApiClient;
 import uk.gov.laa.ccms.data.model.ContactDetail;
 import uk.gov.laa.ccms.data.model.ProviderDetail;
+import uk.gov.laa.ccms.data.model.ProviderOfficeDetail;
 import uk.gov.laa.ccms.soa.gateway.model.ContractDetail;
 import uk.gov.laa.ccms.soa.gateway.model.ContractDetails;
 
@@ -97,6 +98,18 @@ public class ProviderService {
    */
   public Mono<ProviderDetail> getProvider(Integer providerId) {
     return ebsApiClient.getProvider(providerId);
+  }
+
+  /**
+   * Retrieves one office of a provider firm, with the firm's id and name and the office's fee
+   * earners.
+   *
+   * @param providerId The ID of the provider.
+   * @param officeId The ID of the office.
+   * @return A Mono containing the office; it errors if the office is not the firm's.
+   */
+  public Mono<ProviderOfficeDetail> getProviderOffice(Integer providerId, Integer officeId) {
+    return ebsApiClient.getProviderOffice(providerId, officeId);
   }
 
   /**

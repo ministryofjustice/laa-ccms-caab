@@ -22,6 +22,7 @@ import uk.gov.laa.ccms.data.model.ContactDetail;
 import uk.gov.laa.ccms.data.model.FeeEarnerList;
 import uk.gov.laa.ccms.data.model.ProviderContactList;
 import uk.gov.laa.ccms.data.model.ProviderDetail;
+import uk.gov.laa.ccms.data.model.ProviderOfficeDetail;
 import uk.gov.laa.ccms.soa.gateway.model.ContractDetails;
 
 @ExtendWith(MockitoExtension.class)
@@ -164,5 +165,15 @@ public class ProviderServiceTest {
         .thenReturn(Mono.just(new ProviderContactList().contacts(null)));
 
     StepVerifier.create(providerService.getContacts(123)).expectNext(List.of()).verifyComplete();
+  }
+
+  @Test
+  void getProviderOffice_returnsTheOffice() {
+    ProviderOfficeDetail office = new ProviderOfficeDetail().providerId(123);
+    when(ebsApiClient.getProviderOffice(123, 456)).thenReturn(Mono.just(office));
+
+    StepVerifier.create(providerService.getProviderOffice(123, 456))
+        .expectNext(office)
+        .verifyComplete();
   }
 }
