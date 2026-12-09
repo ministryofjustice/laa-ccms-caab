@@ -136,6 +136,37 @@ class EvidenceServiceTest {
   }
 
   @Test
+  void getRegisteredDocumentsForSubmission_readsAllTransferStatesAndDropsUnregistered() {
+    final BaseEvidenceDocumentDetail transferred =
+        new BaseEvidenceDocumentDetail()
+            .id(1)
+            .registeredDocumentId("REG-1")
+            .transferStatus("SUCCESS");
+    final BaseEvidenceDocumentDetail unregistered = new BaseEvidenceDocumentDetail().id(2);
+    when(caabApiClient.getEvidenceDocuments(
+            "77", caseReferenceNumber, null, null, source.getCode(), null))
+        .thenReturn(
+            Mono.just(new EvidenceDocumentDetails().content(List.of(unregistered, transferred))));
+
+    StepVerifier.create(
+            evidenceService.getRegisteredDocumentsForSubmission("77", caseReferenceNumber, source))
+        .expectNext(List.of(transferred))
+        .verifyComplete();
+  }
+
+  @Test
+  void getRegisteredDocumentsForSubmission_emptyWhenApiReturnsNothing() {
+    when(caabApiClient.getEvidenceDocuments(
+            "77", caseReferenceNumber, null, null, source.getCode(), null))
+        .thenReturn(Mono.empty());
+
+    StepVerifier.create(
+            evidenceService.getRegisteredDocumentsForSubmission("77", caseReferenceNumber, source))
+        .expectNext(List.of())
+        .verifyComplete();
+  }
+
+  @Test
   void getEvidenceDocument_callsApiClient() {
     final Integer evidenceDocumentId = 123;
 

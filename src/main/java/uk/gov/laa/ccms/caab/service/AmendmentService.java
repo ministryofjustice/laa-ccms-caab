@@ -500,7 +500,7 @@ public class AmendmentService {
     // Register and transfer any documents uploaded against this amendment so they are attached to
     // the case update, matching the legacy provider UI amendment submission behaviour.
     final List<BaseEvidenceDocumentDetail> caseDocs =
-        registerAndUploadAmendmentDocuments(amendment.getCaseReferenceNumber(), userDetail);
+        registerAndUploadAmendmentDocuments(amendment.getCaseReferenceNumber(), null, userDetail);
 
     CaseMappingContext caseMappingContext =
         CaseMappingContext.builder()
@@ -571,43 +571,41 @@ public class AmendmentService {
   }
 
   /**
-   * Register and upload any documents that were uploaded against this amendment (CCMS module "M")
-   * so they are transferred to EBS and can be attached to the case update. This mirrors the legacy
-   * provider UI, which on amendment submission registers previously uploaded documents, uploads
-   * their content, and includes them as case documents on the case update request.
+   * Register and upload any documents still waiting to go to EBS (CCMS module "M"), then return the
+   * documents to attach to the case update, matching old PUI's CaseSubmissionHelper.amendCase.
    *
    * @param caseReferenceNumber the case reference the documents belong to.
+   * @param amendmentId the TDS amendment the documents were uploaded to, or {@code null} for a
+   *     quick amendment, which is built from the EBS case and so has no TDS id; it attaches only
+   *     the documents uploaded by this submission.
    * @param userDetail the user submitting the amendment.
-   * @return the amendment evidence documents to attach to the case update, carrying their EBS
-   *     registered document ids; an empty list when no documents were uploaded.
+   * @return the registered documents to attach; an empty list when there are none.
    */
   private List<BaseEvidenceDocumentDetail> registerAndUploadAmendmentDocuments(
-      final String caseReferenceNumber, final UserDetail userDetail) {
+      final String caseReferenceNumber, final Integer amendmentId, final UserDetail userDetail) {
 
-    final EvidenceDocumentDetails evidenceDocuments =
+    final EvidenceDocumentDetails pendingDocuments =
         evidenceService.getEvidenceDocumentsForCase(caseReferenceNumber, AMENDMENT).block();
 
-    if (evidenceDocuments == null
-        || evidenceDocuments.getContent() == null
-        || evidenceDocuments.getContent().isEmpty()) {
-      return Collections.emptyList();
+    if (pendingDocuments != null
+        && pendingDocuments.getContent() != null
+        && !pendingDocuments.getContent().isEmpty()) {
+      evidenceService.registerPreviouslyUploadedDocuments(pendingDocuments, userDetail);
+      evidenceService
+          .uploadAndUpdateDocuments(pendingDocuments, caseReferenceNumber, null, userDetail)
+          .block();
     }
 
-    // Register any not-yet-registered documents in EBS and patch the TDS with the returned ids.
-    evidenceService.registerPreviouslyUploadedDocuments(evidenceDocuments, userDetail);
+    if (amendmentId == null) {
+      return EvidenceService.registeredOnly(pendingDocuments);
+    }
 
-    // Upload the document content to EBS and update each document's transfer status.
-    evidenceService
-        .uploadAndUpdateDocuments(evidenceDocuments, caseReferenceNumber, null, userDetail)
-        .block();
-
-    // Re-fetch so the attached case documents carry the registered document ids.
-    final EvidenceDocumentDetails updatedDocuments =
-        evidenceService.getEvidenceDocumentsForCase(caseReferenceNumber, AMENDMENT).block();
-
-    return updatedDocuments != null && updatedDocuments.getContent() != null
-        ? updatedDocuments.getContent()
-        : Collections.emptyList();
+    // Re-read without the pending filter: the upload has just marked these documents transferred.
+    return evidenceService
+        .getRegisteredDocumentsForSubmission(
+            String.valueOf(amendmentId), caseReferenceNumber, AMENDMENT)
+        .blockOptional()
+        .orElse(Collections.emptyList());
   }
 
   /**
@@ -717,7 +715,8 @@ public class AmendmentService {
     // Register and transfer any documents uploaded against this amendment so they are attached to
     // the case update, matching old PUI's CaseSubmissionHelper.amendCase.
     final List<BaseEvidenceDocumentDetail> caseDocs =
-        registerAndUploadAmendmentDocuments(amendment.getCaseReferenceNumber(), userDetail);
+        registerAndUploadAmendmentDocuments(
+            amendment.getCaseReferenceNumber(), amendment.getId(), userDetail);
 
     CaseMappingContext caseMappingContext =
         CaseMappingContext.builder()
