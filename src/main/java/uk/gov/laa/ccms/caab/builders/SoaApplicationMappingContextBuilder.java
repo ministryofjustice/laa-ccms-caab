@@ -52,6 +52,7 @@ import uk.gov.laa.ccms.data.model.PriorAuthorityDetail;
 import uk.gov.laa.ccms.data.model.PriorAuthorityTypeDetail;
 import uk.gov.laa.ccms.data.model.ProceedingDetail;
 import uk.gov.laa.ccms.data.model.ProviderDetail;
+import uk.gov.laa.ccms.data.model.ProviderOfficeDetail;
 import uk.gov.laa.ccms.data.model.ScopeLimitationDetail;
 import uk.gov.laa.ccms.data.model.StageEndLookupDetail;
 import uk.gov.laa.ccms.data.model.StageEndLookupValueDetail;
@@ -109,16 +110,22 @@ public class SoaApplicationMappingContextBuilder {
                     proceedingDetail ->
                         STATUS_DRAFT.equalsIgnoreCase(proceedingDetail.getStatus()));
 
-    // Retrieve the full provider details
-    final ProviderDetail providerDetail =
-        Optional.ofNullable(
-                providerService
-                    .getProvider(Integer.parseInt(soaProvider.getProviderFirmId()))
-                    .block())
+    final ProviderOfficeDetail providerOfficeDetail =
+        providerService
+            .getProviderOffice(
+                Integer.parseInt(soaProvider.getProviderFirmId()),
+                Integer.parseInt(soaProvider.getProviderOfficeId()))
+            .blockOptional()
             .orElseThrow(
                 () ->
                     new CaabApplicationException(
-                        "Failed to query lookup data for Application mapping"));
+                        "Failed to find Office with id: %s"
+                            .formatted(soaProvider.getProviderOfficeId())));
+
+    final ProviderDetail providerDetail =
+        new ProviderDetail()
+            .id(providerOfficeDetail.getProviderId())
+            .name(providerOfficeDetail.getProviderName());
 
     // Lookup the certificate display value
     final CommonLookupValueDetail certificateLookup =
@@ -157,18 +164,7 @@ public class SoaApplicationMappingContextBuilder {
                                 .formatted(soaApplicationDetails.getApplicationAmendmentType())))
             : certificateLookup;
 
-    // Find the correct provider office.
-    final OfficeDetail providerOffice =
-        providerDetail.getOffices().stream()
-            .filter(
-                officeDetail ->
-                    soaProvider.getProviderOfficeId().equals(String.valueOf(officeDetail.getId())))
-            .findAny()
-            .orElseThrow(
-                () ->
-                    new CaabApplicationException(
-                        "Failed to find Office with id: %s"
-                            .formatted(soaProvider.getProviderOfficeId())));
+    final OfficeDetail providerOffice = providerOfficeDetail.getOffice();
 
     // Get the Fee Earners for the relevant office, and Map them by contact id.
     final Map<Integer, ContactDetail> feeEarnerById =

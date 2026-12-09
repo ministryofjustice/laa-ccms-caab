@@ -57,6 +57,7 @@ import uk.gov.laa.ccms.data.model.ProceedingDetail;
 import uk.gov.laa.ccms.data.model.ProceedingDetails;
 import uk.gov.laa.ccms.data.model.ProviderContactList;
 import uk.gov.laa.ccms.data.model.ProviderDetail;
+import uk.gov.laa.ccms.data.model.ProviderOfficeDetail;
 import uk.gov.laa.ccms.data.model.ProviderRequestTypeLookupDetail;
 import uk.gov.laa.ccms.data.model.RelationshipToCaseLookupDetail;
 import uk.gov.laa.ccms.data.model.ScopeLimitationDetail;
@@ -187,6 +188,30 @@ public class EbsApiClient extends BaseApiClient {
             e ->
                 ebsApiClientErrorHandler.handleApiRetrieveError(
                     e, "Provider", "id", String.valueOf(providerId)));
+  }
+
+  /**
+   * Retrieves one office of a provider firm, with the firm's id and name and the office's fee
+   * earners, without loading the firm's other offices.
+   *
+   * @param providerId The ID of the provider.
+   * @param officeId The ID of the office.
+   * @return A Mono containing the office; it errors if the office is not the firm's.
+   */
+  public Mono<ProviderOfficeDetail> getProviderOffice(
+      final Integer providerId, final Integer officeId) {
+    return webClient
+        .get()
+        .uri(
+            "/providers/{providerId}/offices/{officeId}",
+            String.valueOf(providerId),
+            String.valueOf(officeId))
+        .retrieve()
+        .bodyToMono(ProviderOfficeDetail.class)
+        .onErrorResume(
+            e ->
+                ebsApiClientErrorHandler.handleApiRetrieveError(
+                    e, "Provider office", "id", String.valueOf(officeId)));
   }
 
   /**
