@@ -945,11 +945,17 @@ public class ApplicationSubmissionController {
             user.getProvider().getId().toString(),
             activeCase.getCaseReferenceNumber());
 
-    final Mono<EvidenceDocumentDetails> caseDocsMono =
-        evidenceService.getEvidenceDocumentsForCase(
-            activeCase.getCaseReferenceNumber(), APPLICATION);
+    final Mono<List<BaseEvidenceDocumentDetail>> caseDocsMono =
+        evidenceService.getRegisteredDocumentsForSubmission(
+            String.valueOf(activeCase.getApplicationId()),
+            activeCase.getCaseReferenceNumber(),
+            APPLICATION);
 
-    final Tuple4<ApplicationDetail, AssessmentDetails, AssessmentDetails, EvidenceDocumentDetails>
+    final Tuple4<
+            ApplicationDetail,
+            AssessmentDetails,
+            AssessmentDetails,
+            List<BaseEvidenceDocumentDetail>>
         applicationMonos =
             Mono.zip(applicationMono, meansAssessmentsMono, meritsAssessmentsMono, caseDocsMono)
                 .blockOptional()
@@ -966,7 +972,7 @@ public class ApplicationSubmissionController {
     final AssessmentDetail meritsAssessment =
         getMostRecentAssessmentDetail(applicationMonos.getT3().getContent());
 
-    final List<BaseEvidenceDocumentDetail> caseDocs = applicationMonos.getT4().getContent();
+    final List<BaseEvidenceDocumentDetail> caseDocs = applicationMonos.getT4();
 
     final CaseTransactionResponse response =
         applicationService.createCase(
