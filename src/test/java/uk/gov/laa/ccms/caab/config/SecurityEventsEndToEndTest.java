@@ -97,7 +97,18 @@ class SecurityEventsEndToEndTest {
     assertThat(refused.getResponse().getRedirectedUrl()).isEqualTo("/home");
     assertThat(eventTypes()).contains("AUTHORIZATION_DENIED");
     assertThat(keyValue("AUTHORIZATION_DENIED", "event_detail")).isEqualTo("GET /case/overview");
+    assertThat(keyValue("AUTHORIZATION_DENIED", "missing_functions")).isEqualTo("[VC]");
     org.mockito.Mockito.verify(puiMetricService)
+        .incrementSecurityEvents("AUTHORIZATION_DENIED", "DENIED");
+  }
+
+  @Test
+  void aRequestNotSignedInIsSentToSignInWithoutADenial() throws Exception {
+    MvcResult result = mockMvc.perform(get("/home")).andReturn();
+
+    assertThat(result.getResponse().getStatus()).isEqualTo(302);
+    assertThat(eventTypes()).doesNotContain("AUTHORIZATION_DENIED");
+    org.mockito.Mockito.verify(puiMetricService, org.mockito.Mockito.never())
         .incrementSecurityEvents("AUTHORIZATION_DENIED", "DENIED");
   }
 
