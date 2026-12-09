@@ -2,8 +2,8 @@ package uk.gov.laa.ccms.caab.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
-import static uk.gov.laa.ccms.caab.util.EbsModelUtils.buildProviderDetail;
 import static uk.gov.laa.ccms.caab.util.SoaModelUtils.createContractDetail;
 
 import java.util.List;
@@ -20,6 +20,7 @@ import uk.gov.laa.ccms.caab.client.EbsApiClient;
 import uk.gov.laa.ccms.caab.client.SoaApiClient;
 import uk.gov.laa.ccms.data.model.ContactDetail;
 import uk.gov.laa.ccms.data.model.FeeEarnerList;
+import uk.gov.laa.ccms.data.model.ProviderContactList;
 import uk.gov.laa.ccms.data.model.ProviderDetail;
 import uk.gov.laa.ccms.soa.gateway.model.ContractDetails;
 
@@ -127,22 +128,41 @@ public class ProviderServiceTest {
   }
 
   @Test
-  void testGetFeeEarnersByOffice() {
-    ProviderDetail providerDetail = buildProviderDetail();
+  void getOfficeFeeEarners_returnsTheOfficesFeeEarners() {
+    ContactDetail feeEarner = new ContactDetail().id(2).name("a fee earner");
+    when(ebsApiClient.getProviderOfficeFeeEarners(123, 1))
+        .thenReturn(Mono.just(new FeeEarnerList().addFeeEarnersItem(feeEarner)));
 
-    List<ContactDetail> feeEarners = providerService.getFeeEarnersByOffice(providerDetail, 1);
-
-    assertEquals(2, feeEarners.size());
-    assertEquals("a fee earner", feeEarners.getFirst().getName());
-    assertEquals("c supervisor", feeEarners.get(1).getName());
+    StepVerifier.create(providerService.getOfficeFeeEarners(123, 1))
+        .expectNext(List.of(feeEarner))
+        .verifyComplete();
   }
 
   @Test
-  void testGetFeeEarnerByOfficeAndId() {
-    ProviderDetail providerDetail = buildProviderDetail();
+  void getOfficeFeeEarners_withNoOfficeIsEmptyWithoutACall() {
+    StepVerifier.create(providerService.getOfficeFeeEarners(123, null))
+        .expectNext(List.of())
+        .verifyComplete();
 
-    ContactDetail feeEarner = providerService.getFeeEarnerByOfficeAndId(providerDetail, 1, 2);
+    verifyNoInteractions(ebsApiClient);
+  }
 
-    assertEquals("a fee earner", feeEarner.getName());
+  @Test
+  void getContacts_returnsTheProvidersContacts() {
+    ContactDetail contact = new ContactDetail().id(401).name("a contact");
+    when(ebsApiClient.getProviderContacts(123))
+        .thenReturn(Mono.just(new ProviderContactList().addContactsItem(contact)));
+
+    StepVerifier.create(providerService.getContacts(123))
+        .expectNext(List.of(contact))
+        .verifyComplete();
+  }
+
+  @Test
+  void getContacts_treatsAMissingListAsEmpty() {
+    when(ebsApiClient.getProviderContacts(123))
+        .thenReturn(Mono.just(new ProviderContactList().contacts(null)));
+
+    StepVerifier.create(providerService.getContacts(123)).expectNext(List.of()).verifyComplete();
   }
 }

@@ -77,6 +77,7 @@ import uk.gov.laa.ccms.data.model.Notifications;
 import uk.gov.laa.ccms.data.model.OfficeDetail;
 import uk.gov.laa.ccms.data.model.ProceedingDetail;
 import uk.gov.laa.ccms.data.model.ProceedingDetails;
+import uk.gov.laa.ccms.data.model.ProviderContactList;
 import uk.gov.laa.ccms.data.model.ProviderDetail;
 import uk.gov.laa.ccms.data.model.TransactionStatus;
 import uk.gov.laa.ccms.data.model.UserDetail;
@@ -434,6 +435,31 @@ public class EbsApiClientIntegrationTest extends AbstractIntegrationTest {
 
     assertNotNull(result);
     assertEquals(List.of(new ContactDetail().id(1).name("a fee earner")), result.getFeeEarners());
+  }
+
+  @Test
+  void getProviderOfficeFeeEarnersSendsTheOffice() {
+    wiremock.stubFor(
+        get(urlPathEqualTo("/providers/123/fee-earners"))
+            .withQueryParam("office-id", equalTo("456"))
+            .willReturn(okJson("{\"fee_earners\":[{\"id\":1,\"name\":\"a fee earner\"}]}")));
+
+    final FeeEarnerList result = ebsApiClient.getProviderOfficeFeeEarners(123, 456).block();
+
+    assertNotNull(result);
+    assertEquals(List.of(new ContactDetail().id(1).name("a fee earner")), result.getFeeEarners());
+  }
+
+  @Test
+  void getProviderContactsReadsTheContactsField() {
+    wiremock.stubFor(
+        get("/providers/123/contacts")
+            .willReturn(okJson("{\"contacts\":[{\"id\":401,\"name\":\"a contact\"}]}")));
+
+    final ProviderContactList result = ebsApiClient.getProviderContacts(123).block();
+
+    assertNotNull(result);
+    assertEquals(List.of(new ContactDetail().id(401).name("a contact")), result.getContacts());
   }
 
   @Test

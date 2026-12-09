@@ -25,6 +25,7 @@ import static uk.gov.laa.ccms.caab.constants.SessionConstants.USER_DETAILS;
 import static uk.gov.laa.ccms.caab.util.ConversionServiceUtils.getConversionService;
 
 import java.util.Collections;
+import java.util.List;
 import org.apache.commons.lang3.RandomStringUtils;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -53,7 +54,6 @@ import uk.gov.laa.ccms.caab.service.AmendmentService;
 import uk.gov.laa.ccms.caab.service.ApplicationService;
 import uk.gov.laa.ccms.caab.service.ProviderService;
 import uk.gov.laa.ccms.data.model.BaseProvider;
-import uk.gov.laa.ccms.data.model.ProviderDetail;
 import uk.gov.laa.ccms.data.model.UserDetail;
 
 /** Tests for {@link ProviderDetailsSectionController}. */
@@ -147,7 +147,6 @@ public class ProviderDetailsSectionControllerTest {
     final ActiveCase activeCase = ActiveCase.builder().build();
     final UserDetail user = new UserDetail().provider(new BaseProvider().id(987));
     final ApplicationFormData applicationFormData = new ApplicationFormData();
-    ProviderDetail providerDetail = new ProviderDetail().id(987);
 
     doAnswer(
             invocation -> {
@@ -159,8 +158,8 @@ public class ProviderDetailsSectionControllerTest {
         .when(providerDetailsValidator)
         .validate(any(), any());
 
-    when(providerService.getProvider(any())).thenReturn(Mono.just(providerDetail));
-    when(providerService.getFeeEarnersByOffice(any(), any())).thenReturn(Collections.emptyList());
+    when(providerService.getOfficeFeeEarners(any(), any())).thenReturn(Mono.just(List.of()));
+    when(providerService.getContacts(any())).thenReturn(Mono.just(List.of()));
 
     this.mockMvc
         .perform(
@@ -174,9 +173,8 @@ public class ProviderDetailsSectionControllerTest {
         .andExpect(view().name("application/sections/provider-details-section"));
 
     verify(providerDetailsValidator, times(1)).validate(any(), any());
-    verify(providerService, times(1)).getProvider(providerDetail.getId());
-    verify(providerService, times(1))
-        .getFeeEarnersByOffice(providerDetail, applicationFormData.getOfficeId());
+    verify(providerService, times(1)).getOfficeFeeEarners(987, applicationFormData.getOfficeId());
+    verify(providerService, times(1)).getContacts(987);
     verifyNoInteractions(applicationService);
   }
 
@@ -309,13 +307,12 @@ public class ProviderDetailsSectionControllerTest {
     final String applicationId = "123";
     final ActiveCase activeCase = ActiveCase.builder().build();
     final UserDetail user = new UserDetail().provider(new BaseProvider().id(987));
-    ProviderDetail providerDetail = new ProviderDetail().id(987);
     final ApplicationFormData applicationFormData = new ApplicationFormData();
 
     applicationFormData.setProviderCaseReference(RandomStringUtils.insecure().nextAlphabetic(36));
 
-    when(providerService.getProvider(any())).thenReturn(Mono.just(providerDetail));
-    when(providerService.getFeeEarnersByOffice(any(), any())).thenReturn(Collections.emptyList());
+    when(providerService.getOfficeFeeEarners(any(), any())).thenReturn(Mono.just(List.of()));
+    when(providerService.getContacts(any())).thenReturn(Mono.just(List.of()));
 
     this.mockMvc
         .perform(
@@ -330,9 +327,8 @@ public class ProviderDetailsSectionControllerTest {
         .andExpect(model().attributeHasFieldErrors("applicationFormData", "providerCaseReference"));
 
     verify(providerDetailsValidator, times(1)).validate(any(), any());
-    verify(providerService, times(1)).getProvider(providerDetail.getId());
-    verify(providerService, times(1))
-        .getFeeEarnersByOffice(providerDetail, applicationFormData.getOfficeId());
+    verify(providerService, times(1)).getOfficeFeeEarners(987, applicationFormData.getOfficeId());
+    verify(providerService, times(1)).getContacts(987);
     verifyNoInteractions(applicationService);
   }
 }
