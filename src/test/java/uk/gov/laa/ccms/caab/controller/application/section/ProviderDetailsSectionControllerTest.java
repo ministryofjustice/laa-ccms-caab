@@ -54,6 +54,7 @@ import uk.gov.laa.ccms.caab.service.AmendmentService;
 import uk.gov.laa.ccms.caab.service.ApplicationService;
 import uk.gov.laa.ccms.caab.service.ProviderService;
 import uk.gov.laa.ccms.data.model.BaseProvider;
+import uk.gov.laa.ccms.data.model.ContactDetail;
 import uk.gov.laa.ccms.data.model.UserDetail;
 
 /** Tests for {@link ProviderDetailsSectionController}. */
@@ -147,6 +148,8 @@ public class ProviderDetailsSectionControllerTest {
     final ActiveCase activeCase = ActiveCase.builder().build();
     final UserDetail user = new UserDetail().provider(new BaseProvider().id(987));
     final ApplicationFormData applicationFormData = new ApplicationFormData();
+    final List<ContactDetail> feeEarners = List.of(new ContactDetail().id(1).name("A fee earner"));
+    final List<ContactDetail> contacts = List.of(new ContactDetail().id(2).name("A contact"));
 
     doAnswer(
             invocation -> {
@@ -158,8 +161,8 @@ public class ProviderDetailsSectionControllerTest {
         .when(providerDetailsValidator)
         .validate(any(), any());
 
-    when(providerService.getOfficeFeeEarners(any(), any())).thenReturn(Mono.just(List.of()));
-    when(providerService.getContacts(any())).thenReturn(Mono.just(List.of()));
+    when(providerService.getOfficeFeeEarners(987, 345)).thenReturn(Mono.just(feeEarners));
+    when(providerService.getContacts(987)).thenReturn(Mono.just(contacts));
 
     this.mockMvc
         .perform(
@@ -167,14 +170,15 @@ public class ProviderDetailsSectionControllerTest {
                 .sessionAttr(APPLICATION_ID, applicationId)
                 .sessionAttr(ACTIVE_CASE, activeCase)
                 .sessionAttr(USER_DETAILS, user)
-                .sessionAttr(APPLICATION_FORM_DATA, applicationFormData))
+                .sessionAttr(APPLICATION_FORM_DATA, applicationFormData)
+                .param("officeId", "345"))
         .andDo(print())
         .andExpect(status().isOk())
-        .andExpect(view().name("application/sections/provider-details-section"));
+        .andExpect(view().name("application/sections/provider-details-section"))
+        .andExpect(model().attribute("feeEarners", feeEarners))
+        .andExpect(model().attribute("contactNames", contacts));
 
     verify(providerDetailsValidator, times(1)).validate(any(), any());
-    verify(providerService, times(1)).getOfficeFeeEarners(987, applicationFormData.getOfficeId());
-    verify(providerService, times(1)).getContacts(987);
     verifyNoInteractions(applicationService);
   }
 
