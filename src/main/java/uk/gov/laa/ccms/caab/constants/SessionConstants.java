@@ -94,6 +94,9 @@ public class SessionConstants {
   /** Session attribute used to keep track of the current case. */
   public static final String CASE = "case";
 
+  /** Case/provider-scoped snapshot displayed by the outcome summary and its print view. */
+  public static final String OUTCOME_SUMMARY = "outcomeSummary";
+
   /**
    * Session attribute used to keep track of the Case Reference Number, used for case summary page.
    */
@@ -144,6 +147,9 @@ public class SessionConstants {
 
   /** Isolated draft for adding an individual to an award. */
   public static final String INDIVIDUAL_LIABLE_PARTY_FLOW = "individualLiablePartyFlow";
+
+  /** Isolated draft for searching for, or creating, an organisation to add to an award. */
+  public static final String ORGANISATION_LIABLE_PARTY_FLOW = "organisationLiablePartyFlow";
 
   /** Session attribute used to keep track of the costs associated with the application. */
   public static final String APPLICATION_COSTS = "costs";

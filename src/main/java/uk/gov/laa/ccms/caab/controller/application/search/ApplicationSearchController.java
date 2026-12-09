@@ -58,7 +58,7 @@ import uk.gov.laa.ccms.caab.service.ProviderService;
 import uk.gov.laa.ccms.caab.util.PaginationUtil;
 import uk.gov.laa.ccms.caab.util.UserRoleUtil;
 import uk.gov.laa.ccms.data.model.CaseStatusLookupDetail;
-import uk.gov.laa.ccms.data.model.ProviderDetail;
+import uk.gov.laa.ccms.data.model.ContactDetail;
 import uk.gov.laa.ccms.data.model.UserDetail;
 
 /** Controller responsible for managing the searching of applications and cases. */
@@ -287,18 +287,17 @@ public class ApplicationSearchController {
   }
 
   private void populateDropdowns(UserDetail user, Model model) {
-    Tuple2<ProviderDetail, CaseStatusLookupDetail> combinedResults =
+    Tuple2<List<ContactDetail>, CaseStatusLookupDetail> combinedResults =
         Optional.ofNullable(
                 Mono.zip(
-                        providerService.getProvider(user.getProvider().getId()),
+                        providerService.getFeeEarners(user.getProvider().getId()),
                         lookupService.getCaseStatusValues())
                     .block())
             .orElseThrow(() -> new CaabApplicationException("Failed to retrieve lookup data"));
 
-    ProviderDetail providerDetail = combinedResults.getT1();
     CaseStatusLookupDetail caseStatusLookupDetail = combinedResults.getT2();
 
-    model.addAttribute("feeEarners", providerService.getAllFeeEarners(providerDetail));
+    model.addAttribute("feeEarners", combinedResults.getT1());
     model.addAttribute("offices", user.getProvider().getOffices());
     model.addAttribute("statuses", caseStatusLookupDetail.getContent());
   }

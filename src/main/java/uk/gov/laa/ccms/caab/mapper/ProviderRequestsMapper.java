@@ -98,6 +98,8 @@ public interface ProviderRequestsMapper {
       source =
           "providerRequestFlowFormData.requestDetailsFormData."
               + "isAdditionalInformationPromptRequired")
+  @Mapping(target = "retainedFileId", ignore = true)
+  @Mapping(target = "retainedFileName", ignore = true)
   void toProviderRequestDetailsFormData(
       @MappingTarget ProviderRequestDetailsFormData providerRequestDetails,
       ProviderRequestFlowFormData providerRequestFlowFormData);

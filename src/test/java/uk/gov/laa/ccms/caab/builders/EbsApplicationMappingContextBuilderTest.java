@@ -510,6 +510,90 @@ class EbsApplicationMappingContextBuilderTest {
   }
 
   @Test
+  void testAddProceedingOutcomeContext_UnmatchedCodesKeepSubmittedCodesWithoutDescription() {
+    final Proceeding ebsProceeding = buildProceedingDetail(STATUS_DRAFT);
+    ebsProceeding.getOutcome().setResult("RES");
+    ebsProceeding.getOutcome().setStageEnd("SE");
+    when(lookupService.getCourt(ebsProceeding.getOutcome().getCourtCode()))
+        .thenReturn(Mono.just(new CommonLookupDetail().content(List.of())));
+    when(lookupService.getOutcomeResults(ebsProceeding.getProceedingType(), "RES"))
+        .thenReturn(Mono.just(new OutcomeResultLookupDetail().content(List.of())));
+    // More than one match is not treated as a match, as for Court.
+    when(lookupService.getStageEnds(ebsProceeding.getProceedingType(), "SE"))
+        .thenReturn(
+            Mono.just(
+                new StageEndLookupDetail()
+                    .content(
+                        List.of(
+                            new StageEndLookupValueDetail().stageEnd("SE").description("One"),
+                            new StageEndLookupValueDetail().stageEnd("SE").description("Two")))));
+
+    final var builder = EbsProceedingMappingContext.builder();
+    applicationService.addProceedingOutcomeContext(builder, ebsProceeding);
+    final EbsProceedingMappingContext result = builder.build();
+
+    assertEquals(
+        new OutcomeResultLookupValueDetail().outcomeResult("RES"), result.getOutcomeResultLookup());
+    assertEquals(new StageEndLookupValueDetail().stageEnd("SE"), result.getStageEndLookup());
+  }
+
+  @Test
+  void testAddProceedingOutcomeContext_SingleMatchesAreUsed() {
+    final Proceeding ebsProceeding = buildProceedingDetail(STATUS_DRAFT);
+    ebsProceeding.getOutcome().setResult("RES");
+    ebsProceeding.getOutcome().setStageEnd("SE");
+    final var resultMatch =
+        new OutcomeResultLookupValueDetail().outcomeResult("RES").outcomeResultDescription("Won");
+    final var stageEndMatch = new StageEndLookupValueDetail().stageEnd("SE").description("Final");
+    when(lookupService.getCourt(ebsProceeding.getOutcome().getCourtCode()))
+        .thenReturn(Mono.just(new CommonLookupDetail().content(List.of())));
+    when(lookupService.getOutcomeResults(ebsProceeding.getProceedingType(), "RES"))
+        .thenReturn(Mono.just(new OutcomeResultLookupDetail().content(List.of(resultMatch))));
+    when(lookupService.getStageEnds(ebsProceeding.getProceedingType(), "SE"))
+        .thenReturn(Mono.just(new StageEndLookupDetail().content(List.of(stageEndMatch))));
+
+    final var builder = EbsProceedingMappingContext.builder();
+    applicationService.addProceedingOutcomeContext(builder, ebsProceeding);
+    final EbsProceedingMappingContext result = builder.build();
+
+    assertEquals(resultMatch, result.getOutcomeResultLookup());
+    assertEquals(stageEndMatch, result.getStageEndLookup());
+  }
+
+  @Test
+  void testAddProceedingOutcomeContext_BlankCodesStayUnsetDespitePopulatedLookups() {
+    final Proceeding ebsProceeding = buildProceedingDetail(STATUS_DRAFT);
+    ebsProceeding.getOutcome().setResult(null);
+    ebsProceeding.getOutcome().setStageEnd(" ");
+    when(lookupService.getCourt(ebsProceeding.getOutcome().getCourtCode()))
+        .thenReturn(Mono.just(new CommonLookupDetail().content(List.of())));
+    // A blank code returns every option for the proceeding type.
+    when(lookupService.getOutcomeResults(ebsProceeding.getProceedingType(), null))
+        .thenReturn(
+            Mono.just(
+                new OutcomeResultLookupDetail()
+                    .content(
+                        List.of(
+                            new OutcomeResultLookupValueDetail()
+                                .outcomeResult("RES")
+                                .outcomeResultDescription("Won")))));
+    when(lookupService.getStageEnds(ebsProceeding.getProceedingType(), " "))
+        .thenReturn(
+            Mono.just(
+                new StageEndLookupDetail()
+                    .content(
+                        List.of(
+                            new StageEndLookupValueDetail().stageEnd("SE").description("Final")))));
+
+    final var builder = EbsProceedingMappingContext.builder();
+    applicationService.addProceedingOutcomeContext(builder, ebsProceeding);
+    final EbsProceedingMappingContext result = builder.build();
+
+    assertNull(result.getOutcomeResultLookup());
+    assertNull(result.getStageEndLookup());
+  }
+
+  @Test
   void testAddProceedingOutcomeContext_NullOutcome() {
     final Proceeding ebsProceeding = buildProceedingDetail(STATUS_DRAFT);
     ebsProceeding.setOutcome(null);

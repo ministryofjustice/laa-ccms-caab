@@ -33,7 +33,7 @@ import uk.gov.laa.ccms.caab.service.ApplicationService;
 import uk.gov.laa.ccms.caab.service.ProviderService;
 import uk.gov.laa.ccms.caab.util.PaginationUtil;
 import uk.gov.laa.ccms.data.model.CaseStatusLookupValueDetail;
-import uk.gov.laa.ccms.data.model.ProviderDetail;
+import uk.gov.laa.ccms.data.model.ContactDetail;
 import uk.gov.laa.ccms.data.model.UserDetail;
 
 /** Controller responsible for managing the search operations related to copy cases. */
@@ -190,13 +190,15 @@ public class CopyCaseSearchController {
   }
 
   private void populateDropdowns(UserDetail user, Model model) {
-    ProviderDetail provider = providerService.getProvider(user.getProvider().getId()).block();
-    if (provider == null) {
+    List<ContactDetail> feeEarners =
+        providerService.getFeeEarners(user.getProvider().getId()).block();
+    if (feeEarners == null) {
       throw new CaabApplicationException(
-          "Failed to retrieve Provider with id: %s".formatted(user.getProvider().getId()));
+          "Failed to retrieve fee earners for Provider with id: %s"
+              .formatted(user.getProvider().getId()));
     }
 
-    model.addAttribute("feeEarners", providerService.getAllFeeEarners(provider));
+    model.addAttribute("feeEarners", feeEarners);
     model.addAttribute("offices", user.getProvider().getOffices());
   }
 }

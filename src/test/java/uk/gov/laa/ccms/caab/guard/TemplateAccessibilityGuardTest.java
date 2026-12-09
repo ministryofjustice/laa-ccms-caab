@@ -82,8 +82,10 @@ class TemplateAccessibilityGuardTest {
   @DisplayName("The claim file upload's label is tied to the file input")
   void claimFileUploadLabelPointsAtTheInput() throws IOException {
     String template = read("requests/provider-request-detail.html");
+    String fileInput = read("partials/document-upload.html");
 
-    assertThat(template).contains("<input class=\"govuk-file-upload\" id=\"file\"");
+    assertThat(template).contains("~{partials/document-upload :: fileInput}");
+    assertThat(fileInput).contains("class=\"govuk-file-upload\" id=\"file\"");
     assertThat(template).containsPattern("<label[^>]*\\sfor=\"file\"");
     assertThat(template).doesNotContain("th:for=\"fileUpload\"");
   }

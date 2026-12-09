@@ -132,7 +132,7 @@ class LiablePartiesDisplayMapperTest {
   }
 
   @Test
-  void editableOrganisationsUseOrganisationNameInsteadOfContactName() {
+  void awardCreatedOrganisationsUseOrganisationNameButAreNotEditable() {
     final var organisation =
         person()
             .type("Organisation")
@@ -145,13 +145,13 @@ class LiablePartiesDisplayMapperTest {
         mapper.toLiablePartiesDisplay(linkedAward(), List.of(organisation), context());
 
     assertThat(result.parties().getFirst().name()).isEqualTo("Acme Ltd");
-    assertThat(result.parties().getFirst().editable()).isTrue();
+    assertThat(result.parties().getFirst().editable()).isFalse();
   }
 
   @ParameterizedTest
   @NullAndEmptySource
   @ValueSource(strings = {"   "})
-  void editableUnnamedOrganisationsFallBackToContactName(String organisationName) {
+  void awardCreatedUnnamedOrganisationsFallBackToContactName(String organisationName) {
     final var organisation =
         person()
             .type("Organisation")
@@ -163,7 +163,7 @@ class LiablePartiesDisplayMapperTest {
         mapper.toLiablePartiesDisplay(linkedAward(), List.of(organisation), context());
 
     assertThat(result.parties().getFirst().name()).isEqualTo("Jo Bloggs, Manager");
-    assertThat(result.parties().getFirst().editable()).isTrue();
+    assertThat(result.parties().getFirst().editable()).isFalse();
   }
 
   @ParameterizedTest

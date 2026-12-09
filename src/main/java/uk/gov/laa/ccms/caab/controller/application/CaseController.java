@@ -65,6 +65,7 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import uk.gov.laa.ccms.caab.bean.CourtSearchCriteria;
 import uk.gov.laa.ccms.caab.bean.PreCertificateAndLegalHelpCostsFormData;
 import uk.gov.laa.ccms.caab.bean.evidence.EvidenceUploadFormData;
+import uk.gov.laa.ccms.caab.bean.file.RetainedUploads;
 import uk.gov.laa.ccms.caab.bean.proceeding.CaseProceedingDisplayStatus;
 import uk.gov.laa.ccms.caab.bean.proceeding.ProceedingOutcomeFormData;
 import uk.gov.laa.ccms.caab.bean.validators.application.PreCertificateAndLegalHelpCostsValidator;
@@ -553,6 +554,7 @@ public class CaseController {
    * @param user The current user details.
    * @param outcomeAndAwardsDocumentUploadForm The upload form data.
    * @param bindingResult The binding result for validation.
+   * @param request the current request, which may name a file kept from a failed submission.
    * @param model the model
    * @return the outcome and awards document upload view, or a redirect to outcome and awards.
    */
@@ -563,14 +565,18 @@ public class CaseController {
       @ModelAttribute("outcomeAndAwardsDocumentUploadForm")
           final EvidenceUploadFormData outcomeAndAwardsDocumentUploadForm,
       final BindingResult bindingResult,
+      final HttpServletRequest request,
       final Model model) {
     if (!ActionViewHelper.isOutcomeDocumentActionAllowed(ebsCase)) {
       throw new CaabApplicationException(
           "User is not authorised to upload outcome documents for this case");
     }
 
+    RetainedUploads.restore(request, outcomeAndAwardsDocumentUploadForm);
     providerRequestDocumentUploadValidator.validate(
         outcomeAndAwardsDocumentUploadForm, bindingResult);
+    RetainedUploads.retainIfOnlyOtherFieldsFailed(
+        request, outcomeAndAwardsDocumentUploadForm, bindingResult);
 
     if (bindingResult.hasErrors()) {
       populateOutcomeAndAwardsDocumentUploadModel(model);
@@ -597,6 +603,7 @@ public class CaseController {
     }
 
     if (avScanResultHandler.isScanRejected(outcomeAndAwardsDocumentUploadForm, bindingResult)) {
+      RetainedUploads.discard(request, outcomeAndAwardsDocumentUploadForm);
       populateOutcomeAndAwardsDocumentUploadModel(model);
       return "application/outcome-and-awards-document-upload";
     }
@@ -627,6 +634,7 @@ public class CaseController {
             user.getLoginId())
         .blockOptional()
         .orElseThrow(() -> new CaabApplicationException("Failed to save document"));
+    RetainedUploads.discard(request, outcomeAndAwardsDocumentUploadForm);
 
     return "redirect:/case/outcome-and-awards";
   }

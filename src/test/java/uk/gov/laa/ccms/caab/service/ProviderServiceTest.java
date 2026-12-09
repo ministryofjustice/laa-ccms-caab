@@ -2,12 +2,10 @@ package uk.gov.laa.ccms.caab.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.when;
 import static uk.gov.laa.ccms.caab.util.EbsModelUtils.buildProviderDetail;
 import static uk.gov.laa.ccms.caab.util.SoaModelUtils.createContractDetail;
 
-import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -21,7 +19,7 @@ import reactor.test.StepVerifier;
 import uk.gov.laa.ccms.caab.client.EbsApiClient;
 import uk.gov.laa.ccms.caab.client.SoaApiClient;
 import uk.gov.laa.ccms.data.model.ContactDetail;
-import uk.gov.laa.ccms.data.model.OfficeDetail;
+import uk.gov.laa.ccms.data.model.FeeEarnerList;
 import uk.gov.laa.ccms.data.model.ProviderDetail;
 import uk.gov.laa.ccms.soa.gateway.model.ContractDetails;
 
@@ -112,27 +110,20 @@ public class ProviderServiceTest {
   }
 
   @Test
-  void getAllFeeEarners_returnsData() {
-    ProviderDetail providerDetail = buildProviderDetail();
+  void getFeeEarners_returnsTheListedFeeEarners() {
+    List<ContactDetail> feeEarners = List.of(new ContactDetail().id(1).name("a fee earner"));
+    when(ebsApiClient.getProviderFeeEarners(123))
+        .thenReturn(Mono.just(new FeeEarnerList().feeEarners(feeEarners)));
 
-    List<ContactDetail> feeEarners = providerService.getAllFeeEarners(providerDetail);
-
-    assertNotNull(feeEarners);
-    assertEquals(3, feeEarners.size());
-    assertEquals("a fee earner", feeEarners.getFirst().getName());
-    assertEquals("b fee earner", feeEarners.get(1).getName());
-    assertEquals("c supervisor", feeEarners.get(2).getName());
+    StepVerifier.create(providerService.getFeeEarners(123)).expectNext(feeEarners).verifyComplete();
   }
 
   @Test
-  void getAllFeeEarners_handlesNoResults() {
-    ProviderDetail providerDetail =
-        new ProviderDetail().addOfficesItem(new OfficeDetail().feeEarners(new ArrayList<>()));
+  void getFeeEarners_treatsAMissingListAsEmpty() {
+    when(ebsApiClient.getProviderFeeEarners(123))
+        .thenReturn(Mono.just(new FeeEarnerList().feeEarners(null)));
 
-    List<ContactDetail> feeEarners = providerService.getAllFeeEarners(providerDetail);
-
-    assertNotNull(feeEarners);
-    assertTrue(feeEarners.isEmpty());
+    StepVerifier.create(providerService.getFeeEarners(123)).expectNext(List.of()).verifyComplete();
   }
 
   @Test
