@@ -34,7 +34,7 @@ public class SentryEventScrubber implements SentryOptions.BeforeSendCallback {
   public SentryEvent execute(SentryEvent event, Hint hint) {
     scrubExceptions(event);
     scrubMessage(event.getMessage());
-    scrubRequest(event.getRequest());
+    event.setRequest(methodOnly(event.getRequest()));
     event.setTransaction(null);
     scrubContexts(event.getContexts());
     event.setUser(null);
@@ -84,18 +84,13 @@ public class SentryEventScrubber implements SentryOptions.BeforeSendCallback {
     message.setParams(null);
   }
 
-  private static void scrubRequest(Request request) {
+  private static Request methodOnly(Request request) {
     if (request == null) {
-      return;
+      return null;
     }
-    request.setUrl(null);
-    request.setQueryString(null);
-    request.setFragment(null);
-    request.setCookies(null);
-    request.setHeaders(null);
-    request.setData(null);
-    request.setEnvs(null);
-    request.setOthers(null);
+    Request kept = new Request();
+    kept.setMethod(request.getMethod());
+    return kept;
   }
 
   private static void scrubContexts(Contexts contexts) {

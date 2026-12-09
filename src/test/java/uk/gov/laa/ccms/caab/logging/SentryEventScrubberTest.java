@@ -4,11 +4,16 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import io.sentry.Breadcrumb;
 import io.sentry.Hint;
+import io.sentry.JsonSerializer;
 import io.sentry.SentryEvent;
+import io.sentry.SentryOptions;
 import io.sentry.protocol.Message;
 import io.sentry.protocol.Request;
 import io.sentry.protocol.SentryException;
 import io.sentry.protocol.User;
+import java.io.IOException;
+import java.io.StringWriter;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
@@ -89,17 +94,15 @@ class SentryEventScrubberTest {
     request.setCookies("SESSION=abc");
     request.setHeaders(Map.of("Authorization", "Bearer token"));
     request.setData("surname=Smith");
+    request.setApiTarget("graphql");
+    request.setBodySize(42L);
+    request.setUnknown(Map.of("clientReference", "123456"));
     SentryEvent event = new SentryEvent();
     event.setRequest(request);
 
     scrubber.execute(event, new Hint());
 
-    assertThat(event.getRequest().getMethod()).isEqualTo("GET");
-    assertThat(event.getRequest().getUrl()).isNull();
-    assertThat(event.getRequest().getQueryString()).isNull();
-    assertThat(event.getRequest().getCookies()).isNull();
-    assertThat(event.getRequest().getHeaders()).isNull();
-    assertThat(event.getRequest().getData()).isNull();
+    assertThat(serialised(event.getRequest())).isEqualTo("{\"method\":\"GET\"}");
   }
 
   @Test
@@ -143,6 +146,16 @@ class SentryEventScrubberTest {
     scrubber.execute(event, new Hint());
 
     assertThat(event.getTags()).containsExactly(Map.entry("request_id", "req-123"));
+  }
+
+  private static String serialised(Request request) {
+    StringWriter json = new StringWriter();
+    try {
+      new JsonSerializer(new SentryOptions()).serialize(request, json);
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
+    return json.toString();
   }
 
   private static SentryException exceptionFor(Throwable throwable) {
