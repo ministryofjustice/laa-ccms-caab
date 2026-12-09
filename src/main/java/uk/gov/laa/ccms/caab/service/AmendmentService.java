@@ -497,17 +497,14 @@ public class AmendmentService {
           new AddressDetail().preferredAddress(casePreferredAddress));
     }
 
-    // Register and transfer any documents uploaded against this amendment so they are attached to
-    // the case update, matching the legacy provider UI amendment submission behaviour.
-    final List<BaseEvidenceDocumentDetail> caseDocs =
-        registerAndUploadAmendmentDocuments(amendment.getCaseReferenceNumber(), null, userDetail);
-
+    // No documents: quick amendments have no upload step, so any pending amendment documents belong
+    // to a full amendment draft. Old PUI attaches documents only by TDS application id.
     CaseMappingContext caseMappingContext =
         CaseMappingContext.builder()
             .tdsApplication(amendment)
             .meansAssessment(meansAssessment)
             .meritsAssessment(meritsAssessment)
-            .caseDocs(caseDocs)
+            .caseDocs(List.of())
             .user(userDetail)
             .build();
     logAssessmentHeld(
@@ -575,9 +572,7 @@ public class AmendmentService {
    * documents to attach to the case update, matching old PUI's CaseSubmissionHelper.amendCase.
    *
    * @param caseReferenceNumber the case reference the documents belong to.
-   * @param amendmentId the TDS amendment the documents were uploaded to, or {@code null} for a
-   *     quick amendment, which is built from the EBS case and so has no TDS id; it attaches only
-   *     the documents uploaded by this submission.
+   * @param amendmentId the TDS amendment the documents were uploaded to.
    * @param userDetail the user submitting the amendment.
    * @return the registered documents to attach; an empty list when there are none.
    */
@@ -594,10 +589,6 @@ public class AmendmentService {
       evidenceService
           .uploadAndUpdateDocuments(pendingDocuments, caseReferenceNumber, null, userDetail)
           .block();
-    }
-
-    if (amendmentId == null) {
-      return EvidenceService.registeredOnly(pendingDocuments);
     }
 
     // Re-read without the pending filter: the upload has just marked these documents transferred.
