@@ -132,10 +132,10 @@ public abstract class AbstractApiClientErrorHandler {
       final String resourceType,
       final String resourceIdType,
       final String resourceId) {
+    final String identifier = identifierForLog(resourceIdType, resourceId);
     final String message =
-        "Not found: %s with %s: %s"
-            .formatted(resourceType, resourceIdType, identifierForLog(resourceIdType, resourceId));
-    log.error(message);
+        "Not found: %s with %s: %s".formatted(resourceType, resourceIdType, identifier);
+    log.error("Not found: {} with {}: {}", resourceType, resourceIdType, identifier);
     return Mono.error(
         createException(message, HttpStatus.resolve(clientResponse.statusCode().value())));
   }

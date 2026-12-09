@@ -66,6 +66,21 @@ class SentryEventScrubberTest {
   }
 
   @Test
+  void dropsMessageTextLoggedWithoutArguments() {
+    Message message = new Message();
+    message.setMessage("Not found: case with case reference: 300001234567");
+    message.setFormatted("Not found: case with case reference: 300001234567");
+    message.setParams(List.of());
+    SentryEvent event = new SentryEvent();
+    event.setMessage(message);
+
+    scrubber.execute(event, new Hint());
+
+    assertThat(event.getMessage().getMessage()).isNull();
+    assertThat(event.getMessage().getFormatted()).isNull();
+  }
+
+  @Test
   void keepsOnlyTheRequestMethod() {
     Request request = new Request();
     request.setMethod("GET");
@@ -112,6 +127,8 @@ class SentryEventScrubberTest {
     MDC.put(SentryEventScrubber.REQUEST_ID, "req-123");
     MDC.put("sessionID", "abc");
     SentryEvent event = new SentryEvent();
+    event.setTag("user_id", "pseudonym");
+    event.setTag("sessionID", "abc");
 
     scrubber.execute(event, new Hint());
 
