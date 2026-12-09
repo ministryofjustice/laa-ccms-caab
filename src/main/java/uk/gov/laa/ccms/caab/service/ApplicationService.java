@@ -37,6 +37,7 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 import reactor.core.publisher.Mono;
+import reactor.util.function.Tuple2;
 import reactor.util.function.Tuple4;
 import reactor.util.function.Tuple5;
 import reactor.util.function.Tuple6;
@@ -100,6 +101,7 @@ import uk.gov.laa.ccms.caab.util.AmendmentUtil;
 import uk.gov.laa.ccms.caab.util.OpponentUtil;
 import uk.gov.laa.ccms.caab.util.ReflectionUtils;
 import uk.gov.laa.ccms.data.model.AmendmentTypeLookupDetail;
+import uk.gov.laa.ccms.data.model.BaseProvider;
 import uk.gov.laa.ccms.data.model.CaseDetails;
 import uk.gov.laa.ccms.data.model.CaseReferenceSummary;
 import uk.gov.laa.ccms.data.model.CaseStatusLookupDetail;
@@ -110,7 +112,6 @@ import uk.gov.laa.ccms.data.model.CommonLookupDetail;
 import uk.gov.laa.ccms.data.model.CommonLookupValueDetail;
 import uk.gov.laa.ccms.data.model.ContactDetail;
 import uk.gov.laa.ccms.data.model.PriorAuthorityTypeDetail;
-import uk.gov.laa.ccms.data.model.ProviderDetail;
 import uk.gov.laa.ccms.data.model.RelationshipToCaseLookupDetail;
 import uk.gov.laa.ccms.data.model.RelationshipToCaseLookupValueDetail;
 import uk.gov.laa.ccms.data.model.ScopeLimitationDetails;
@@ -1508,21 +1509,25 @@ public class ApplicationService {
   public void updateProviderDetails(
       final String id, final ApplicationFormData applicationFormData, final UserDetail user) {
 
-    final ProviderDetail provider =
+    final BaseProvider provider =
         Optional.ofNullable(user.getProvider())
-            .map(providerData -> providerService.getProvider(providerData.getId()).block())
             .orElseThrow(() -> new CaabApplicationException("Error retrieving provider"));
 
+    final Tuple2<List<ContactDetail>, List<ContactDetail>> lists =
+        Mono.zip(
+                providerService.getOfficeFeeEarners(
+                    provider.getId(), applicationFormData.getOfficeId()),
+                providerService.getContacts(provider.getId()))
+            .block();
+
     final ContactDetail feeEarner =
-        providerService.getFeeEarnerByOfficeAndId(
-            provider, applicationFormData.getOfficeId(), applicationFormData.getFeeEarnerId());
+        findContact(lists.getT1(), applicationFormData.getFeeEarnerId());
 
     final ContactDetail supervisor =
-        providerService.getFeeEarnerByOfficeAndId(
-            provider, applicationFormData.getOfficeId(), applicationFormData.getSupervisorId());
+        findContact(lists.getT1(), applicationFormData.getSupervisorId());
 
     final ContactDetail contactName =
-        provider.getContactNames().stream()
+        lists.getT2().stream()
             .filter(
                 contactDetail ->
                     contactDetail.getId().toString().equals(applicationFormData.getContactNameId()))
@@ -1557,6 +1562,12 @@ public class ApplicationService {
     caabApiClient
         .putApplication(id, user.getLoginId(), providerDetails, UPDATE_APPLICATION_PROVIDER_DETAILS)
         .block();
+  }
+
+  private static ContactDetail findContact(final List<ContactDetail> contacts, final Integer id) {
+    return id == null
+        ? null
+        : contacts.stream().filter(contact -> id.equals(contact.getId())).findFirst().orElse(null);
   }
 
   /**

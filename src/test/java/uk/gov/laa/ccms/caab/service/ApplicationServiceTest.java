@@ -2467,26 +2467,14 @@ class ApplicationServiceTest {
     applicationFormData.setContactNameId("401");
     applicationFormData.setProviderCaseReference("CaseRef123");
 
-    ProviderDetail providerDetail =
-        new ProviderDetail()
-            .id(1)
-            .name("Provider Name")
-            .contactNames(List.of(new ContactDetail().id(401).name("Contact Name")));
+    user.getProvider().name("Provider Name");
     ContactDetail feeEarner = new ContactDetail().id(201).name("Fee Earner Name");
     ContactDetail supervisor = new ContactDetail().id(301).name("Supervisor Name");
 
-    when(providerService.getProvider(user.getProvider().getId()))
-        .thenReturn(Mono.just(providerDetail));
-    when(providerService.getFeeEarnerByOfficeAndId(
-            providerDetail,
-            applicationFormData.getOfficeId(),
-            applicationFormData.getFeeEarnerId()))
-        .thenReturn(feeEarner);
-    when(providerService.getFeeEarnerByOfficeAndId(
-            providerDetail,
-            applicationFormData.getOfficeId(),
-            applicationFormData.getSupervisorId()))
-        .thenReturn(supervisor);
+    when(providerService.getOfficeFeeEarners(user.getProvider().getId(), 2))
+        .thenReturn(Mono.just(List.of(feeEarner, supervisor)));
+    when(providerService.getContacts(user.getProvider().getId()))
+        .thenReturn(Mono.just(List.of(new ContactDetail().id(401).name("Contact Name"))));
 
     when(caabApiClient.putApplication(eq(id), eq(user.getLoginId()), any(), eq("provider-details")))
         .thenReturn(Mono.empty());
@@ -2503,7 +2491,9 @@ class ApplicationServiceTest {
     ApplicationProviderDetails capturedProviderDetails = providerDetailsCaptor.getValue();
 
     assertNotNull(capturedProviderDetails);
-    assertEquals(providerDetail.getId(), capturedProviderDetails.getProvider().getId());
+    assertEquals(user.getProvider().getId(), capturedProviderDetails.getProvider().getId());
+    assertEquals("Provider Name", capturedProviderDetails.getProvider().getDisplayValue());
+    assertEquals("Contact Name", capturedProviderDetails.getProviderContact().getDisplayValue());
     assertEquals(applicationFormData.getOfficeId(), capturedProviderDetails.getOffice().getId());
     assertEquals(feeEarner.getId().toString(), capturedProviderDetails.getFeeEarner().getId());
     assertEquals(supervisor.getId().toString(), capturedProviderDetails.getSupervisor().getId());
@@ -2524,17 +2514,10 @@ class ApplicationServiceTest {
     applicationFormData.setContactNameId("401");
     applicationFormData.setProviderCaseReference("CaseRef123");
 
-    ProviderDetail providerDetail =
-        new ProviderDetail()
-            .id(1)
-            .name("Provider Name")
-            .contactNames(List.of(new ContactDetail().id(401).name("Contact Name")));
-
-    when(providerService.getProvider(user.getProvider().getId()))
-        .thenReturn(Mono.just(providerDetail));
-    when(providerService.getFeeEarnerByOfficeAndId(
-            eq(providerDetail), eq(applicationFormData.getOfficeId()), isNull()))
-        .thenReturn(null);
+    when(providerService.getOfficeFeeEarners(user.getProvider().getId(), 2))
+        .thenReturn(Mono.just(List.of(new ContactDetail().id(201).name("Fee Earner Name"))));
+    when(providerService.getContacts(user.getProvider().getId()))
+        .thenReturn(Mono.just(List.of(new ContactDetail().id(401).name("Contact Name"))));
 
     when(caabApiClient.putApplication(eq(id), eq(user.getLoginId()), any(), eq("provider-details")))
         .thenReturn(Mono.empty());

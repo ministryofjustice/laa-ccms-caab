@@ -1,12 +1,10 @@
 package uk.gov.laa.ccms.caab.service;
 
 import java.util.Collections;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.stream.Collectors;
-import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -114,45 +112,30 @@ public class ProviderService {
   }
 
   /**
-   * Fetches a list of fee earners for a specific office of a provider.
+   * Retrieves the fee earners at one office of a provider firm, ordered by name.
    *
-   * @param provider The Provider details.
-   * @param officeId The ID of the office to get fee earners from.
-   * @return List of contact details representing fee earners for the specified office.
+   * @param providerId The ID of the provider.
+   * @param officeId The ID of the office; with none there are no fee earners.
+   * @return A Mono containing the fee earners.
    */
-  public List<ContactDetail> getFeeEarnersByOffice(ProviderDetail provider, Integer officeId) {
-    return provider.getOffices() != null
-        ? provider.getOffices().stream()
-            .filter(officeDetail -> officeDetail.getId().equals(officeId))
-            .flatMap(
-                officeDetail ->
-                    officeDetail.getFeeEarners() != null
-                        ? officeDetail.getFeeEarners().stream()
-                        : Stream.empty())
-            .filter(contactDetail -> contactDetail.getName() != null)
-            .sorted(Comparator.comparing(ContactDetail::getName))
-            .collect(Collectors.toList())
-        : Collections.emptyList();
+  public Mono<List<ContactDetail>> getOfficeFeeEarners(Integer providerId, Integer officeId) {
+    if (officeId == null) {
+      return Mono.just(List.of());
+    }
+    return ebsApiClient
+        .getProviderOfficeFeeEarners(providerId, officeId)
+        .map(feeEarners -> Optional.ofNullable(feeEarners.getFeeEarners()).orElse(List.of()));
   }
 
   /**
-   * Fetches a list of fee earners for a specific office of a provider.
+   * Retrieves the contacts of a provider firm, ordered by name.
    *
-   * @param provider The Provider details.
-   * @param officeId The ID of the office to get the fee earners from.
-   * @param feeEarnerId The ID of the fee earner to get the fee earner from.
-   * @return List of contact details representing fee earners for the specified office.
+   * @param providerId The ID of the provider.
+   * @return A Mono containing the contacts.
    */
-  public ContactDetail getFeeEarnerByOfficeAndId(
-      final ProviderDetail provider, final Integer officeId, final Integer feeEarnerId) {
-
-    if (feeEarnerId == null) {
-      return null;
-    }
-
-    return getFeeEarnersByOffice(provider, officeId).stream()
-        .filter(fe -> feeEarnerId.equals(fe.getId()))
-        .findFirst()
-        .orElse(null);
+  public Mono<List<ContactDetail>> getContacts(Integer providerId) {
+    return ebsApiClient
+        .getProviderContacts(providerId)
+        .map(contacts -> Optional.ofNullable(contacts.getContacts()).orElse(List.of()));
   }
 }
