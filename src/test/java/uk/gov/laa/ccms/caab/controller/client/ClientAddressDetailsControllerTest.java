@@ -24,19 +24,22 @@ import static uk.gov.laa.ccms.caab.constants.SessionConstants.CREATE_CLIENT_ADDR
 
 import java.util.ArrayList;
 import java.util.List;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.mapstruct.factory.Mappers;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.beans.BeanWrapperImpl;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.validation.Errors;
+import org.springframework.validation.beanvalidation.LocalValidatorFactoryBean;
 import reactor.core.publisher.Mono;
 import uk.gov.laa.ccms.caab.bean.AddressLookupFlowData;
 import uk.gov.laa.ccms.caab.bean.AddressSearchFormData;
@@ -65,7 +68,7 @@ public class ClientAddressDetailsControllerTest {
 
   @Mock private AddressService addressService;
 
-  @InjectMocks private ClientAddressDetailsController clientAddressDetailsController;
+  private final LocalValidatorFactoryBean beanValidator = new LocalValidatorFactoryBean();
 
   private MockMvc mockMvc;
 
@@ -79,7 +82,17 @@ public class ClientAddressDetailsControllerTest {
 
   @BeforeEach
   public void setup() {
-    mockMvc = standaloneSetup(clientAddressDetailsController).build();
+    beanValidator.afterPropertiesSet();
+    mockMvc =
+        standaloneSetup(
+                new ClientAddressDetailsController(
+                    addressService,
+                    lookupService,
+                    clientAddressDetailsValidator,
+                    findAddressValidator,
+                    beanValidator))
+            .setValidator(beanValidator)
+            .build();
 
     basicDetails = new ClientFormDataBasicDetails();
     basicDetails.setVulnerableClient(false);
@@ -90,6 +103,11 @@ public class ClientAddressDetailsControllerTest {
 
     countryLookupDetail = new CommonLookupDetail();
     countryLookupDetail.addContentItem(new CommonLookupValueDetail());
+  }
+
+  @AfterEach
+  void closeValidator() {
+    beanValidator.close();
   }
 
   @Test
@@ -207,16 +225,7 @@ public class ClientAddressDetailsControllerTest {
     selected.setCounty("Canonical county");
     addressFlow.setSelectedAddress(selected);
     addressFlow.confirmSelectedAddress();
-    final ClientAddressResultDisplayMapper mapper =
-        Mappers.getMapper(ClientAddressResultDisplayMapper.class);
-    doAnswer(
-            invocation -> {
-              mapper.updateClientFormDataAddressDetails(
-                  invocation.getArgument(0), invocation.getArgument(1));
-              return null;
-            })
-        .when(addressService)
-        .updateClientFormDataAddressDetails(any(), any());
+    stubAddressMapping();
 
     this.mockMvc
         .perform(
@@ -235,6 +244,69 @@ public class ClientAddressDetailsControllerTest {
     assertEquals("Canonical line 2", clientFlowFormData.getAddressDetails().getAddressLine2());
     assertEquals("Canonical town", clientFlowFormData.getAddressDetails().getCityTown());
     assertEquals("Canonical county", clientFlowFormData.getAddressDetails().getCounty());
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "houseNameNumber, 35, true",
+    "houseNameNumber, 36, false",
+    "cityTown, 35, true",
+    "cityTown, 36, false",
+    "county, 35, true",
+    "county, 36, false",
+    "postcode, 15, true",
+    "postcode, 16, false"
+  })
+  void nextValidatesMappedLookupAddressWithoutPostedAddressFields(
+      String field, int length, boolean valid) throws Exception {
+    AddressResultRowDisplay selectedAddress = new AddressResultRowDisplay();
+    selectedAddress.setUprn("123");
+    selectedAddress.setHouseNameNumber("10");
+    selectedAddress.setAddressLine1("Example Street");
+    selectedAddress.setCityTown("Swansea");
+    selectedAddress.setPostcode("SA5 8AB");
+    selectedAddress.setCountry("GBR");
+    new BeanWrapperImpl(selectedAddress).setPropertyValue(field, "A".repeat(length));
+    AddressLookupFlowData<ClientFormDataAddressDetails> addressFlow =
+        new AddressLookupFlowData<>(CreateClientRegistrationInterceptor.owner(clientFlowFormData));
+    addressFlow.setSelectedAddress(selectedAddress);
+    addressFlow.confirmSelectedAddress();
+    stubAddressMapping();
+    if (!valid) {
+      when(lookupService.getCountries()).thenReturn(Mono.just(countryLookupDetail));
+    }
+
+    var result =
+        mockMvc.perform(
+            post("/application/client/details/address")
+                .sessionAttr(CLIENT_FLOW_FORM_DATA, clientFlowFormData)
+                .sessionAttr(CREATE_CLIENT_ADDRESS_FLOW, addressFlow)
+                .param("noFixedAbode", "false"));
+
+    if (valid) {
+      result
+          .andExpect(model().hasNoErrors())
+          .andExpect(status().is3xxRedirection())
+          .andExpect(redirectedUrl("/application/client/details/equal-opportunities-monitoring"));
+      assertSame(clientFlowFormData.getAddressDetails(), addressFlow.getAddressDetails());
+    } else {
+      result
+          .andExpect(status().isOk())
+          .andExpect(view().name("application/client/address-client-details"))
+          .andExpect(model().attributeHasFieldErrorCode("addressDetails", field, "Size"))
+          .andExpect(model().attribute("selectedAddress", selectedAddress))
+          .andExpect(model().attribute("addressFlow", addressFlow))
+          .andExpect(
+              model().attribute("manualEntryUrl", "/application/client/details/address/manual"));
+      assertNull(clientFlowFormData.getAddressDetails());
+    }
+
+    assertEquals(
+        "A".repeat(length),
+        new BeanWrapperImpl(addressFlow.getAddressDetails()).getPropertyValue(field));
+    assertSame(selectedAddress, addressFlow.getSelectedAddress());
+    assertEquals(AddressLookupFlowData.Step.CONFIRMED_ADDRESS, addressFlow.getStep());
+    verifyNoInteractions(clientAddressDetailsValidator, findAddressValidator);
   }
 
   @Test
@@ -256,6 +328,34 @@ public class ClientAddressDetailsControllerTest {
         .andExpect(view().name("application/client/address-client-details"));
 
     assertNull(clientFlowFormData.getAddressDetails());
+  }
+
+  @ParameterizedTest
+  @CsvSource({"true, false", "false, true"})
+  void exemptClientCanContinueWithoutValidatingTheSelectedLookupAddress(
+      boolean vulnerable, boolean noFixedAbode) throws Exception {
+    clientFlowFormData.getBasicDetails().setVulnerableClient(vulnerable);
+    AddressResultRowDisplay selectedAddress = new AddressResultRowDisplay();
+    selectedAddress.setUprn("123");
+    selectedAddress.setHouseNameNumber("A".repeat(36));
+    AddressLookupFlowData<ClientFormDataAddressDetails> addressFlow =
+        new AddressLookupFlowData<>(CreateClientRegistrationInterceptor.owner(clientFlowFormData));
+    addressFlow.setSelectedAddress(selectedAddress);
+    addressFlow.confirmSelectedAddress();
+
+    mockMvc
+        .perform(
+            post("/application/client/details/address")
+                .sessionAttr(CLIENT_FLOW_FORM_DATA, clientFlowFormData)
+                .sessionAttr(CREATE_CLIENT_ADDRESS_FLOW, addressFlow)
+                .param("noFixedAbode", Boolean.toString(noFixedAbode)))
+        .andExpect(status().is3xxRedirection())
+        .andExpect(redirectedUrl("/application/client/details/equal-opportunities-monitoring"));
+
+    assertNull(clientFlowFormData.getAddressDetails().getHouseNameNumber());
+    assertNull(addressFlow.getSelectedAddress());
+    assertEquals(AddressLookupFlowData.Step.SEARCH, addressFlow.getStep());
+    verifyNoInteractions(addressService, clientAddressDetailsValidator, findAddressValidator);
   }
 
   @Test
@@ -560,5 +660,18 @@ public class ClientAddressDetailsControllerTest {
         new AddressLookupFlowData<>(CreateClientRegistrationInterceptor.owner(clientFlowFormData));
     addressFlow.enterManualEntry(new ClientFormDataAddressDetails());
     return addressFlow;
+  }
+
+  private void stubAddressMapping() {
+    final ClientAddressResultDisplayMapper mapper =
+        Mappers.getMapper(ClientAddressResultDisplayMapper.class);
+    doAnswer(
+            invocation -> {
+              mapper.updateClientFormDataAddressDetails(
+                  invocation.getArgument(0), invocation.getArgument(1));
+              return null;
+            })
+        .when(addressService)
+        .updateClientFormDataAddressDetails(any(), any());
   }
 }

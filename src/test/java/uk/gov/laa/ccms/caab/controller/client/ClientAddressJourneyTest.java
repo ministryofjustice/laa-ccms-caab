@@ -26,6 +26,7 @@ import static uk.gov.laa.ccms.caab.constants.SessionConstants.CREATE_CLIENT_ADDR
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -40,6 +41,7 @@ import org.springframework.mock.web.MockServletContext;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultMatcher;
+import org.springframework.validation.beanvalidation.LocalValidatorFactoryBean;
 import org.springframework.web.context.support.GenericWebApplicationContext;
 import org.springframework.web.util.HtmlUtils;
 import org.springframework.web.util.UriComponentsBuilder;
@@ -82,6 +84,8 @@ class ClientAddressJourneyTest {
   @Mock private OrdinanceSurveyApiClient ordinanceSurveyApiClient;
   @Mock private LookupService lookupService;
 
+  private final LocalValidatorFactoryBean beanValidator = new LocalValidatorFactoryBean();
+
   private MockMvc mockMvc;
   private MockHttpSession session;
   private ClientFlowFormData clientFlowFormData;
@@ -89,6 +93,7 @@ class ClientAddressJourneyTest {
 
   @BeforeEach
   void setup() {
+    beanValidator.afterPropertiesSet();
     final AddressService addressService =
         new AddressService(
             ordinanceSurveyApiClient,
@@ -100,7 +105,8 @@ class ClientAddressJourneyTest {
                     addressService,
                     lookupService,
                     new ClientAddressDetailsValidator(),
-                    new FindAddressValidator()),
+                    new FindAddressValidator(),
+                    beanValidator),
                 new ClientAddressDetailsSearchController(
                     addressService, new AddressSearchValidator()),
                 new ClientContactDetailsController(
@@ -128,6 +134,7 @@ class ClientAddressJourneyTest {
                           }
                           return request;
                         }))
+            .setValidator(beanValidator)
             .setViewResolvers(templateViewResolver())
             .build();
 
@@ -143,6 +150,11 @@ class ClientAddressJourneyTest {
                 new CommonLookupDetail()
                     .addContentItem(
                         new CommonLookupValueDetail().code("GBR").description("United Kingdom"))));
+  }
+
+  @AfterEach
+  void closeValidator() {
+    beanValidator.close();
   }
 
   @ParameterizedTest
@@ -391,6 +403,151 @@ class ClientAddressJourneyTest {
     assertEquals(confirmedAddress, clientFlowFormData.getAddressDetails());
     assertSame(clientFlowFormData.getAddressDetails(), addressFlow.getAddressDetails());
     verify(ordinanceSurveyApiClient).getAddresses("SA5 8AB");
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "'', houseNameNumber",
+    "'/civil', houseNameNumber",
+    "'', cityTown",
+    "'/civil', cityTown"
+  })
+  void invalidLookupAddressCanBeCorrectedThroughManualEntry(
+      final String contextPath, final String invalidField) throws Exception {
+    supplyDefaultIdentity = false;
+    final String addressUrl = contextPath + ADDRESS_PATH;
+    final MvcResult initialPage =
+        mockMvc
+            .perform(
+                get(addressUrl)
+                    .contextPath(contextPath)
+                    .session(session)
+                    .param("registrationId", clientFlowFormData.getRegistrationId()))
+            .andExpect(status().isOk())
+            .andReturn();
+    final DeliveryPointAddress address = new DeliveryPointAddress();
+    address.setUprn("1001");
+    address.setBuildingNumber("10");
+    address.setThoroughfareName("Example Street");
+    address.setPostTown("Swansea");
+    address.setPostcode("SA5 8AB");
+    address.setAddress("10 Example Street, Swansea, SA5 8AB");
+    if ("houseNameNumber".equals(invalidField)) {
+      address.setBuildingName("A".repeat(36));
+    } else {
+      address.setPostTown("A".repeat(36));
+    }
+    final OrdinanceSurveyResult result = new OrdinanceSurveyResult();
+    result.setDeliveryPointAddress(address);
+    final OrdinanceSurveyResponse response = new OrdinanceSurveyResponse();
+    response.setResults(List.of(result));
+    when(ordinanceSurveyApiClient.getAddresses("SA5 8AB")).thenReturn(Mono.just(response));
+
+    final MvcResult search =
+        mockMvc
+            .perform(
+                post(addressUrl)
+                    .contextPath(contextPath)
+                    .session(session)
+                    .param("registrationId", hidden(initialPage, "registrationId"))
+                    .param("flowId", hidden(initialPage, "flowId"))
+                    .param("revision", hidden(initialPage, "revision"))
+                    .param("action", "find_address")
+                    .param("postcode", "SA5 8AB")
+                    .param("noFixedAbode", "false"))
+            .andExpect(status().is3xxRedirection())
+            .andExpect(redirectTo(addressUrl + "/search"))
+            .andReturn();
+    final MvcResult resultsPage =
+        mockMvc
+            .perform(
+                get(search.getResponse().getRedirectedUrl())
+                    .contextPath(contextPath)
+                    .session(session))
+            .andExpect(status().isOk())
+            .andReturn();
+    final MvcResult selection =
+        mockMvc
+            .perform(
+                post(addressUrl + "/search")
+                    .contextPath(contextPath)
+                    .session(session)
+                    .param("registrationId", hidden(resultsPage, "registrationId"))
+                    .param("flowId", hidden(resultsPage, "flowId"))
+                    .param("revision", hidden(resultsPage, "revision"))
+                    .param("uprn", "1001"))
+            .andExpect(status().is3xxRedirection())
+            .andExpect(redirectTo(addressUrl))
+            .andReturn();
+    final MvcResult confirmedPage =
+        mockMvc
+            .perform(
+                get(selection.getResponse().getRedirectedUrl())
+                    .contextPath(contextPath)
+                    .session(session))
+            .andExpect(status().isOk())
+            .andReturn();
+    final MvcResult invalidNext =
+        mockMvc
+            .perform(
+                post(addressUrl)
+                    .contextPath(contextPath)
+                    .session(session)
+                    .param("registrationId", hidden(confirmedPage, "registrationId"))
+                    .param("flowId", hidden(confirmedPage, "flowId"))
+                    .param("revision", hidden(confirmedPage, "revision"))
+                    .param("noFixedAbode", "false"))
+            .andExpect(status().isOk())
+            .andExpect(model().attributeHasFieldErrorCode("addressDetails", invalidField, "Size"))
+            .andExpect(content().string(containsString("href=\"#" + invalidField + "\"")))
+            .andReturn();
+    final AddressLookupFlowData<?> flow =
+        (AddressLookupFlowData<?>) session.getAttribute(CREATE_CLIENT_ADDRESS_FLOW);
+    assertNotNull(flow);
+    assertEquals(AddressLookupFlowData.Step.CONFIRMED_ADDRESS, flow.getStep());
+    assertNotNull(flow.getSelectedAddress());
+
+    final MvcResult manual =
+        mockMvc
+            .perform(
+                get(link(invalidNext, "Enter address manually"))
+                    .contextPath(contextPath)
+                    .session(session))
+            .andExpect(status().is3xxRedirection())
+            .andExpect(redirectTo(addressUrl))
+            .andReturn();
+    final MvcResult manualPage =
+        mockMvc
+            .perform(
+                get(manual.getResponse().getRedirectedUrl())
+                    .contextPath(contextPath)
+                    .session(session))
+            .andExpect(status().isOk())
+            .andReturn();
+    assertEquals(AddressLookupFlowData.Step.MANUAL_ENTRY, flow.getStep());
+    assertNull(flow.getSelectedAddress());
+
+    mockMvc
+        .perform(
+            post(addressUrl)
+                .contextPath(contextPath)
+                .session(session)
+                .param("registrationId", hidden(manualPage, "registrationId"))
+                .param("flowId", hidden(manualPage, "flowId"))
+                .param("revision", hidden(manualPage, "revision"))
+                .param("noFixedAbode", "false")
+                .param("country", "GBR")
+                .param("postcode", "sa58ab")
+                .param("addressLine1", "10 Example Street")
+                .param("cityTown", "Swansea"))
+        .andExpect(status().is3xxRedirection())
+        .andExpect(
+            redirectTo(contextPath + "/application/client/details/equal-opportunities-monitoring"));
+    assertEquals(AddressLookupFlowData.Source.MANUAL, flow.getSource());
+    assertEquals("10 Example Street", clientFlowFormData.getAddressDetails().getAddressLine1());
+    assertEquals("Swansea", clientFlowFormData.getAddressDetails().getCityTown());
+    assertEquals("SA5 8AB", clientFlowFormData.getAddressDetails().getPostcode());
+    assertSame(clientFlowFormData.getAddressDetails(), flow.getAddressDetails());
   }
 
   @ParameterizedTest
