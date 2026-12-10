@@ -34,6 +34,8 @@
         <fieldset class="govuk-fieldset" id="uprn" tabindex="-1"
                   th:attr="aria-describedby=${#fields.hasErrors('uprn')
                       ? 'address-results-hint uprn-error' : 'address-results-hint'}">
+          <legend class="govuk-fieldset__legend govuk-visually-hidden"
+                  th:text="#{application.generalDetails.correspondenceAddress.searchResults.whatIsTheCorrectAddress}"></legend>
           <div class="govuk-radios" data-module="govuk-radios">
             <div class="govuk-radios__item"
                  th:each="result, iter : ${addressSearchResults.content}">
