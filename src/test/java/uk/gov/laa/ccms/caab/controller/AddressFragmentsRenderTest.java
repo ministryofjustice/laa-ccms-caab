@@ -16,6 +16,7 @@ import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.context.support.ResourceBundleMessageSource;
 import org.springframework.mock.web.MockServletContext;
@@ -134,6 +135,119 @@ class AddressFragmentsRenderTest {
         .andExpect(
             content()
                 .string(containsString("aria-describedby=\"address-results-hint uprn-error\"")));
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "application, results, address-results-hint",
+    "amendments, results, address-results-hint",
+    "application, results-required-error, address-results-hint uprn-error",
+    "amendments, results-required-error, address-results-hint uprn-error"
+  })
+  void correspondenceAddressRadioGroupHasHiddenQuestionLegend(
+      final String caseContext, final String state, final String describedBy) throws Exception {
+    final String question = "What is the correct address for your client?";
+    final MvcResult result =
+        mockMvc
+            .perform(get("/test/correspondence-results/" + caseContext + "/" + state))
+            .andExpect(status().isOk())
+            .andExpect(
+                content()
+                    .string(
+                        matchesPattern(
+                            "(?s).*<fieldset(?=[^>]*id=\"uprn\")(?=[^>]*tabindex=\"-1\")"
+                                + "(?=[^>]*aria-describedby=\""
+                                + describedBy
+                                + "\")[^>]*>\\s*"
+                                + "<legend class=\"govuk-fieldset__legend govuk-visually-hidden\">"
+                                + "What is the correct address for your client\\?</legend>\\s*"
+                                + "<div class=\"govuk-radios\"[^>]*>.*")))
+            .andExpect(
+                content()
+                    .string(containsString("<h2 class=\"govuk-heading-m\">" + question + "</h2>")))
+            .andExpect(content().string(containsString("id=\"address-results-hint\"")))
+            .andExpect(content().string(containsString("id=\"correspondence-address-result-0\"")))
+            .andExpect(content().string(containsString("for=\"correspondence-address-result-0\"")))
+            .andReturn();
+
+    final String html = result.getResponse().getContentAsString();
+    assertEquals(
+        1,
+        html.split("<legend class=\"govuk-fieldset__legend govuk-visually-hidden\">", -1).length
+            - 1);
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "application, required-error, Please select an address",
+    "amendments, required-error, Please select an address",
+    "application, invalid-error, Please select an address from the results",
+    "amendments, invalid-error, Please select an address from the results"
+  })
+  void editClientAddressErrorsTargetFocusableRadioGroup(
+      final String caseContext, final String state, final String message) throws Exception {
+    final MvcResult result =
+        mockMvc
+            .perform(get("/test/edit-client-results/" + caseContext + "/" + state))
+            .andExpect(status().isOk())
+            .andExpect(
+                content()
+                    .string(
+                        matchesPattern("(?s).*<a[^>]*href=\"#uprn\"[^>]*>" + message + "</a>.*")))
+            .andExpect(
+                content()
+                    .string(
+                        matchesPattern(
+                            "(?s).*<span(?=[^>]*id=\"uprn-error\")"
+                                + "(?=[^>]*class=\"govuk-error-message\")[^>]*>"
+                                + message
+                                + "</span>.*")))
+            .andExpect(content().string(containsString("govuk-form-group--error")))
+            .andExpect(
+                content()
+                    .string(
+                        matchesPattern(
+                            "(?s).*<fieldset(?=[^>]*id=\"uprn\")(?=[^>]*tabindex=\"-1\")"
+                                + "(?=[^>]*aria-describedby=\"address-hint uprn-error\")[^>]*>.*")))
+            .andReturn();
+
+    final String html = result.getResponse().getContentAsString();
+    assertEquals(1, html.split("id=\"uprn\"", -1).length - 1);
+    assertEquals(1, html.split("id=\"uprn-error\"", -1).length - 1);
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"application", "amendments"})
+  void editClientAddressResultsRenderWithoutErrors(final String caseContext) throws Exception {
+    mockMvc
+        .perform(get("/test/edit-client-results/" + caseContext + "/results"))
+        .andExpect(status().isOk())
+        .andExpect(
+            content()
+                .string(
+                    matchesPattern(
+                        "(?s).*<fieldset(?=[^>]*id=\"uprn\")(?=[^>]*tabindex=\"-1\")"
+                            + "(?=[^>]*aria-describedby=\"address-hint\")[^>]*>.*")))
+        .andExpect(content().string(not(containsString("id=\"uprn-error\""))))
+        .andExpect(content().string(not(containsString("govuk-form-group--error"))))
+        .andExpect(content().string(not(containsString("id=\"error-summary-list\""))))
+        .andExpect(
+            content()
+                .string(
+                    matchesPattern(
+                        "(?s).*<input(?=[^>]*id=\"1001\")(?=[^>]*name=\"uprn\")"
+                            + "(?=[^>]*type=\"radio\")(?=[^>]*value=\"1001\")[^>]*>.*")))
+        .andExpect(
+            content()
+                .string(
+                    matchesPattern(
+                        "(?s).*<label[^>]*for=\"1001\"[^>]*>10 Example Street</label>.*")))
+        .andExpect(content().string(not(containsString(" checked"))))
+        .andExpect(
+            content()
+                .string(
+                    containsString(
+                        "action=\"/" + caseContext + "/sections/client/details/address/search\"")));
   }
 
   @Test
@@ -699,6 +813,33 @@ class AddressFragmentsRenderTest {
       addLayoutAttributes(model);
       model.addAttribute(BindingResult.MODEL_KEY_PREFIX + "addressSearch", bindingResult);
       return "application/sections/address-search-results";
+    }
+
+    @GetMapping("/test/edit-client-results/{caseContext}/{state}")
+    public String renderEditClientAddressResults(
+        @PathVariable final String caseContext,
+        @PathVariable final String state,
+        final Model model) {
+      final AddressResultRowDisplay result = new AddressResultRowDisplay();
+      result.setUprn("1001");
+      result.setFullAddress("10 Example Street");
+      final ResultsDisplay<AddressResultRowDisplay> results = new ResultsDisplay<>(List.of(result));
+      final AddressSearchFormData addressSearch = new AddressSearchFormData();
+      if ("invalid-error".equals(state)) {
+        addressSearch.setUprn("stale-uprn");
+      }
+      final BindingResult bindingResult =
+          new BeanPropertyBindingResult(addressSearch, "addressSearch");
+      if (!"results".equals(state)) {
+        new AddressSearchValidator().validateSelection(addressSearch, results, bindingResult);
+      }
+
+      model.addAttribute("caseContext", CaseContext.fromPathValue(caseContext));
+      model.addAttribute("addressSearch", addressSearch);
+      model.addAttribute("addressSearchResults", results);
+      addLayoutAttributes(model);
+      model.addAttribute(BindingResult.MODEL_KEY_PREFIX + "addressSearch", bindingResult);
+      return "application/sections/client-address-search-results";
     }
 
     private void populateConfirmedClientAddress(final ClientFormDataAddressDetails addressDetails) {
