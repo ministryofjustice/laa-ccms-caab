@@ -4,6 +4,7 @@ import static uk.gov.laa.ccms.caab.constants.SessionConstants.CLIENT_FLOW_FORM_D
 import static uk.gov.laa.ccms.caab.constants.SessionConstants.CREATE_CLIENT_ADDRESS_FLOW;
 
 import jakarta.servlet.http.HttpSession;
+import jakarta.validation.Validator;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.lang.Nullable;
@@ -11,6 +12,7 @@ import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.validation.BindingResult;
 import org.springframework.validation.annotation.Validated;
+import org.springframework.validation.beanvalidation.SpringValidatorAdapter;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -47,6 +49,8 @@ public class ClientAddressDetailsController {
   private final ClientAddressDetailsValidator clientAddressDetailsValidator;
 
   private final FindAddressValidator findAddressValidator;
+
+  private final Validator beanValidator;
 
   private static final String ACTION_FIND_ADDRESS = "find_address";
   private static final String ADDRESS_URL = "/application/client/details/address";
@@ -181,6 +185,8 @@ public class ClientAddressDetailsController {
         } else {
           addressService.updateClientFormDataAddressDetails(
               addressDetails, addressFlow.getSelectedAddress());
+          // @Validated runs before the disabled address fields are restored from the lookup.
+          new SpringValidatorAdapter(beanValidator).validate(addressDetails, bindingResult);
         }
       } else if (addressExempt) {
         clearAddressFields(addressDetails);
