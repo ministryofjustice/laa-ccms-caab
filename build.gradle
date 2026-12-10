@@ -215,11 +215,9 @@ tasks.withType(Checkstyle).configureEach {
  * Automatically installs the git pre-commit hook to run secret checks and spotlessApply.
  */
 tasks.register('installGitHooks', Copy) {
+    onlyIf { rootProject.file('.git').isDirectory() }
     from "scripts/pre-commit"
-    into(providers.exec {
-        workingDir rootProject.rootDir
-        commandLine 'git', 'rev-parse', '--git-path', 'hooks'
-    }.standardOutput.asText.map { it.trim() })
+    into "${rootProject.rootDir}/.git/hooks"
 
     // Gradle 9.x replacement for fileMode
     filePermissions {
