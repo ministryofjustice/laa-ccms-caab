@@ -94,6 +94,9 @@ public class SessionConstants {
   /** Session attribute used to keep track of the current case. */
   public static final String CASE = "case";
 
+  /** Case/provider-scoped snapshot displayed by the outcome summary and its print view. */
+  public static final String OUTCOME_SUMMARY = "outcomeSummary";
+
   /**
    * Session attribute used to keep track of the Case Reference Number, used for case summary page.
    */
@@ -104,6 +107,9 @@ public class SessionConstants {
 
   /** Session attribute used to keep track of the application. */
   public static final String APPLICATION = "caseApplication";
+
+  /** The application of the means reassessment under way, held only while that journey is. */
+  public static final String MEANS_REASSESSMENT_APPLICATION = "meansReassessmentApplication";
 
   /** Session attribute used to keep track of the application details for submission. */
   public static final String APPLICATION_DETAILS = "applicationDetails";
@@ -141,6 +147,9 @@ public class SessionConstants {
 
   /** Isolated draft for adding an individual to an award. */
   public static final String INDIVIDUAL_LIABLE_PARTY_FLOW = "individualLiablePartyFlow";
+
+  /** Isolated draft for searching for, or creating, an organisation to add to an award. */
+  public static final String ORGANISATION_LIABLE_PARTY_FLOW = "organisationLiablePartyFlow";
 
   /** Session attribute used to keep track of the costs associated with the application. */
   public static final String APPLICATION_COSTS = "costs";
@@ -284,9 +293,10 @@ public class SessionConstants {
   public static final String APPLICATION_SECTIONS_BACK_URL = "applicationSectionsBackUrl";
 
   /**
-   * Session attribute holding, per case and award, the real EBS ids of opponents created and linked
-   * via the party list. The CAAB API gives such opponents a synthetic EBS id, so these are needed
-   * to recognise them as already added.
+   * Session attribute holding, per case and award, the EBS ids of party-list opponents whose
+   * submission is in flight, so that a concurrent submission cannot add the same party twice.
+   * Whether a party shows as already added comes from the award's own links, not from this
+   * attribute.
    */
   public static final String CREATED_LIABLE_PARTY_EBS_IDS = "createdLiablePartyEbsIds";
 }

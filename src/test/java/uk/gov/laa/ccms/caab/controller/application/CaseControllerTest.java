@@ -881,6 +881,48 @@ class CaseControllerTest {
     }
 
     @Test
+    @DisplayName("Case overview shows a pending EBS cost increase as requested, not granted")
+    void caseOverviewShowsPendingCostIncreaseAsRequested() throws Exception {
+      final ApplicationDetail ebsCase =
+          getEbsCase("300001755637", 1, "ref", "client", "smith", "clientRef", true, 2, "4");
+      ebsCase.setStatus(new StringDisplayValue().id("APPL").displayValue("Live"));
+      ebsCase.setCategoryOfLaw(new StringDisplayValue().id("FAMILY").displayValue("Family"));
+      ebsCase.setApplicationType(
+          new ApplicationType().id("SUBDP").displayValue("Substantive Devolved Powers"));
+      ebsCase.setAmendmentProceedingsInEbs(
+          List.of(
+              new ProceedingDetail()
+                  .id(2)
+                  .proceedingType(new StringDisplayValue().id("P1").displayValue("Proceeding"))
+                  .matterType(new StringDisplayValue().id("M").displayValue("Matter"))
+                  .levelOfService(new StringDisplayValue().id("L").displayValue("Full"))
+                  .clientInvolvement(new StringDisplayValue().id("A").displayValue("Applicant"))
+                  .status(new StringDisplayValue().id("DRAFT").displayValue("Draft"))));
+      ebsCase
+          .getCosts()
+          .grantedCostLimitation(new BigDecimal("2250"))
+          .requestedCostLimitation(new BigDecimal("25000"));
+
+      final String html =
+          renderedMockMvc()
+              .perform(
+                  get("/case/overview")
+                      .sessionAttr(USER_DETAILS, user)
+                      .sessionAttr(CASE, ebsCase)
+                      .sessionAttr(SEARCH_URL, returnUrl))
+              .andExpect(status().isOk())
+              .andReturn()
+              .getResponse()
+              .getContentAsString()
+              .replaceAll("\\s+", " ");
+
+      assertThat(html)
+          .containsPattern("id=\"cost-limit-value\">\\D*2,250\\.00<")
+          .containsPattern("id=\"requested-amount-value\">\\D*25,000\\.00<")
+          .doesNotContain("Granted amount");
+    }
+
+    @Test
     @DisplayName("Case overview screen sets amendments details from TDS")
     public void caseOverviewSetsTdsAmendments() {
       final String selectedCaseRef = "2";

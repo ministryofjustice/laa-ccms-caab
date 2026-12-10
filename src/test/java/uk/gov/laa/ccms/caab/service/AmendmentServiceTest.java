@@ -11,6 +11,7 @@ import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static uk.gov.laa.ccms.caab.constants.ApplicationConstants.APP_TYPE_EXCEPTIONAL_CASE_FUNDING;
 import static uk.gov.laa.ccms.caab.constants.ApplicationConstants.APP_TYPE_SUBSTANTIVE;
@@ -102,6 +103,9 @@ class AmendmentServiceTest {
     lenient()
         .when(evidenceService.getEvidenceDocumentsForCase(any(), any()))
         .thenReturn(Mono.just(new EvidenceDocumentDetails()));
+    lenient()
+        .when(evidenceService.getRegisteredDocumentsForSubmission(any(), any(), any()))
+        .thenReturn(Mono.just(List.of()));
   }
 
   @Nested
@@ -124,15 +128,19 @@ class AmendmentServiceTest {
     void shouldAttachAmendmentDocuments() {
       // Given
       final String caseRef = "300001407940";
-      final EvidenceDocumentDetails amendmentDocuments =
+      final EvidenceDocumentDetails pendingDocuments =
           new EvidenceDocumentDetails().addContentItem(new BaseEvidenceDocumentDetail().id(55));
+      final List<BaseEvidenceDocumentDetail> registeredDocuments =
+          List.of(new BaseEvidenceDocumentDetail().id(55).registeredDocumentId("REG-55"));
 
       when(assessmentService.getAssessments(any(), any(), any()))
           .thenReturn(Mono.just(new AssessmentDetails().content(List.of())));
       when(evidenceService.getEvidenceDocumentsForCase(eq(caseRef), eq(CcmsModule.AMENDMENT)))
-          .thenReturn(Mono.just(amendmentDocuments));
+          .thenReturn(Mono.just(pendingDocuments));
       when(evidenceService.uploadAndUpdateDocuments(any(), eq(caseRef), eq(null), any()))
           .thenReturn(Mono.empty());
+      when(evidenceService.getRegisteredDocumentsForSubmission("77", caseRef, CcmsModule.AMENDMENT))
+          .thenReturn(Mono.just(registeredDocuments));
       when(soaApplicationMapper.toCaseDetail(any())).thenReturn(new CaseDetail());
       when(soaApiClient.updateCase(any(), any(), any(), eq("LegalAmendment")))
           .thenReturn(Mono.just(new CaseTransactionResponse().transactionId("TX-1")));
@@ -143,14 +151,42 @@ class AmendmentServiceTest {
       final String transactionId = amendmentService.submitAmendment(amendment(caseRef), user);
 
       // Then
-      verify(evidenceService).registerPreviouslyUploadedDocuments(amendmentDocuments, user);
-      verify(evidenceService).uploadAndUpdateDocuments(amendmentDocuments, caseRef, null, user);
+      verify(evidenceService).registerPreviouslyUploadedDocuments(pendingDocuments, user);
+      verify(evidenceService).uploadAndUpdateDocuments(pendingDocuments, caseRef, null, user);
 
       final ArgumentCaptor<CaseMappingContext> contextCaptor =
           ArgumentCaptor.forClass(CaseMappingContext.class);
       verify(soaApplicationMapper).toCaseDetail(contextCaptor.capture());
-      assertThat(contextCaptor.getValue().getCaseDocs()).isEqualTo(amendmentDocuments.getContent());
+      assertThat(contextCaptor.getValue().getCaseDocs()).isEqualTo(registeredDocuments);
       assertThat(transactionId).isEqualTo("TX-1");
+    }
+
+    @Test
+    @DisplayName("Should attach documents that were transferred before this submission")
+    void shouldAttachAlreadyTransferredDocuments() {
+      // Given - nothing pending, e.g. a retry after the upload succeeded but the update failed
+      final String caseRef = "300001407940";
+      final List<BaseEvidenceDocumentDetail> registeredDocuments =
+          List.of(new BaseEvidenceDocumentDetail().id(55).registeredDocumentId("REG-55"));
+
+      when(assessmentService.getAssessments(any(), any(), any()))
+          .thenReturn(Mono.just(new AssessmentDetails().content(List.of())));
+      when(evidenceService.getRegisteredDocumentsForSubmission("77", caseRef, CcmsModule.AMENDMENT))
+          .thenReturn(Mono.just(registeredDocuments));
+      when(soaApplicationMapper.toCaseDetail(any())).thenReturn(new CaseDetail());
+      when(soaApiClient.updateCase(any(), any(), any(), eq("LegalAmendment")))
+          .thenReturn(Mono.just(new CaseTransactionResponse().transactionId("TX-3")));
+
+      // When
+      amendmentService.submitAmendment(amendment(caseRef), user());
+
+      // Then
+      verify(evidenceService, never()).uploadAndUpdateDocuments(any(), any(), any(), any());
+
+      final ArgumentCaptor<CaseMappingContext> contextCaptor =
+          ArgumentCaptor.forClass(CaseMappingContext.class);
+      verify(soaApplicationMapper).toCaseDetail(contextCaptor.capture());
+      assertThat(contextCaptor.getValue().getCaseDocs()).isEqualTo(registeredDocuments);
     }
 
     @Test
@@ -635,9 +671,9 @@ class AmendmentServiceTest {
     }
 
     @Test
-    @DisplayName("Should register, upload and attach amendment documents on submit")
-    void shouldRegisterUploadAndAttachAmendmentDocuments() {
-      // Given
+    @DisplayName("Should leave pending amendment documents for the full amendment")
+    void shouldNotAttachDocumentsToQuickAmendment() {
+      // Given - documents uploaded to a full amendment draft on the same case are still pending
       AddressFormData addressFormData = new AddressFormData();
       addressFormData.setAddressLine1("Line 1");
 
@@ -648,16 +684,9 @@ class AmendmentServiceTest {
       ApplicationDetail caseDetail = buildFullApplicationDetail();
       caseDetail.setCaseReferenceNumber(caseRef);
 
-      EvidenceDocumentDetails amendmentDocuments =
-          new EvidenceDocumentDetails().addContentItem(new BaseEvidenceDocumentDetail().id(55));
-
       when(applicationService.getCase(any(), anyLong(), any())).thenReturn(caseDetail);
       when(applicationService.getTdsApplicationSummary(eq(caseRef), eq(userDetails)))
           .thenReturn(new BaseApplicationDetail().caseReferenceNumber(caseRef));
-      when(evidenceService.getEvidenceDocumentsForCase(eq(caseRef), eq(CcmsModule.AMENDMENT)))
-          .thenReturn(Mono.just(amendmentDocuments));
-      when(evidenceService.uploadAndUpdateDocuments(any(), eq(caseRef), eq(null), eq(userDetails)))
-          .thenReturn(Mono.empty());
       when(soaApplicationMapper.toCaseDetail(any())).thenReturn(new CaseDetail());
       when(soaApiClient.updateCase(any(), any(), any(), any()))
           .thenReturn(Mono.just(new CaseTransactionResponse().transactionId("12345")));
@@ -667,14 +696,12 @@ class AmendmentServiceTest {
           addressFormData, caseRef, userDetails);
 
       // Then
-      verify(evidenceService).registerPreviouslyUploadedDocuments(amendmentDocuments, userDetails);
-      verify(evidenceService)
-          .uploadAndUpdateDocuments(amendmentDocuments, caseRef, null, userDetails);
+      verifyNoInteractions(evidenceService);
 
       ArgumentCaptor<CaseMappingContext> contextCaptor =
           ArgumentCaptor.forClass(CaseMappingContext.class);
       verify(soaApplicationMapper).toCaseDetail(contextCaptor.capture());
-      assertThat(contextCaptor.getValue().getCaseDocs()).isEqualTo(amendmentDocuments.getContent());
+      assertThat(contextCaptor.getValue().getCaseDocs()).isEmpty();
     }
   }
 

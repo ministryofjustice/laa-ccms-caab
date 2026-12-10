@@ -9,50 +9,28 @@ helps automate the creation of frontend static resources when new versions of fr
 have been released, and to compile the projects own style sheets into a minified format for better
 browser performance for the end user.
 
-### Prerequisites
+### Rebuild with npm
 
-In order to download/recompile frontend static resources, you will need to have `npm` installed.
-It will also be used to download the dev dependencies required to compile the various resources.
-
-With `npm` installed on your machine, you will need to ensure you have `gulp` installed on your
-system globally rather than at project level.
+Use a current Node.js LTS release with npm. From the project root, install the locked dev
+dependencies and run the project's local Gulp task. No global installation of Gulp is needed.
 
 ```sh
-npm install -g gulp-cli
+npm ci
+npm run build:frontend
 ```
 
-Check this has installed by checking the version.
+The task compiles the stylesheets into `src/main/resources/static/ccms` and copies vendor
+files into `src/main/resources/static/assets`. Review and commit the regenerated files with
+the dependency update. MoJ Frontend 12 uses the GOV.UK Sass configuration, so `moj.scss`
+configures GOV.UK before loading MoJ to keep asset URLs under `/civil/assets/`.
 
-```shell
-gulp --version
-```
+### Rebuild with Gradle
 
-Next download the dev dependencies for this project.
+Alternatively, run the Gradle task, which runs `npm ci` and then the same build:
 
 ```sh
-# Whilst in the project directory
-npm install
-```
-
-### Gulp tasks and recreating the frontend resources
-
-Recreating the frontend resources can be done by just running gulp.
-
-There is just one task defined in `gulpfile.js` called `default`. When that task runs,
-it will re-compile all the `.scss` files within the project into minified stylesheets, which are
-then stored in `src/main/resources/static/ccms`.
-
-This is also applied for GovUK and MoJ assets to ensure assets are correctly referenced using
-the application context root `/civil`.
-
-To run the default task, you can just run gulp without any additional parameters:
-```shell
-# Whilst in the project directory
-gulp
-```
-
-Alternatively, you can run the Gradle task:
-
-```shell
 ./gradlew buildFrontend
 ```
+
+If Gradle reports `A problem occurred starting process 'command 'npm''` but `npm --version`
+works in the same terminal, try a fresh Gradle daemon with `./gradlew buildFrontend --no-daemon`.

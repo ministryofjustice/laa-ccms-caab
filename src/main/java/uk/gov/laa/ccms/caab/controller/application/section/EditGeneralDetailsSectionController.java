@@ -25,6 +25,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Pageable;
 import org.springframework.lang.Nullable;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.util.StringUtils;
@@ -73,7 +74,7 @@ import uk.gov.laa.ccms.caab.util.PaginationUtil;
 import uk.gov.laa.ccms.caab.util.UkPostcode;
 import uk.gov.laa.ccms.caab.util.UserRoleUtil;
 import uk.gov.laa.ccms.data.model.CaseStatusLookupDetail;
-import uk.gov.laa.ccms.data.model.ProviderDetail;
+import uk.gov.laa.ccms.data.model.ContactDetail;
 import uk.gov.laa.ccms.data.model.UserDetail;
 
 /** Controller for the application's general details section. */
@@ -495,10 +496,12 @@ public class EditGeneralDetailsSectionController {
   public String removeLinkedCasePost(
       @PathVariable("linked-case-id") final String linkedCaseId,
       @PathVariable final CaseContext caseContext,
+      @SessionAttribute(APPLICATION_ID) final String applicationId,
       @SessionAttribute(USER_DETAILS) final UserDetail user) {
 
     log.info(
         "Removing linked-case to remove with id: {} caseContext: {}", linkedCaseId, caseContext);
+    requireLinkedCaseOfOpenApplication(applicationId, linkedCaseId);
     applicationService.removeLinkedCase(linkedCaseId, user);
 
     return "redirect:/%s/sections/linked-cases".formatted(caseContext.getPathValue());
@@ -552,6 +555,7 @@ public class EditGeneralDetailsSectionController {
   public String confirmLinkedCasePost(
       @PathVariable("linked-case-id") final String linkedCaseId,
       @PathVariable final CaseContext caseContext,
+      @SessionAttribute(APPLICATION_ID) final String applicationId,
       @SessionAttribute(USER_DETAILS) final UserDetail user,
       @ModelAttribute("currentLinkedCase") final LinkedCaseResultRowDisplay linkedCase,
       final BindingResult bindingResult,
@@ -567,6 +571,7 @@ public class EditGeneralDetailsSectionController {
       return "application/sections/application-linked-case-confirm";
     }
 
+    requireLinkedCaseOfOpenApplication(applicationId, linkedCaseId);
     applicationService.updateLinkedCase(linkedCaseId, linkedCase, user);
 
     return "redirect:/%s/sections/linked-cases".formatted(caseContext.getPathValue());
@@ -785,18 +790,18 @@ public class EditGeneralDetailsSectionController {
    * @param model the Spring Model to pass attributes for dropdowns and additional data
    */
   private void populateLinkedCasesSearchDropdowns(final UserDetail user, final Model model) {
-    final Tuple2<ProviderDetail, CaseStatusLookupDetail> combinedResults =
+    final Tuple2<List<ContactDetail>, CaseStatusLookupDetail> combinedResults =
         Optional.ofNullable(
                 Mono.zip(
-                        providerService.getProvider(user.getProvider().getId()),
+                        providerService.getFeeEarners(user.getProvider().getId()),
                         lookupService.getCaseStatusValues())
                     .block())
             .orElseThrow(() -> new CaabApplicationException("Failed to retrieve lookup data"));
 
-    final ProviderDetail providerDetail = combinedResults.getT1();
+    final List<ContactDetail> feeEarners = combinedResults.getT1();
     final CaseStatusLookupDetail caseStatusLookupDetail = combinedResults.getT2();
 
-    model.addAttribute("feeEarners", providerService.getAllFeeEarners(providerDetail));
+    model.addAttribute("feeEarners", feeEarners);
     model.addAttribute("offices", user.getProvider().getOffices());
     model.addAttribute("statuses", caseStatusLookupDetail.getContent());
 
@@ -804,7 +809,22 @@ public class EditGeneralDetailsSectionController {
         .addDropdown("Status", lookupService.getCommonValues(COMMON_VALUE_APPLICATION_STATUS))
         .build();
 
-    model.addAttribute("feeEarners", providerService.getAllFeeEarners(providerDetail));
+    model.addAttribute("feeEarners", feeEarners);
     model.addAttribute("offices", user.getProvider().getOffices());
+  }
+
+  private void requireLinkedCaseOfOpenApplication(
+      final String applicationId, final String linkedCaseId) {
+    final ResultsDisplay<LinkedCaseResultRowDisplay> linkedCases =
+        applicationService.getLinkedCases(applicationId);
+    final boolean belongs =
+        linkedCases != null
+            && linkedCases.getContent() != null
+            && linkedCases.getContent().stream()
+                .anyMatch(lc -> String.valueOf(lc.getId()).equals(linkedCaseId));
+    if (!belongs) {
+      throw new AccessDeniedException(
+          "Linked case %s is not part of the open application".formatted(linkedCaseId));
+    }
   }
 }

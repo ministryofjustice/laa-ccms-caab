@@ -17,6 +17,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
@@ -246,6 +247,91 @@ class CaseOutcomeLiablePartiesTest {
 
   @ParameterizedTest
   @ValueSource(strings = {"cost-award", "financial-award", "land", "asset"})
+  void createsOrganisationThroughTheAtomicAwardEndpoint(String path) {
+    final var outcome = outcome();
+    stubOutcome(outcome);
+    final var organisation = new uk.gov.laa.ccms.caab.bean.opponent.OrganisationOpponentFormData();
+    organisation.setOrganisationName("Test Valley Borough Council");
+    organisation.setOrganisationType("LA");
+    organisation.setShared(true);
+    organisation.setPartyId("ORG-1");
+    organisation.setRelationshipToCase("OPP");
+    organisation.setRelationshipToClient("OTHER");
+    organisation.setCity("Andover");
+    final var captor = org.mockito.ArgumentCaptor.forClass(OpponentDetail.class);
+    when(caabApiClient.createAwardLiableParty(
+            org.mockito.ArgumentMatchers.eq(42),
+            org.mockito.ArgumentMatchers.eq(award(outcome, path).getAwardType()),
+            org.mockito.ArgumentMatchers.eq(7),
+            org.mockito.ArgumentMatchers.eq("user1"),
+            captor.capture()))
+        .thenReturn(Mono.empty());
+
+    service.createOrganisationLiableParty("300000001", 123, path, 7, "user1", organisation);
+
+    final var payload = captor.getValue();
+    assertThat(payload.getType()).isEqualTo("Organisation");
+    assertThat(payload.getOrganisationName()).isEqualTo("Test Valley Borough Council");
+    assertThat(payload.getOrganisationType()).isEqualTo("LA");
+    assertThat(payload.getSharedInd()).isTrue();
+    assertThat(payload.getEbsId()).isEqualTo("ORG-1");
+    assertThat(payload.getRelationshipToCase()).isEqualTo("OPP");
+    assertThat(payload.getRelationshipToClient()).isEqualTo("OTHER");
+    assertThat(payload.getAddress().getCity()).isEqualTo("Andover");
+    verifyNoInteractions(lookupService, liablePartiesDisplayMapper);
+  }
+
+  @Test
+  void creatingAnOrganisationOnAnUnknownAwardDoesNotCallAnyWriteApi() {
+    stubOutcome(outcome());
+    assertThatThrownBy(
+            () ->
+                service.createOrganisationLiableParty(
+                    "300000001",
+                    123,
+                    "land",
+                    999,
+                    "user1",
+                    new uk.gov.laa.ccms.caab.bean.opponent.OrganisationOpponentFormData()))
+        .isInstanceOf(CaabApplicationException.class);
+    verifyNoInteractions(caabApiClient, opponentMapper);
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "ORGANISATION,true,ORG-1,,true",
+    "Organisation,true,,ORG-1,true",
+    "Organisation,false,ORG-1,,false",
+    "Individual,true,ORG-1,,false",
+    "Organisation,true,ORG-2,,false"
+  })
+  void detectsSharedOrganisationsAlreadyLinkedToTheAward(
+      String type, boolean shared, String ebsId, String partyId, boolean expected) {
+    stubOutcome(linkedOutcome());
+    when(caabApiClient.getAwardLiableParties(42, "LAND", 7))
+        .thenReturn(
+            Mono.just(
+                List.of(
+                    new OpponentDetail()
+                        .id(11)
+                        .type(type)
+                        .sharedInd(shared)
+                        .ebsId(ebsId)
+                        .partyId(partyId))));
+
+    assertThat(service.hasSharedOrganisationLiableParty("300000001", 123, "land", 7, "ORG-1"))
+        .isEqualTo(expected);
+  }
+
+  @Test
+  void blankPartyIdIsNeverTreatedAsAlreadyLinked() {
+    assertThat(service.hasSharedOrganisationLiableParty("300000001", 123, "land", 7, " "))
+        .isFalse();
+    verifyNoInteractions(caabApiClient);
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"cost-award", "financial-award", "land", "asset"})
   void validatesPartyAwardWithoutLoadingPartiesOrLookups(String path) {
     stubOutcome(outcome());
 
@@ -461,16 +547,11 @@ class CaseOutcomeLiablePartiesTest {
   class AddLiablePartiesTests {
 
     @Test
-    void doesNothingWhenNoOpponentIdsSupplied() {
-      service.addLiableParties(
-          "300000001", 123, "land", 7, List.of(), List.of(), "login", opponent -> {});
+    void doesNothingWhenNoOpponentsSupplied() {
+      service.addLiableParties("300000001", 123, "land", 7, List.of(), "login");
       verifyNoInteractions(caabApiClient);
 
-      service.addLiableParties(
-          "300000001", 123, "land", 7, null, List.of(), "login", opponent -> {});
-      verifyNoInteractions(caabApiClient);
-
-      service.addLiableParties("300000001", 123, "land", 7, null, null, "login", opponent -> {});
+      service.addLiableParties("300000001", 123, "land", 7, null, "login");
       verifyNoInteractions(caabApiClient);
     }
 
@@ -481,34 +562,51 @@ class CaseOutcomeLiablePartiesTest {
       when(caabApiClient.createAwardLiableParty(42, "LAND", 7, "login", newOpponent))
           .thenReturn(Mono.empty());
 
-      service.addLiableParties(
-          "300000001", 123, "land", 7, List.of(), List.of(newOpponent), "login", opponent -> {});
+      service.addLiableParties("300000001", 123, "land", 7, List.of(newOpponent), "login");
 
       verify(caabApiClient).createAwardLiableParty(42, "LAND", 7, "login", newOpponent);
       verifyNoMoreInteractions(caabApiClient);
     }
 
     @Test
-    void linksExistingOpponentsAndCreatesNewOpponentsInTheSameCall() {
+    void clearsTheCaabIdBeforeSubmittingAnExistingCandidateSoItIsNeverTreatedAsALinkRequest() {
+      // The candidate's id is application-scoped, not case-outcome-scoped, so it must never be
+      // sent to the create-or-reuse endpoint, which rejects any non-null id.
       stubOutcome(outcome());
-      final OpponentDetail newOpponent = new OpponentDetail().ebsId("61700985").type("INDIVIDUAL");
-      when(caabApiClient.addAwardLiableParty(42, "LAND", 7, 11, "login")).thenReturn(Mono.empty());
-      when(caabApiClient.createAwardLiableParty(42, "LAND", 7, "login", newOpponent))
+      final OpponentDetail candidate =
+          new OpponentDetail().id(11).ebsId("EBS-1").type("INDIVIDUAL");
+      final OpponentDetail expectedSubmission =
+          new OpponentDetail().ebsId("EBS-1").type("INDIVIDUAL");
+      when(caabApiClient.createAwardLiableParty(42, "LAND", 7, "login", expectedSubmission))
           .thenReturn(Mono.empty());
 
-      final List<OpponentDetail> created = new java.util.ArrayList<>();
+      service.addLiableParties("300000001", 123, "land", 7, List.of(candidate), "login");
 
-      service.addLiableParties(
-          "300000001", 123, "land", 7, List.of(11), List.of(newOpponent), "login", created::add);
+      verify(caabApiClient).createAwardLiableParty(42, "LAND", 7, "login", expectedSubmission);
+      verifyNoMoreInteractions(caabApiClient);
+      // The original candidate, as held elsewhere in the session, is left untouched.
+      assertThat(candidate.getId()).isEqualTo(11);
+    }
 
-      assertThat(created).containsExactly(newOpponent);
-      verify(caabApiClient).addAwardLiableParty(42, "LAND", 7, 11, "login");
-      verify(caabApiClient).createAwardLiableParty(42, "LAND", 7, "login", newOpponent);
+    @Test
+    void submitsEveryCandidateOneAtATime() {
+      stubOutcome(outcome());
+      final OpponentDetail existing = new OpponentDetail().id(11).ebsId("EBS-1").type("INDIVIDUAL");
+      final OpponentDetail brandNew = new OpponentDetail().ebsId("61700985").type("INDIVIDUAL");
+      when(caabApiClient.createAwardLiableParty(
+              eq(42), eq("LAND"), eq(7), eq("login"), any(OpponentDetail.class)))
+          .thenReturn(Mono.empty());
+
+      service.addLiableParties("300000001", 123, "land", 7, List.of(existing, brandNew), "login");
+
+      verify(caabApiClient, org.mockito.Mockito.times(2))
+          .createAwardLiableParty(
+              eq(42), eq("LAND"), eq(7), eq("login"), any(OpponentDetail.class));
       verifyNoMoreInteractions(caabApiClient);
     }
 
     @Test
-    void newOpponentCreationFailurePropagates() {
+    void opponentSubmissionFailurePropagates() {
       stubOutcome(outcome());
       final OpponentDetail newOpponent = new OpponentDetail().ebsId("61700985").type("INDIVIDUAL");
       final CaabApiClientException failure = new CaabApiClientException("502 Bad Gateway");
@@ -518,24 +616,17 @@ class CaseOutcomeLiablePartiesTest {
       assertThatThrownBy(
               () ->
                   service.addLiableParties(
-                      "300000001",
-                      123,
-                      "land",
-                      7,
-                      List.of(),
-                      List.of(newOpponent),
-                      "login",
-                      opponent -> {}))
+                      "300000001", 123, "land", 7, List.of(newOpponent), "login"))
           .isSameAs(failure);
     }
 
     @Test
     void missingCaseOutcomeSurfacesAnError() {
       doReturn(Optional.empty()).when(service).getCaseOutcome("300000001", 123);
+      final OpponentDetail opponent = new OpponentDetail().id(11).ebsId("EBS-1");
       assertThatThrownBy(
               () ->
-                  service.addLiableParties(
-                      "300000001", 123, "land", 7, List.of(11), List.of(), "login", opponent -> {}))
+                  service.addLiableParties("300000001", 123, "land", 7, List.of(opponent), "login"))
           .isInstanceOf(IllegalStateException.class)
           .hasMessageContaining("No case outcome exists");
       verifyNoInteractions(caabApiClient);
@@ -544,161 +635,61 @@ class CaseOutcomeLiablePartiesTest {
     @Test
     void rejectsUnsupportedAwardPath() {
       stubOutcome(outcome());
+      final OpponentDetail opponent = new OpponentDetail().id(11).ebsId("EBS-1");
       assertThatThrownBy(
               () ->
                   service.addLiableParties(
-                      "300000001",
-                      123,
-                      "unsupported",
-                      7,
-                      List.of(11),
-                      List.of(),
-                      "login",
-                      opponent -> {}))
+                      "300000001", 123, "unsupported", 7, List.of(opponent), "login"))
           .isInstanceOf(CaabApplicationException.class)
           .hasMessageContaining("Unsupported award path");
       verifyNoInteractions(caabApiClient);
     }
 
-    @Test
-    void costAwardLinksEachDistinctOpponentViaTheLiablePartiesEndpoint() {
+    @ParameterizedTest
+    @ValueSource(strings = {"cost-award", "financial-award", "land", "asset"})
+    void eachAwardTypeSubmitsItsSelectedOpponentsViaTheCreateEndpoint(String path) {
       stubOutcome(outcome());
-      when(caabApiClient.addAwardLiableParty(eq(42), eq("COST"), eq(7), any(), eq("login")))
+      final String awardType =
+          switch (path) {
+            case "cost-award" -> "COST";
+            case "financial-award" -> "DAMAGE";
+            case "land" -> "LAND";
+            default -> "ASSET";
+          };
+      final OpponentDetail first = new OpponentDetail().id(11).ebsId("EBS-1");
+      final OpponentDetail second = new OpponentDetail().id(22).ebsId("EBS-2");
+      when(caabApiClient.createAwardLiableParty(
+              eq(42), eq(awardType), eq(7), eq("login"), any(OpponentDetail.class)))
           .thenReturn(Mono.empty());
 
-      // Opponent 11 is repeated in the request, alongside a new opponent 22, to prove
-      // de-duplication of the ids sent to the API.
-      service.addLiableParties(
-          "300000001",
-          123,
-          "cost-award",
-          7,
-          List.of(11, 11, 22),
-          List.of(),
-          "login",
-          opponent -> {});
+      service.addLiableParties("300000001", 123, path, 7, List.of(first, second), "login");
 
-      verify(caabApiClient).addAwardLiableParty(42, "COST", 7, 11, "login");
-      verify(caabApiClient).addAwardLiableParty(42, "COST", 7, 22, "login");
+      verify(caabApiClient)
+          .createAwardLiableParty(42, awardType, 7, "login", new OpponentDetail().ebsId("EBS-1"));
+      verify(caabApiClient)
+          .createAwardLiableParty(42, awardType, 7, "login", new OpponentDetail().ebsId("EBS-2"));
       verifyNoMoreInteractions(caabApiClient);
     }
 
-    @Test
-    void costAwardLinkFailurePropagates() {
+    @ParameterizedTest
+    @ValueSource(strings = {"cost-award", "financial-award", "land", "asset"})
+    void eachAwardTypeSubmissionFailurePropagates(String path) {
       stubOutcome(outcome());
+      final String awardType =
+          switch (path) {
+            case "cost-award" -> "COST";
+            case "financial-award" -> "DAMAGE";
+            case "land" -> "LAND";
+            default -> "ASSET";
+          };
+      final OpponentDetail opponent = new OpponentDetail().id(11).ebsId("EBS-1");
       final CaabApiClientException failure = new CaabApiClientException("502 Bad Gateway");
-      when(caabApiClient.addAwardLiableParty(42, "COST", 7, 11, "login"))
+      when(caabApiClient.createAwardLiableParty(
+              eq(42), eq(awardType), eq(7), eq("login"), any(OpponentDetail.class)))
           .thenReturn(Mono.error(failure));
+
       assertThatThrownBy(
-              () ->
-                  service.addLiableParties(
-                      "300000001",
-                      123,
-                      "cost-award",
-                      7,
-                      List.of(11),
-                      List.of(),
-                      "login",
-                      opponent -> {}))
-          .isSameAs(failure);
-    }
-
-    @Test
-    void financialAwardLinksEachDistinctOpponentViaTheLiablePartiesEndpoint() {
-      stubOutcome(outcome());
-      when(caabApiClient.addAwardLiableParty(eq(42), eq("DAMAGE"), eq(7), any(), eq("login")))
-          .thenReturn(Mono.empty());
-
-      service.addLiableParties(
-          "300000001",
-          123,
-          "financial-award",
-          7,
-          List.of(11, 22),
-          List.of(),
-          "login",
-          opponent -> {});
-
-      verify(caabApiClient).addAwardLiableParty(42, "DAMAGE", 7, 11, "login");
-      verify(caabApiClient).addAwardLiableParty(42, "DAMAGE", 7, 22, "login");
-    }
-
-    @Test
-    void financialAwardLinkFailurePropagates() {
-      stubOutcome(outcome());
-      final CaabApiClientException failure = new CaabApiClientException("502 Bad Gateway");
-      when(caabApiClient.addAwardLiableParty(42, "DAMAGE", 7, 11, "login"))
-          .thenReturn(Mono.error(failure));
-      assertThatThrownBy(
-              () ->
-                  service.addLiableParties(
-                      "300000001",
-                      123,
-                      "financial-award",
-                      7,
-                      List.of(11),
-                      List.of(),
-                      "login",
-                      opponent -> {}))
-          .isSameAs(failure);
-    }
-
-    @Test
-    void landAwardLinksEachDistinctOpponentViaTheLiablePartiesEndpoint() {
-      stubOutcome(outcome());
-      when(caabApiClient.addAwardLiableParty(eq(42), eq("LAND"), eq(7), any(), eq("login")))
-          .thenReturn(Mono.empty());
-
-      service.addLiableParties(
-          "300000001", 123, "land", 7, List.of(11, 22), List.of(), "login", opponent -> {});
-
-      verify(caabApiClient).addAwardLiableParty(42, "LAND", 7, 11, "login");
-      verify(caabApiClient).addAwardLiableParty(42, "LAND", 7, 22, "login");
-    }
-
-    @Test
-    void landAwardLinkFailurePropagates() {
-      stubOutcome(outcome());
-      final CaabApiClientException failure = new CaabApiClientException("502 Bad Gateway");
-      when(caabApiClient.addAwardLiableParty(42, "LAND", 7, 11, "login"))
-          .thenReturn(Mono.error(failure));
-      assertThatThrownBy(
-              () ->
-                  service.addLiableParties(
-                      "300000001", 123, "land", 7, List.of(11), List.of(), "login", opponent -> {}))
-          .isSameAs(failure);
-    }
-
-    @Test
-    void otherAssetAwardLinksEachDistinctOpponentViaTheLiablePartiesEndpoint() {
-      stubOutcome(outcome());
-      when(caabApiClient.addAwardLiableParty(eq(42), eq("ASSET"), eq(7), any(), eq("login")))
-          .thenReturn(Mono.empty());
-
-      service.addLiableParties(
-          "300000001", 123, "asset", 7, List.of(11, 22), List.of(), "login", opponent -> {});
-
-      verify(caabApiClient).addAwardLiableParty(42, "ASSET", 7, 11, "login");
-      verify(caabApiClient).addAwardLiableParty(42, "ASSET", 7, 22, "login");
-    }
-
-    @Test
-    void otherAssetAwardLinkFailurePropagates() {
-      stubOutcome(outcome());
-      final CaabApiClientException failure = new CaabApiClientException("502 Bad Gateway");
-      when(caabApiClient.addAwardLiableParty(42, "ASSET", 7, 11, "login"))
-          .thenReturn(Mono.error(failure));
-      assertThatThrownBy(
-              () ->
-                  service.addLiableParties(
-                      "300000001",
-                      123,
-                      "asset",
-                      7,
-                      List.of(11),
-                      List.of(),
-                      "login",
-                      opponent -> {}))
+              () -> service.addLiableParties("300000001", 123, path, 7, List.of(opponent), "login"))
           .isSameAs(failure);
     }
   }

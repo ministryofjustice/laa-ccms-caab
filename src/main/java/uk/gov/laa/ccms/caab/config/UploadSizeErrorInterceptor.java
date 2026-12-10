@@ -9,6 +9,8 @@ import org.springframework.validation.BindingResult;
 import org.springframework.web.servlet.HandlerInterceptor;
 import org.springframework.web.servlet.ModelAndView;
 import org.springframework.web.servlet.support.RequestContextUtils;
+import uk.gov.laa.ccms.caab.bean.file.FileUploadFormData;
+import uk.gov.laa.ccms.caab.bean.file.RetainedUploads;
 import uk.gov.laa.ccms.caab.bean.validators.request.ProviderRequestDocumentUploadValidator;
 
 /** Adds the file-size error after redirecting an over-limit multipart request to its form. */
@@ -42,6 +44,9 @@ public class UploadSizeErrorInterceptor implements HandlerInterceptor {
     Object form = modelAndView.getModel().get(formName);
     if (form == null) {
       return;
+    }
+    if (form instanceof FileUploadFormData uploadForm) {
+      RetainedUploads.discardAfterOversizedUpload(request, uploadForm);
     }
     BindingResult errors = new BeanPropertyBindingResult(form, formName);
     fileUploadValidator.rejectFileSize(errors);

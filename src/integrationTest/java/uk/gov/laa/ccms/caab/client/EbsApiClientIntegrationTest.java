@@ -18,6 +18,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
@@ -69,6 +70,7 @@ import uk.gov.laa.ccms.data.model.CommonLookupValueDetail;
 import uk.gov.laa.ccms.data.model.ContactDetail;
 import uk.gov.laa.ccms.data.model.CounselLookupDetail;
 import uk.gov.laa.ccms.data.model.CounselLookupValueDetail;
+import uk.gov.laa.ccms.data.model.FeeEarnerList;
 import uk.gov.laa.ccms.data.model.NameDetail;
 import uk.gov.laa.ccms.data.model.NotificationInfo;
 import uk.gov.laa.ccms.data.model.NotificationSummary;
@@ -76,7 +78,9 @@ import uk.gov.laa.ccms.data.model.Notifications;
 import uk.gov.laa.ccms.data.model.OfficeDetail;
 import uk.gov.laa.ccms.data.model.ProceedingDetail;
 import uk.gov.laa.ccms.data.model.ProceedingDetails;
+import uk.gov.laa.ccms.data.model.ProviderContactList;
 import uk.gov.laa.ccms.data.model.ProviderDetail;
+import uk.gov.laa.ccms.data.model.ProviderOfficeDetail;
 import uk.gov.laa.ccms.data.model.TransactionStatus;
 import uk.gov.laa.ccms.data.model.UserDetail;
 import uk.gov.laa.ccms.data.model.UserDetails;
@@ -421,6 +425,74 @@ public class EbsApiClientIntegrationTest extends AbstractIntegrationTest {
 
     assertNotNull(result);
     assertEquals(providerJson, objectMapper.writeValueAsString(result));
+  }
+
+  @Test
+  void getProviderOfficeReadsTheFirmAndTheOffice() {
+    wiremock.stubFor(
+        get("/providers/123/offices/456")
+            .willReturn(
+                okJson(
+                    "{\"provider_id\":123,\"provider_name\":\"A firm\",\"office\":"
+                        + "{\"id\":456,\"name\":\"An office\","
+                        + "\"fee_earners\":[{\"id\":1,\"name\":\"a fee earner\"}]}}")));
+
+    final ProviderOfficeDetail result = ebsApiClient.getProviderOffice(123, 456).block();
+
+    assertNotNull(result);
+    assertEquals(123, result.getProviderId());
+    assertEquals("A firm", result.getProviderName());
+    assertEquals(
+        new OfficeDetail()
+            .id(456)
+            .name("An office")
+            .addFeeEarnersItem(new ContactDetail().id(1).name("a fee earner")),
+        result.getOffice());
+  }
+
+  @Test
+  void getProviderOfficeErrorsForAnotherFirmsOffice() {
+    wiremock.stubFor(get("/providers/123/offices/456").willReturn(notFound()));
+
+    assertThrows(
+        EbsApiClientException.class, () -> ebsApiClient.getProviderOffice(123, 456).block());
+  }
+
+  @Test
+  void getProviderFeeEarnersReadsTheFeeEarnersField() {
+    wiremock.stubFor(
+        get("/providers/123/fee-earners")
+            .willReturn(okJson("{\"fee_earners\":[{\"id\":1,\"name\":\"a fee earner\"}]}")));
+
+    final FeeEarnerList result = ebsApiClient.getProviderFeeEarners(123).block();
+
+    assertNotNull(result);
+    assertEquals(List.of(new ContactDetail().id(1).name("a fee earner")), result.getFeeEarners());
+  }
+
+  @Test
+  void getProviderOfficeFeeEarnersSendsTheOffice() {
+    wiremock.stubFor(
+        get(urlPathEqualTo("/providers/123/fee-earners"))
+            .withQueryParam("office-id", equalTo("456"))
+            .willReturn(okJson("{\"fee_earners\":[{\"id\":1,\"name\":\"a fee earner\"}]}")));
+
+    final FeeEarnerList result = ebsApiClient.getProviderOfficeFeeEarners(123, 456).block();
+
+    assertNotNull(result);
+    assertEquals(List.of(new ContactDetail().id(1).name("a fee earner")), result.getFeeEarners());
+  }
+
+  @Test
+  void getProviderContactsReadsTheContactsField() {
+    wiremock.stubFor(
+        get("/providers/123/contacts")
+            .willReturn(okJson("{\"contacts\":[{\"id\":401,\"name\":\"a contact\"}]}")));
+
+    final ProviderContactList result = ebsApiClient.getProviderContacts(123).block();
+
+    assertNotNull(result);
+    assertEquals(List.of(new ContactDetail().id(401).name("a contact")), result.getContacts());
   }
 
   @Test

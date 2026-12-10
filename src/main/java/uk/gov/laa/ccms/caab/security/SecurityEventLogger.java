@@ -4,6 +4,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
 import lombok.extern.slf4j.Slf4j;
@@ -11,11 +12,16 @@ import org.slf4j.MDC;
 import org.slf4j.event.Level;
 import org.slf4j.spi.LoggingEventBuilder;
 import org.springframework.context.event.EventListener;
+import org.springframework.security.authentication.AuthenticationTrustResolver;
+import org.springframework.security.authentication.AuthenticationTrustResolverImpl;
 import org.springframework.security.authentication.event.AbstractAuthenticationFailureEvent;
 import org.springframework.security.authentication.event.AuthenticationSuccessEvent;
+import org.springframework.security.authorization.AuthorityAuthorizationDecision;
+import org.springframework.security.authorization.AuthorizationResult;
 import org.springframework.security.authorization.event.AuthorizationDeniedEvent;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.AuthenticationException;
+import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
 import org.springframework.security.web.access.intercept.RequestAuthorizationContext;
 import org.springframework.stereotype.Component;
@@ -49,6 +55,9 @@ public class SecurityEventLogger {
           new Series(EventType.CSRF_REJECTED, Outcome.DENIED),
           new Series(EventType.DATA_ACCESS, Outcome.SUCCESS),
           new Series(EventType.DATA_ACCESS, Outcome.FAILURE));
+
+  private static final AuthenticationTrustResolver TRUST_RESOLVER =
+      new AuthenticationTrustResolverImpl();
 
   private final PuiMetricService puiMetricService;
 
@@ -107,8 +116,16 @@ public class SecurityEventLogger {
         event.getException().getClass().getSimpleName());
   }
 
+  /**
+   * Records a signed-in user refused a route, with the functions they lack when the rule names
+   * them. A request that is not signed in is skipped: it is sent to sign in, not refused.
+   */
   @EventListener
   void onAuthorizationDenied(AuthorizationDeniedEvent<?> event) {
+    Authentication authentication = event.getAuthentication().get();
+    if (TRUST_RESOLVER.isAnonymous(authentication)) {
+      return;
+    }
     HttpServletRequest request =
         switch (event.getObject()) {
           case HttpServletRequest servletRequest -> servletRequest;
@@ -116,12 +133,31 @@ public class SecurityEventLogger {
           case null, default -> null;
         };
     String target = request == null ? null : request.getMethod() + " " + RequestRoute.of(request);
-    log(
-        EventType.AUTHORIZATION_DENIED,
-        event.getAuthentication().get(),
-        Outcome.DENIED,
-        "Access denied",
-        target);
+    count(EventType.AUTHORIZATION_DENIED, Outcome.DENIED);
+    withUser(
+        UserIdentifier.pseudonymise(authentication == null ? null : authentication.getName()),
+        () ->
+            log.atWarn()
+                .addKeyValue(EVENT_TYPE, EventType.AUTHORIZATION_DENIED.name())
+                .addKeyValue(OUTCOME, Outcome.DENIED.name())
+                .addKeyValue("event_detail", target)
+                .addKeyValue("missing_functions", missingFunctions(event.getAuthorizationResult()))
+                .log("Access denied"));
+  }
+
+  /**
+   * A refused any-of rule lists every function it accepts, none of which the user has; a refused
+   * all-of rule lists only those the user lacks. Other rules name none, so this is null for them.
+   */
+  private static List<String> missingFunctions(AuthorizationResult result) {
+    if (!(result instanceof AuthorityAuthorizationDecision decision)) {
+      return null;
+    }
+    return decision.getAuthorities().stream()
+        .map(GrantedAuthority::getAuthority)
+        .filter(Objects::nonNull)
+        .sorted()
+        .toList();
   }
 
   /**

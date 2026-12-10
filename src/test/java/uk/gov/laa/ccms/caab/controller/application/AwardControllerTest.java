@@ -14,6 +14,8 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static uk.gov.laa.ccms.caab.constants.CommonValueConstants.COMMON_VALUE_AWARD_ASSESSMENT_STATUS;
+import static uk.gov.laa.ccms.caab.constants.CommonValueConstants.COMMON_VALUE_RECOVERY_ASSET;
+import static uk.gov.laa.ccms.caab.constants.CommonValueConstants.COMMON_VALUE_RECOVERY_LAND;
 import static uk.gov.laa.ccms.caab.constants.CommonValueConstants.COMMON_VALUE_VALUATION_BASIS;
 import static uk.gov.laa.ccms.caab.constants.SessionConstants.AWARD_TYPE_FORM;
 import static uk.gov.laa.ccms.caab.constants.SessionConstants.CASE;
@@ -31,7 +33,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.function.Consumer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -85,6 +86,7 @@ import uk.gov.laa.ccms.caab.model.OtherAssetAwardRequest;
 import uk.gov.laa.ccms.caab.model.TimeRecoveryDetail;
 import uk.gov.laa.ccms.caab.model.TimeRecoveryRequest;
 import uk.gov.laa.ccms.caab.model.sections.LiablePartiesDisplay;
+import uk.gov.laa.ccms.caab.model.sections.LiablePartyDisplay;
 import uk.gov.laa.ccms.caab.model.sections.PartyListRow;
 import uk.gov.laa.ccms.caab.service.CaseOutcomeService;
 import uk.gov.laa.ccms.caab.service.LookupService;
@@ -93,6 +95,7 @@ import uk.gov.laa.ccms.caab.service.PartyListService.PartyListCandidate;
 import uk.gov.laa.ccms.data.model.AwardTypeLookupDetail;
 import uk.gov.laa.ccms.data.model.AwardTypeLookupValueDetail;
 import uk.gov.laa.ccms.data.model.CommonLookupDetail;
+import uk.gov.laa.ccms.data.model.CommonLookupValueDetail;
 import uk.gov.laa.ccms.data.model.UserDetail;
 
 @ExtendWith(MockitoExtension.class)
@@ -181,6 +184,77 @@ class AwardControllerTest {
 
       verify(caseOutcomeService).getLiablePartiesDisplay("300000001", 123, awardPath, 7);
       verifyNoMoreInteractions(caseOutcomeService);
+    }
+
+    @Test
+    void removePartyConfirmationIncludesPartyIdInModel() {
+      final var award =
+          new LiablePartiesDisplay(
+              "LAND",
+              "Property",
+              BigDecimal.TEN,
+              false,
+              false,
+              List.of(
+                  new LiablePartyDisplay(
+                      101, 11, "Jane Smith", "Individual", "Owner", "", true, false)));
+      when(caseOutcomeService.getLiablePartiesDisplay("300000001", 123, "land", 7))
+          .thenReturn(award);
+
+      assertThat(
+              mockMvc.perform(
+                  get("/case/outcome-and-awards/land/7/liable-parties/101/remove")
+                      .sessionAttr(CASE, ebsCase)
+                      .sessionAttr(USER_DETAILS, user)))
+          .hasStatusOk()
+          .hasViewName("application/remove-party-confirmation-screen")
+          .model()
+          .containsEntry("partyId", 101)
+          .containsEntry("partyName", "Jane Smith");
+    }
+
+    @Test
+    void removePartyConfirmationRedirectsWhenPartyIsNotOnAward() {
+      final var award =
+          new LiablePartiesDisplay("LAND", "Property", BigDecimal.TEN, false, false, List.of());
+      when(caseOutcomeService.getLiablePartiesDisplay("300000001", 123, "land", 7))
+          .thenReturn(award);
+
+      assertThat(
+              mockMvc.perform(
+                  get("/case/outcome-and-awards/land/7/liable-parties/999/remove")
+                      .sessionAttr(CASE, ebsCase)
+                      .sessionAttr(USER_DETAILS, user)))
+          .hasRedirectedUrl("/case/outcome-and-awards/land/7/liable-parties");
+    }
+
+    @Test
+    void confirmRemovePartyUsesAwardContextAndRedirectsToLiableParties() {
+      assertThat(
+              mockMvc.perform(
+                  post("/case/outcome-and-awards/land/7/liable-parties/101/remove")
+                      .sessionAttr(CASE, ebsCase)
+                      .sessionAttr(USER_DETAILS, user)))
+          .hasRedirectedUrl("/case/outcome-and-awards/land/7/liable-parties");
+
+      verify(caseOutcomeService)
+          .removePartyFromAward("300000001", 123, "land", 7, 101, "testLoginId");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"GET", "POST"})
+    void readOnlyCaseCannotLoadOrConfirmPartyRemoval(String method) {
+      ebsCase.setAvailableFunctions(List.of(FunctionConstants.VIEW_CASE_OUTCOME));
+      MockHttpServletRequestBuilder request =
+          "GET".equals(method)
+              ? get("/case/outcome-and-awards/land/7/liable-parties/101/remove")
+              : post("/case/outcome-and-awards/land/7/liable-parties/101/remove");
+
+      assertThat(
+              mockMvc.perform(request.sessionAttr(CASE, ebsCase).sessionAttr(USER_DETAILS, user)))
+          .hasStatus3xxRedirection()
+          .hasRedirectedUrl("/case/outcome-and-awards");
+      verifyNoInteractions(caseOutcomeService);
     }
 
     @Test
@@ -288,7 +362,7 @@ class AwardControllerTest {
     private static final String AWARD_KEY = "300000001:land:7";
 
     private final PartyListCandidate existing =
-        new PartyListCandidate("id-1", new OpponentDetail().id(1), false);
+        new PartyListCandidate("id-1", new OpponentDetail().id(1).ebsId("E-EXIST"), false);
     private final PartyListCandidate newFirst =
         new PartyListCandidate("ebs-E1", new OpponentDetail().ebsId("E1"), false);
     private final PartyListCandidate newSecond =
@@ -301,7 +375,7 @@ class AwardControllerTest {
     @BeforeEach
     void stubCandidates() {
       lenient()
-          .when(partyListService.getCandidates(any(), any(), any(), any(), any(), any()))
+          .when(partyListService.getCandidates(any(), any(), any(), any(), any()))
           .thenReturn(List.of(added, existing, newFirst, newSecond));
       lenient()
           .when(partyListService.toRows(any()))
@@ -342,7 +416,7 @@ class AwardControllerTest {
           .containsEntry("awardPath", "land")
           .containsEntry("awardId", 7);
 
-      verify(partyListService).getCandidates(ebsCase, null, 123, "land", 7, Set.of());
+      verify(partyListService).getCandidates(ebsCase, null, 123, "land", 7);
     }
 
     @Test
@@ -399,7 +473,7 @@ class AwardControllerTest {
     }
 
     @Test
-    @DisplayName("Should link existing parties, create new ones and remember their EBS ids")
+    @DisplayName("Should submit the selected parties and release their claims once added")
     void addsSelectedParties() {
       assertThat(mockMvc.perform(submit("id-1", "ebs-E1")))
           .hasRedirectedUrl("/case/outcome-and-awards/land/7/liable-parties");
@@ -410,18 +484,9 @@ class AwardControllerTest {
               eq(123),
               eq("land"),
               eq(7),
-              eq(List.of(1)),
-              eq(List.of(newFirst.opponent())),
-              eq(user.getLoginId()),
-              any());
-      assertThat(createdEbsIds()).containsExactly("E1");
-
-      mockMvc.perform(
-          get(PARTY_LIST_URL)
-              .session(session)
-              .sessionAttr(CASE, ebsCase)
-              .sessionAttr(USER_DETAILS, user));
-      verify(partyListService).getCandidates(ebsCase, null, 123, "land", 7, Set.of("E1"));
+              eq(List.of(existing.opponent(), newFirst.opponent())),
+              eq(user.getLoginId()));
+      assertThat(createdEbsIds()).isEmpty();
     }
 
     @Test
@@ -441,16 +506,11 @@ class AwardControllerTest {
     }
 
     @Test
-    @DisplayName("Should release the claims of parties not created when adding fails")
-    void releasesUncreatedClaimsOnFailure() {
-      doAnswer(
-              invocation -> {
-                final Consumer<OpponentDetail> onCreated = invocation.getArgument(7);
-                onCreated.accept(newFirst.opponent());
-                throw new CaabApplicationException("failed");
-              })
+    @DisplayName("Should release every claim when adding fails")
+    void releasesClaimsOnFailure() {
+      doThrow(new CaabApplicationException("failed"))
           .when(caseOutcomeService)
-          .addLiableParties(any(), any(), any(), any(), any(), any(), any(), any());
+          .addLiableParties(any(), any(), any(), any(), any(), any());
 
       assertThat(mockMvc.perform(submit("ebs-E1", "ebs-E2")))
           .hasViewName("application/party-list-screen")
@@ -458,24 +518,19 @@ class AwardControllerTest {
           .containsEntry(
               "partyListErrorMessage", "case.partyListScreen.unresolvedSelectionErrorMessage");
 
-      assertThat(createdEbsIds()).containsExactly("E1");
+      assertThat(createdEbsIds()).isEmpty();
     }
 
     @Test
     @DisplayName(
         "Should show a non-selectable page when the list cannot be refreshed after a failure")
     void showsUnavailablePartyListWhenRefreshFails() {
-      when(partyListService.getCandidates(any(), any(), any(), any(), any(), any()))
+      when(partyListService.getCandidates(any(), any(), any(), any(), any()))
           .thenReturn(List.of(newFirst, newSecond))
           .thenThrow(new CaabApiClientException("unavailable"));
-      doAnswer(
-              invocation -> {
-                final Consumer<OpponentDetail> onCreated = invocation.getArgument(7);
-                onCreated.accept(newFirst.opponent());
-                throw new CaabApiClientException("failed");
-              })
+      doThrow(new CaabApiClientException("failed"))
           .when(caseOutcomeService)
-          .addLiableParties(any(), any(), any(), any(), any(), any(), any(), any());
+          .addLiableParties(any(), any(), any(), any(), any(), any());
 
       assertThat(mockMvc.perform(submit("ebs-E1", "ebs-E2")))
           .hasViewName("application/party-list-screen")
@@ -484,7 +539,7 @@ class AwardControllerTest {
           .containsEntry("partyListUnavailable", true)
           .containsEntry("parties", List.of());
 
-      assertThat(createdEbsIds()).containsExactly("E1");
+      assertThat(createdEbsIds()).isEmpty();
       verify(partyListService, never()).toRows(any());
     }
   }
@@ -1123,6 +1178,10 @@ class AwardControllerTest {
       @Test
       void getNewLandAwardPreservesSelectedAwardMetadata() {
         final AwardTypeForm awardTypeForm = landAwardType();
+        final var recoveryOptions =
+            List.of(new CommonLookupValueDetail().code("LOST").description("Not Awarded"));
+        when(lookupService.getCommonValues(COMMON_VALUE_RECOVERY_LAND))
+            .thenReturn(Mono.just(new CommonLookupDetail().content(recoveryOptions)));
 
         assertThat(
                 mockMvc.perform(
@@ -1132,12 +1191,15 @@ class AwardControllerTest {
                         .sessionAttr(USER_DETAILS, user)))
             .hasViewName("application/land-property")
             .model()
+            .containsEntry("recoveryOptions", recoveryOptions)
             .hasEntrySatisfying(
                 "landAward",
                 value ->
                     assertThat(value)
                         .extracting("awardCode", "awardType", "description")
                         .containsExactly("LAND", "LAND", null));
+        verify(lookupService).getCommonValues(COMMON_VALUE_RECOVERY_LAND);
+        verify(lookupService, never()).getCommonValues(COMMON_VALUE_RECOVERY_ASSET);
       }
 
       @Test
@@ -1170,6 +1232,8 @@ class AwardControllerTest {
                 "landAward",
                 value ->
                     assertThat(value).extracting("id", "equity").containsExactly(7, "150000.00"));
+        verify(lookupService).getCommonValues(COMMON_VALUE_RECOVERY_LAND);
+        verify(lookupService, never()).getCommonValues(COMMON_VALUE_RECOVERY_ASSET);
       }
     }
 

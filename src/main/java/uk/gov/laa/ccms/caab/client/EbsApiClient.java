@@ -44,6 +44,7 @@ import uk.gov.laa.ccms.data.model.CommonLookupDetail;
 import uk.gov.laa.ccms.data.model.CounselLookupDetail;
 import uk.gov.laa.ccms.data.model.DeclarationLookupDetail;
 import uk.gov.laa.ccms.data.model.EvidenceDocumentTypeLookupDetail;
+import uk.gov.laa.ccms.data.model.FeeEarnerList;
 import uk.gov.laa.ccms.data.model.InvoiceAssessmentDetails;
 import uk.gov.laa.ccms.data.model.LevelOfServiceLookupDetail;
 import uk.gov.laa.ccms.data.model.MatterTypeLookupDetail;
@@ -54,7 +55,9 @@ import uk.gov.laa.ccms.data.model.OutcomeResultLookupDetail;
 import uk.gov.laa.ccms.data.model.PriorAuthorityTypeDetails;
 import uk.gov.laa.ccms.data.model.ProceedingDetail;
 import uk.gov.laa.ccms.data.model.ProceedingDetails;
+import uk.gov.laa.ccms.data.model.ProviderContactList;
 import uk.gov.laa.ccms.data.model.ProviderDetail;
+import uk.gov.laa.ccms.data.model.ProviderOfficeDetail;
 import uk.gov.laa.ccms.data.model.ProviderRequestTypeLookupDetail;
 import uk.gov.laa.ccms.data.model.RelationshipToCaseLookupDetail;
 import uk.gov.laa.ccms.data.model.ScopeLimitationDetail;
@@ -185,6 +188,91 @@ public class EbsApiClient extends BaseApiClient {
             e ->
                 ebsApiClientErrorHandler.handleApiRetrieveError(
                     e, "Provider", "id", String.valueOf(providerId)));
+  }
+
+  /**
+   * Retrieves one office of a provider firm, with the firm's id and name and the office's fee
+   * earners, without loading the firm's other offices.
+   *
+   * @param providerId The ID of the provider.
+   * @param officeId The ID of the office.
+   * @return A Mono containing the office; it errors if the office is not the firm's.
+   */
+  public Mono<ProviderOfficeDetail> getProviderOffice(
+      final Integer providerId, final Integer officeId) {
+    return webClient
+        .get()
+        .uri(
+            "/providers/{providerId}/offices/{officeId}",
+            String.valueOf(providerId),
+            String.valueOf(officeId))
+        .retrieve()
+        .bodyToMono(ProviderOfficeDetail.class)
+        .onErrorResume(
+            e ->
+                ebsApiClientErrorHandler.handleApiRetrieveError(
+                    e, "Provider office", "id", String.valueOf(officeId)));
+  }
+
+  /**
+   * Retrieves every fee earner of a provider firm, without the rest of the provider.
+   *
+   * @param providerId The ID of the provider.
+   * @return A Mono containing the provider's fee earners, ordered by name.
+   */
+  public Mono<FeeEarnerList> getProviderFeeEarners(final Integer providerId) {
+    return webClient
+        .get()
+        .uri("/providers/{providerId}/fee-earners", String.valueOf(providerId))
+        .retrieve()
+        .bodyToMono(FeeEarnerList.class)
+        .onErrorResume(
+            e ->
+                ebsApiClientErrorHandler.handleApiRetrieveError(
+                    e, "Provider fee earners", "id", String.valueOf(providerId)));
+  }
+
+  /**
+   * Retrieves the fee earners at one office of a provider firm.
+   *
+   * @param providerId The ID of the provider.
+   * @param officeId The ID of the office.
+   * @return A Mono containing the office's fee earners, ordered by name.
+   */
+  public Mono<FeeEarnerList> getProviderOfficeFeeEarners(
+      final Integer providerId, final Integer officeId) {
+    return webClient
+        .get()
+        .uri(
+            builder ->
+                builder
+                    .path("/providers/{providerId}/fee-earners")
+                    .queryParam("office-id", officeId)
+                    .build(providerId))
+        .retrieve()
+        .bodyToMono(FeeEarnerList.class)
+        .onErrorResume(
+            e ->
+                ebsApiClientErrorHandler.handleApiRetrieveError(
+                    e, "Provider office fee earners", "id", String.valueOf(officeId)));
+  }
+
+  /**
+   * Retrieves the contacts of a provider firm.
+   *
+   * @param providerId The ID of the provider.
+   * @return A Mono containing the provider's contacts, ordered by name.
+   */
+  public Mono<ProviderContactList> getProviderContacts(final Integer providerId) {
+    return webClient
+        .get()
+        .uri("/providers/{providerId}/contacts", String.valueOf(providerId))
+        .retrieve()
+        .bodyToMono(ProviderContactList.class)
+        .onErrorResume(
+            e ->
+                ebsApiClientErrorHandler.handleApiRetrieveError(
+                    e, "Provider contacts", "id", String.valueOf(providerId)));
   }
 
   /**

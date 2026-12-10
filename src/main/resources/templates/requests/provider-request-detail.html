@@ -42,7 +42,7 @@
                   <span th:text="#{request.fileValidation(${claimValidExtensions},${claimMaxFileSize})}"></span><br/>
                   <span th:text="#{request.noSpaces}"></span>
               </div>
-            <input class="govuk-file-upload" id="file" name="file" type="file">
+            <th:block th:replace="~{partials/document-upload :: fileInput}"/>
           </div>
 
           <th:block th:fragment="dynamicOptions" th:each="option : ${providerRequestDynamicForm.dataItems}">

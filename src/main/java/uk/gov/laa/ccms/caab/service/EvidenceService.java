@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
@@ -33,6 +34,7 @@ import uk.gov.laa.ccms.caab.model.BaseEvidenceDocumentDetail;
 import uk.gov.laa.ccms.caab.model.EvidenceDocumentDetail;
 import uk.gov.laa.ccms.caab.model.EvidenceDocumentDetails;
 import uk.gov.laa.ccms.caab.model.PriorAuthorityDetail;
+import uk.gov.laa.ccms.caab.security.ProviderContext;
 import uk.gov.laa.ccms.caab.util.EvidenceUtil;
 import uk.gov.laa.ccms.data.model.EvidenceDocumentTypeLookupDetail;
 import uk.gov.laa.ccms.data.model.EvidenceDocumentTypeLookupValueDetail;
@@ -85,13 +87,79 @@ public class EvidenceService {
   }
 
   /**
+   * The documents to attach to a case submission: every document uploaded against the application
+   * or amendment that EBS has registered. Not filtered on transfer status, because the submission
+   * uploads them first and EBS only links a document that arrives in the case's CaseDocs.
+   *
+   * @param applicationOrOutcomeId the TDS application or amendment the documents were uploaded to.
+   * @param caseReferenceNumber the case reference number.
+   * @param ccmsModule the documents' CCMS module.
+   * @return the registered documents, or an empty list.
+   */
+  public Mono<List<BaseEvidenceDocumentDetail>> getRegisteredDocumentsForSubmission(
+      final String applicationOrOutcomeId,
+      final String caseReferenceNumber,
+      final CcmsModule ccmsModule) {
+    return caabApiClient
+        .getEvidenceDocuments(
+            applicationOrOutcomeId, caseReferenceNumber, null, null, ccmsModule.getCode(), null)
+        .map(EvidenceService::registeredOnly)
+        .defaultIfEmpty(List.of());
+  }
+
+  /**
+   * Keeps the documents EBS has registered; EBS skips every CaseDoc when the first has no id.
+   *
+   * @param evidenceDocuments the documents to filter, may be null.
+   * @return the registered documents, or an empty list.
+   */
+  public static List<BaseEvidenceDocumentDetail> registeredOnly(
+      final EvidenceDocumentDetails evidenceDocuments) {
+    if (evidenceDocuments == null || evidenceDocuments.getContent() == null) {
+      return List.of();
+    }
+    return evidenceDocuments.getContent().stream()
+        .filter(document -> document.getRegisteredDocumentId() != null)
+        .toList();
+  }
+
+  /**
    * Get a single EvidenceDocumentDetail by its id.
    *
    * @param evidenceDocumentId - the id of the document.
    * @return EvidenceDocumentDetail for the supplied id.
    */
   public Mono<EvidenceDocumentDetail> getEvidenceDocument(final Integer evidenceDocumentId) {
-    return caabApiClient.getEvidenceDocument(evidenceDocumentId);
+    final String threadProviderId = ProviderContext.getProviderId();
+    final Mono<EvidenceDocumentDetail> documentMono =
+        caabApiClient.getEvidenceDocument(evidenceDocumentId);
+    return Mono.deferContextual(
+        contextView -> {
+          final String resolved = ProviderContext.resolveProviderId(contextView);
+          final String activeProviderId = resolved != null ? resolved : threadProviderId;
+          return documentMono.handle(
+              (document, sink) -> {
+                final String ownerId =
+                    document.getProviderId() != null ? document.getProviderId().trim() : null;
+                if (activeProviderId != null) {
+                  if (ownerId == null || ownerId.isEmpty()) {
+                    sink.error(
+                        new AccessDeniedException(
+                            "Evidence document %s does not contain an active provider owner"
+                                .formatted(evidenceDocumentId)));
+                    return;
+                  }
+                  if (!activeProviderId.equals(ownerId)) {
+                    sink.error(
+                        new AccessDeniedException(
+                            "Evidence document %s does not belong to active provider"
+                                .formatted(evidenceDocumentId)));
+                    return;
+                  }
+                }
+                sink.next(document);
+              });
+        });
   }
 
   /**

@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en"
+      th:replace="~{layout :: layout(title=~{::title},mainContent=~{::#main-content},pageCategory=${'cases'},breadcrumbs=~{::#breadcrumbs})}"
+      xmlns:th="http://www.thymeleaf.org">
+<head>
+  <title th:text="|#{service.name} - #{case.outcomeSummary.title}|"></title>
+</head>
+<body>
+<div class="govuk-width-container">
+  <div id="breadcrumbs">
+    <a class="govuk-back-link" th:href="@{/case/outcome-and-awards}"
+       th:text="#{site.back}"></a>
+  </div>
+  <div id="main-content">
+    <h1 class="govuk-heading-l" th:text="#{case.outcomeSummary.title}"></h1>
+    <p class="govuk-body" th:text="#{case.outcomeSummary.intro}"></p>
+    <a class="govuk-button govuk-button--secondary" id="printOutcomeTop"
+       th:href="@{/case/outcome-and-awards/summary/print}" th:text="#{case.outcomeSummary.print}"></a>
+    <div th:replace="~{application/partials/outcome-summary :: sections(${outcomeSummary.sections})}"></div>
+    <th:block th:if="${outcomeSummary.discharge != null}">
+      <div th:replace="~{application/partials/outcome-summary :: sections(${ {outcomeSummary.discharge} })}"></div>
+    </th:block>
+    <form th:action="@{/case/outcome-and-awards/summary}" method="post">
+      <div class="govuk-button-group">
+        <button class="govuk-button" id="nextOutcomeSummary" type="submit" th:text="#{site.next}"></button>
+        <a class="govuk-button govuk-button--secondary" id="backOutcomeSummary"
+           th:href="@{/case/outcome-and-awards}" th:text="#{site.back}"></a>
+        <a class="govuk-button govuk-button--secondary" id="printOutcomeBottom"
+           th:href="@{/case/outcome-and-awards/summary/print}" th:text="#{case.outcomeSummary.print}"></a>
+      </div>
+    </form>
+  </div>
+</div>
+</body>
+</html>

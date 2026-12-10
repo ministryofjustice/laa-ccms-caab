@@ -11,6 +11,8 @@ import static uk.gov.laa.ccms.caab.constants.SessionConstants.USER_DETAILS;
 import static uk.gov.laa.ccms.caab.util.DisplayUtil.getCommaDelimitedString;
 import static uk.gov.laa.ccms.caab.util.FileUtil.getFileExtension;
 
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpSession;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.List;
@@ -20,6 +22,7 @@ import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.validation.BeanPropertyBindingResult;
@@ -37,6 +40,7 @@ import reactor.util.function.Tuple2;
 import uk.gov.laa.ccms.caab.bean.ActiveCase;
 import uk.gov.laa.ccms.caab.bean.evidence.EvidenceRequired;
 import uk.gov.laa.ccms.caab.bean.evidence.EvidenceUploadFormData;
+import uk.gov.laa.ccms.caab.bean.file.RetainedUploads;
 import uk.gov.laa.ccms.caab.bean.validators.evidence.EvidenceUploadValidator;
 import uk.gov.laa.ccms.caab.constants.CaseContext;
 import uk.gov.laa.ccms.caab.constants.CcmsModule;
@@ -74,6 +78,21 @@ public class EvidenceSectionController {
   private final EvidenceMapper evidenceMapper;
 
   private static final String CASE_CONTEXT = "caseContext";
+
+  /**
+   * The evidence pages act on the active case, so its kind must match the route: an amendment's
+   * evidence under /amendments, a draft's under /application.
+   */
+  @ModelAttribute
+  public void requireRouteMatchesActiveCase(
+      @PathVariable(value = CASE_CONTEXT, required = false) final CaseContext context,
+      final HttpSession session) {
+    if (context != null
+        && session.getAttribute(ACTIVE_CASE) instanceof ActiveCase activeCase
+        && context.isAmendment() != activeCase.isAmendment()) {
+      throw new AccessDeniedException("The active case does not belong to this route");
+    }
+  }
 
   /**
    * Handles the GET request for the evidence upload screen.
@@ -134,13 +153,8 @@ public class EvidenceSectionController {
       @PathVariable(CASE_CONTEXT) CaseContext context,
       final Model model) {
 
-    // Initialise the form data object.
     final EvidenceUploadFormData evidenceUploadFormData = new EvidenceUploadFormData();
-    evidenceUploadFormData.setApplicationOrOutcomeId(String.valueOf(activeCase.getApplicationId()));
-    evidenceUploadFormData.setCaseReferenceNumber(activeCase.getCaseReferenceNumber());
-    evidenceUploadFormData.setProviderId(activeCase.getProviderId());
-    evidenceUploadFormData.setDocumentSender(userDetail.getLoginId());
-    evidenceUploadFormData.setCcmsModule(resolveCcmsModule(context));
+    bindToActiveCase(evidenceUploadFormData, activeCase, userDetail, context);
 
     model.addAttribute(EVIDENCE_UPLOAD_FORM_DATA, evidenceUploadFormData);
     model.addAttribute(CASE_CONTEXT, context);
@@ -156,6 +170,7 @@ public class EvidenceSectionController {
    * @param evidenceRequired List of evidence required.
    * @param userDetail The user details.
    * @param bindingResult The binding result for validation.
+   * @param request The current request, which may name a file kept from a failed submission.
    * @param model The model for the view.
    * @return The view name for the evidence upload view.
    */
@@ -163,14 +178,33 @@ public class EvidenceSectionController {
   public String uploadEvidenceDocument(
       @SessionAttribute(EVIDENCE_REQUIRED) final List<EvidenceRequired> evidenceRequired,
       @SessionAttribute(USER_DETAILS) final UserDetail userDetail,
+      @SessionAttribute(ACTIVE_CASE) final ActiveCase activeCase,
       @ModelAttribute(EVIDENCE_UPLOAD_FORM_DATA)
           final EvidenceUploadFormData evidenceUploadFormData,
       final BindingResult bindingResult,
       @PathVariable(CASE_CONTEXT) CaseContext context,
+      final HttpServletRequest request,
       Model model) {
 
-    evidenceUploadFormData.setCcmsModule(resolveCcmsModule(context));
+    final Integer userProviderId =
+        userDetail.getProvider() != null ? userDetail.getProvider().getId() : null;
+    if (userProviderId == null) {
+      throw new AccessDeniedException("Current provider could not be established");
+    }
+    if (activeCase.getProviderId() == null) {
+      throw new AccessDeniedException("Active case does not contain a provider");
+    }
+    if (!userProviderId.equals(activeCase.getProviderId())) {
+      throw new AccessDeniedException("Active case does not belong to current provider");
+    }
+
+    // The document is filed against the open case, whatever the request or a kept form says.
+    bindToActiveCase(evidenceUploadFormData, activeCase, userDetail, context);
+    evidenceUploadFormData.setRegisteredDocumentId(null);
+
+    RetainedUploads.restore(request, evidenceUploadFormData);
     evidenceUploadValidator.validate(evidenceUploadFormData, bindingResult);
+    RetainedUploads.retainIfOnlyOtherFieldsFailed(request, evidenceUploadFormData, bindingResult);
 
     if (bindingResult.hasErrors()) {
       populateAddEvidenceModel(evidenceRequired, model);
@@ -179,6 +213,7 @@ public class EvidenceSectionController {
     }
 
     if (avScanResultHandler.isScanRejected(evidenceUploadFormData, bindingResult)) {
+      RetainedUploads.discard(request, evidenceUploadFormData);
       model.addAttribute(CASE_CONTEXT, context);
       populateAddEvidenceModel(evidenceRequired, model);
       return "application/evidence/evidence-add";
@@ -208,6 +243,7 @@ public class EvidenceSectionController {
             userDetail.getLoginId())
         .blockOptional()
         .orElseThrow(() -> new CaabApplicationException("Failed to save document"));
+    RetainedUploads.discard(request, evidenceUploadFormData);
 
     if (context.isAmendment()) {
       return "redirect:/amendments/summary";
@@ -220,6 +256,7 @@ public class EvidenceSectionController {
    *
    * @param evidenceRequired - the list of required evidence from the session.
    * @param evidenceUploadFormData - the form data for the page.
+   * @param request - the current request.
    * @param model - the model
    * @return the view name for the evidence-add screen.
    */
@@ -228,7 +265,9 @@ public class EvidenceSectionController {
       @SessionAttribute(EVIDENCE_REQUIRED) final List<EvidenceRequired> evidenceRequired,
       @SessionAttribute(EVIDENCE_UPLOAD_FORM_DATA)
           final EvidenceUploadFormData evidenceUploadFormData,
+      final HttpServletRequest request,
       final Model model) {
+    RetainedUploads.discardAfterOversizedUpload(request, evidenceUploadFormData);
 
     // Manually construct a BindingResult to hold the file size error.
     BindingResult bindingResult =
@@ -375,5 +414,17 @@ public class EvidenceSectionController {
     model.addAttribute(
         "validExtensions", getCommaDelimitedString(evidenceUploadValidator.getValidExtensions()));
     model.addAttribute("maxFileSize", evidenceUploadValidator.getMaxFileSize());
+  }
+
+  private void bindToActiveCase(
+      final EvidenceUploadFormData evidenceUploadFormData,
+      final ActiveCase activeCase,
+      final UserDetail userDetail,
+      final CaseContext context) {
+    evidenceUploadFormData.setApplicationOrOutcomeId(String.valueOf(activeCase.getApplicationId()));
+    evidenceUploadFormData.setCaseReferenceNumber(activeCase.getCaseReferenceNumber());
+    evidenceUploadFormData.setProviderId(activeCase.getProviderId());
+    evidenceUploadFormData.setDocumentSender(userDetail.getLoginId());
+    evidenceUploadFormData.setCcmsModule(resolveCcmsModule(context));
   }
 }

@@ -64,6 +64,7 @@ import uk.gov.laa.ccms.data.model.PriorAuthorityTypeDetails;
 import uk.gov.laa.ccms.data.model.Proceeding;
 import uk.gov.laa.ccms.data.model.ProceedingDetail;
 import uk.gov.laa.ccms.data.model.ProviderDetail;
+import uk.gov.laa.ccms.data.model.ProviderOfficeDetail;
 import uk.gov.laa.ccms.data.model.ScopeLimitationDetail;
 import uk.gov.laa.ccms.data.model.ScopeLimitationDetails;
 import uk.gov.laa.ccms.data.model.StageEndLookupDetail;
@@ -510,6 +511,90 @@ class EbsApplicationMappingContextBuilderTest {
   }
 
   @Test
+  void testAddProceedingOutcomeContext_UnmatchedCodesKeepSubmittedCodesWithoutDescription() {
+    final Proceeding ebsProceeding = buildProceedingDetail(STATUS_DRAFT);
+    ebsProceeding.getOutcome().setResult("RES");
+    ebsProceeding.getOutcome().setStageEnd("SE");
+    when(lookupService.getCourt(ebsProceeding.getOutcome().getCourtCode()))
+        .thenReturn(Mono.just(new CommonLookupDetail().content(List.of())));
+    when(lookupService.getOutcomeResults(ebsProceeding.getProceedingType(), "RES"))
+        .thenReturn(Mono.just(new OutcomeResultLookupDetail().content(List.of())));
+    // More than one match is not treated as a match, as for Court.
+    when(lookupService.getStageEnds(ebsProceeding.getProceedingType(), "SE"))
+        .thenReturn(
+            Mono.just(
+                new StageEndLookupDetail()
+                    .content(
+                        List.of(
+                            new StageEndLookupValueDetail().stageEnd("SE").description("One"),
+                            new StageEndLookupValueDetail().stageEnd("SE").description("Two")))));
+
+    final var builder = EbsProceedingMappingContext.builder();
+    applicationService.addProceedingOutcomeContext(builder, ebsProceeding);
+    final EbsProceedingMappingContext result = builder.build();
+
+    assertEquals(
+        new OutcomeResultLookupValueDetail().outcomeResult("RES"), result.getOutcomeResultLookup());
+    assertEquals(new StageEndLookupValueDetail().stageEnd("SE"), result.getStageEndLookup());
+  }
+
+  @Test
+  void testAddProceedingOutcomeContext_SingleMatchesAreUsed() {
+    final Proceeding ebsProceeding = buildProceedingDetail(STATUS_DRAFT);
+    ebsProceeding.getOutcome().setResult("RES");
+    ebsProceeding.getOutcome().setStageEnd("SE");
+    final var resultMatch =
+        new OutcomeResultLookupValueDetail().outcomeResult("RES").outcomeResultDescription("Won");
+    final var stageEndMatch = new StageEndLookupValueDetail().stageEnd("SE").description("Final");
+    when(lookupService.getCourt(ebsProceeding.getOutcome().getCourtCode()))
+        .thenReturn(Mono.just(new CommonLookupDetail().content(List.of())));
+    when(lookupService.getOutcomeResults(ebsProceeding.getProceedingType(), "RES"))
+        .thenReturn(Mono.just(new OutcomeResultLookupDetail().content(List.of(resultMatch))));
+    when(lookupService.getStageEnds(ebsProceeding.getProceedingType(), "SE"))
+        .thenReturn(Mono.just(new StageEndLookupDetail().content(List.of(stageEndMatch))));
+
+    final var builder = EbsProceedingMappingContext.builder();
+    applicationService.addProceedingOutcomeContext(builder, ebsProceeding);
+    final EbsProceedingMappingContext result = builder.build();
+
+    assertEquals(resultMatch, result.getOutcomeResultLookup());
+    assertEquals(stageEndMatch, result.getStageEndLookup());
+  }
+
+  @Test
+  void testAddProceedingOutcomeContext_BlankCodesStayUnsetDespitePopulatedLookups() {
+    final Proceeding ebsProceeding = buildProceedingDetail(STATUS_DRAFT);
+    ebsProceeding.getOutcome().setResult(null);
+    ebsProceeding.getOutcome().setStageEnd(" ");
+    when(lookupService.getCourt(ebsProceeding.getOutcome().getCourtCode()))
+        .thenReturn(Mono.just(new CommonLookupDetail().content(List.of())));
+    // A blank code returns every option for the proceeding type.
+    when(lookupService.getOutcomeResults(ebsProceeding.getProceedingType(), null))
+        .thenReturn(
+            Mono.just(
+                new OutcomeResultLookupDetail()
+                    .content(
+                        List.of(
+                            new OutcomeResultLookupValueDetail()
+                                .outcomeResult("RES")
+                                .outcomeResultDescription("Won")))));
+    when(lookupService.getStageEnds(ebsProceeding.getProceedingType(), " "))
+        .thenReturn(
+            Mono.just(
+                new StageEndLookupDetail()
+                    .content(
+                        List.of(
+                            new StageEndLookupValueDetail().stageEnd("SE").description("Final")))));
+
+    final var builder = EbsProceedingMappingContext.builder();
+    applicationService.addProceedingOutcomeContext(builder, ebsProceeding);
+    final EbsProceedingMappingContext result = builder.build();
+
+    assertNull(result.getOutcomeResultLookup());
+    assertNull(result.getStageEndLookup());
+  }
+
+  @Test
   void testAddProceedingOutcomeContext_NullOutcome() {
     final Proceeding ebsProceeding = buildProceedingDetail(STATUS_DRAFT);
     ebsProceeding.setOutcome(null);
@@ -555,10 +640,12 @@ class EbsApplicationMappingContextBuilderTest {
             ebsCase.getApplicationDetails().getApplicationAmendmentType()))
         .thenReturn(Mono.just(Optional.of(applicationTypeLookup)));
 
-    when(providerService.getProvider(
+    when(providerService.getProviderOffice(
             Integer.parseInt(
-                ebsCase.getApplicationDetails().getProviderDetails().getProviderFirmId())))
-        .thenReturn(Mono.just(providerDetail));
+                ebsCase.getApplicationDetails().getProviderDetails().getProviderFirmId()),
+            Integer.parseInt(
+                ebsCase.getApplicationDetails().getProviderDetails().getProviderOfficeId())))
+        .thenReturn(Mono.just(providerOffice(providerDetail)));
 
     CommonLookupValueDetail matterTypeLookup =
         new CommonLookupValueDetail().code("mat1").description("mat 1");
@@ -592,7 +679,7 @@ class EbsApplicationMappingContextBuilderTest {
     assertNotNull(result);
     assertEquals(ebsCase, result.getEbsCaseDetail());
     assertEquals(applicationTypeLookup, result.getApplicationType());
-    assertEquals(providerDetail, result.getProviderDetail());
+    assertEquals(new ProviderDetail().id(42).name("A firm"), result.getProviderDetail());
     assertEquals(providerDetail.getOffices().get(2), result.getProviderOffice());
     assertEquals(
         providerDetail.getOffices().get(2).getFeeEarners().getFirst(),
@@ -657,10 +744,12 @@ class EbsApplicationMappingContextBuilderTest {
             ebsCase.getApplicationDetails().getApplicationAmendmentType()))
         .thenReturn(Mono.just(Optional.of(applicationTypeLookup)));
 
-    when(providerService.getProvider(
+    when(providerService.getProviderOffice(
             Integer.parseInt(
-                ebsCase.getApplicationDetails().getProviderDetails().getProviderFirmId())))
-        .thenReturn(Mono.just(providerDetail));
+                ebsCase.getApplicationDetails().getProviderDetails().getProviderFirmId()),
+            Integer.parseInt(
+                ebsCase.getApplicationDetails().getProviderDetails().getProviderOfficeId())))
+        .thenReturn(Mono.just(providerOffice(providerDetail)));
 
     CommonLookupValueDetail matterTypeLookup =
         new CommonLookupValueDetail().code("mat1").description("mat 1");
@@ -728,10 +817,12 @@ class EbsApplicationMappingContextBuilderTest {
     when(lookupService.getCommonValue(COMMON_VALUE_APPLICATION_TYPE, ebsCase.getCertificateType()))
         .thenReturn(Mono.just(Optional.of(certificateTypeLookup)));
 
-    when(providerService.getProvider(
+    when(providerService.getProviderOffice(
             Integer.parseInt(
-                ebsCase.getApplicationDetails().getProviderDetails().getProviderFirmId())))
-        .thenReturn(Mono.just(providerDetail));
+                ebsCase.getApplicationDetails().getProviderDetails().getProviderFirmId()),
+            Integer.parseInt(
+                ebsCase.getApplicationDetails().getProviderDetails().getProviderOfficeId())))
+        .thenReturn(Mono.just(providerOffice(providerDetail)));
 
     CommonLookupValueDetail matterTypeLookup =
         new CommonLookupValueDetail().code("mat1").description("mat 1");
@@ -767,5 +858,12 @@ class EbsApplicationMappingContextBuilderTest {
     // The ebs case has no applicationAmendmentType, so the lookup should default to the
     // certificateType.
     assertEquals(certificateTypeLookup, result.getApplicationType());
+  }
+
+  private static ProviderOfficeDetail providerOffice(final ProviderDetail providerDetail) {
+    return new ProviderOfficeDetail()
+        .providerId(42)
+        .providerName("A firm")
+        .office(providerDetail.getOffices().get(2));
   }
 }
