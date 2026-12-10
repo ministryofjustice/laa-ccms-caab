@@ -29,6 +29,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -40,6 +41,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.validation.beanvalidation.LocalValidatorFactoryBean;
 import org.springframework.web.util.UriComponentsBuilder;
 import reactor.core.publisher.Mono;
 import uk.gov.laa.ccms.caab.bean.AddressFlowOwner;
@@ -87,19 +89,22 @@ class CreateClientRegistrationOwnershipTest {
   @Mock private ClientDetailMapper clientMapper;
   @Mock private ResultDisplayMapper resultMapper;
   @Mock private SearchConstants searchConstants;
+  private final LocalValidatorFactoryBean beanValidator = new LocalValidatorFactoryBean();
   private MockMvc mvc;
   private MockHttpSession session;
   private ClientFlowFormData client;
 
   @BeforeEach
   void setup() {
+    beanValidator.afterPropertiesSet();
     mvc =
         standaloneSetup(
                 new ClientAddressDetailsController(
                     addressService,
                     lookupService,
                     new ClientAddressDetailsValidator(),
-                    new FindAddressValidator()),
+                    new FindAddressValidator(),
+                    beanValidator),
                 new ClientAddressDetailsSearchController(
                     addressService, new AddressSearchValidator()),
                 new CancelClientRegistrationController(),
@@ -111,6 +116,7 @@ class CreateClientRegistrationOwnershipTest {
                     lookupService, monitoringValidator),
                 new ClientSummaryController(lookupService, clientService, clientMapper),
                 new PrivacyNoticeAgreementController(privacyValidator))
+            .setValidator(beanValidator)
             .addInterceptors(new CreateClientRegistrationInterceptor())
             .addFilters(new SessionStateLockFilter())
             .defaultRequest(
@@ -128,6 +134,11 @@ class CreateClientRegistrationOwnershipTest {
     session.setAttribute(CLIENT_SEARCH_CRITERIA, new ClientSearchCriteria());
     session.setAttribute(APPLICATION_FORM_DATA, new ApplicationFormData());
     session.setAttribute(USER_DETAILS, new UserDetail());
+  }
+
+  @AfterEach
+  void closeValidator() {
+    beanValidator.close();
   }
 
   @ParameterizedTest
