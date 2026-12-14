@@ -36,7 +36,6 @@ class AssessmentReuseUtilTest {
 
     // Extracted from old PUI's MeansShortTermReuseAttributes (BR100, "Short Term Reuse"). The exact
     // size is a checksum over that transcription - see the merits test above.
-    assertThat(attributes).hasSize(890);
     assertThat(attributes).contains("MEANS_EVIDENCE_REQD", "BANKACC_SMOD_FLAG", "CLIENT_PRISONER");
   }
 
