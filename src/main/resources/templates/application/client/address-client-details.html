@@ -13,7 +13,18 @@
         <form action="#" th:action="@{/application/client/details/address}" th:object="${addressDetails}" method="post">
             <input type="hidden" name="registrationId" th:value="${registrationId}">
             <div th:replace="~{application/partials/address-fragments :: flowIdentity(${addressFlow})}"></div>
-            <div th:replace="~{partials/error-summary :: error-summary}"></div>
+            <th:block th:with="errorSummaryTargets=${componentEnabled == true
+                and addressDetails.vulnerableClient != true
+                and addressFlow != null and addressFlow.step.name() == 'CONFIRMED_ADDRESS'}
+                ? ${({'houseNameNumber': 'confirmed-address-errors',
+                    'addressLine1': 'confirmed-address-errors',
+                    'addressLine2': 'confirmed-address-errors',
+                    'cityTown': 'confirmed-address-errors',
+                    'county': 'confirmed-address-errors',
+                    'postcode': 'confirmed-address-errors',
+                    'country': 'confirmed-address-errors'})} : ${null}">
+                <div th:replace="~{partials/error-summary :: error-summary}"></div>
+            </th:block>
             <span class="govuk-caption-l" th:text="#{client.about}"></span>
             <h1 class="govuk-heading-l" th:text="#{client.address}"></h1>
             <p class="govuk-body-l" th:text="#{client.address.leadParagraph}"></p>
