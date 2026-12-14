@@ -22,6 +22,7 @@ import uk.gov.laa.ccms.caab.model.csp.CspReport;
 public class CspReportController {
 
   private static final int MAX_REPORT_BYTES = 16384;
+  private static final int MAX_REPORTS_PER_REQUEST = 20;
   private final PuiMetricService puiMetricService;
   private final ObjectMapper objectMapper = new ObjectMapper();
 
@@ -62,14 +63,45 @@ public class CspReportController {
     try {
       JsonNode root = objectMapper.readTree(reportBody);
       if (root.isArray()) {
-        for (JsonNode entry : root) {
-          logViolation(objectMapper.treeToValue(entry, CspReport.class), reportBody.length());
-        }
-      } else {
-        logViolation(objectMapper.treeToValue(root, CspReport.class), reportBody.length());
+        logBatch(root, reportBody.length());
+      } else if (!logEntry(root, reportBody.length())) {
+        log.warn("CSP violation report could not be parsed, length {}", reportBody.length());
       }
     } catch (JsonProcessingException e) {
       log.warn("CSP violation report could not be parsed, length {}", reportBody.length());
+    }
+  }
+
+  private void logBatch(JsonNode reports, int reportLength) {
+    int logged = 0;
+    int ignored = 0;
+    for (JsonNode entry : reports) {
+      if (logged >= MAX_REPORTS_PER_REQUEST) {
+        ignored++;
+      } else if (logEntry(entry, reportLength)) {
+        logged++;
+      } else {
+        ignored++;
+      }
+    }
+    if (ignored > 0) {
+      log.warn(
+          "CSP report batch: {} entries ignored (malformed or over the limit of {}), length {}",
+          ignored,
+          MAX_REPORTS_PER_REQUEST,
+          reportLength);
+    }
+  }
+
+  private boolean logEntry(JsonNode entry, int reportLength) {
+    if (entry == null || !entry.isObject()) {
+      return false;
+    }
+    try {
+      logViolation(objectMapper.treeToValue(entry, CspReport.class), reportLength);
+      return true;
+    } catch (JsonProcessingException | IllegalArgumentException e) {
+      return false;
     }
   }
 

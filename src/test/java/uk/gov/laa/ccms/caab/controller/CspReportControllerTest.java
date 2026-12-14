@@ -113,6 +113,43 @@ class CspReportControllerTest {
   }
 
   @Test
+  void shouldSkipMalformedBatchEntriesAndLogTheRest() throws Exception {
+    var appender = attachAppender();
+    try {
+      ResponseEntity<Void> response =
+          report(
+              """
+              [null, 42, {"body": {"lineNumber": "not-a-number"}},
+               {"type": "csp-violation", "body": {"effectiveDirective": "script-src-elem"}}]
+              """);
+
+      assertThat(response.getStatusCode().value()).isEqualTo(204);
+      assertThat(messages(appender)).hasSize(2);
+      assertThat(messages(appender).get(0)).contains("effectiveDirective=[script-src-elem]");
+      assertThat(messages(appender).get(1))
+          .startsWith("CSP report batch: 3 entries ignored (malformed or over the limit of 20)");
+    } finally {
+      detachAppender(appender);
+    }
+  }
+
+  @Test
+  void shouldCapLoggedEntriesPerBatch() throws Exception {
+    var appender = attachAppender();
+    try {
+      String batch = "[" + String.join(",", java.util.Collections.nCopies(500, "{}")) + "]";
+
+      assertThat(report(batch).getStatusCode().value()).isEqualTo(204);
+      verify(puiMetricService).incrementCspViolationReportsCount();
+      assertThat(appender.list).hasSize(21);
+      assertThat(messages(appender).get(20))
+          .startsWith("CSP report batch: 480 entries ignored (malformed or over the limit of 20)");
+    } finally {
+      detachAppender(appender);
+    }
+  }
+
+  @Test
   void shouldIncrementMetricAndReturnNoContentForMalformedReport() throws Exception {
     ResponseEntity<Void> response = report("{not-json");
 
@@ -192,6 +229,29 @@ class CspReportControllerTest {
     } finally {
       logger.detachAppender(appender);
     }
+  }
+
+  private ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent>
+      attachAppender() {
+    var appender =
+        new ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent>();
+    appender.start();
+    ((ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(CspReportController.class))
+        .addAppender(appender);
+    return appender;
+  }
+
+  private void detachAppender(
+      ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent> appender) {
+    ((ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(CspReportController.class))
+        .detachAppender(appender);
+  }
+
+  private java.util.List<String> messages(
+      ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent> appender) {
+    return appender.list.stream()
+        .map(ch.qos.logback.classic.spi.ILoggingEvent::getFormattedMessage)
+        .toList();
   }
 
   private ResponseEntity<Void> report(String body) throws Exception {
