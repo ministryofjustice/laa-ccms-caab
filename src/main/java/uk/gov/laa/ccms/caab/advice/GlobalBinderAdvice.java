@@ -1,5 +1,7 @@
 package uk.gov.laa.ccms.caab.advice;
 
+import static uk.gov.laa.ccms.caab.constants.SessionConstants.CLIENT_FLOW_FORM_DATA;
+
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.WebDataBinder;
 import org.springframework.web.bind.annotation.ControllerAdvice;
@@ -46,10 +48,11 @@ public class GlobalBinderAdvice {
     // every form bean in the service. Registering against a null target is safe, and
     // BaselineTextValidator.supports accepts any type.
     binder.addValidators(baselineTextValidator);
+  }
 
-    // These come from the EBS API or a validated form, never from the request; a leading wildcard
-    // also covers the nested path under a client flow bean.
-    binder.setDisallowedFields(
-        "*countryOfOriginDescription", "*deceasedDetails.dateOfDeath", "*deceasedFlag");
+  @InitBinder(CLIENT_FLOW_FORM_DATA)
+  public void initClientFlowBinder(final WebDataBinder binder) {
+    // The client details come from EBS or the individual validated forms.
+    binder.setAllowedFields("action");
   }
 }

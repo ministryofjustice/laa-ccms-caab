@@ -5,6 +5,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.ArgumentMatchers.notNull;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
@@ -126,7 +127,7 @@ class BillingControllerTest {
         .when(billingService.getStatementOfAccountDisplay(any(), any(), any()))
         .thenReturn(new StatementOfAccountDisplay());
     lenient()
-        .when(billingService.withRetainedTotals(any(), any(Page.class)))
+        .when(billingService.withRetainedTotals(any(), notNull()))
         .thenAnswer(invocation -> invocation.getArgument(1));
   }
 
@@ -180,7 +181,7 @@ class BillingControllerTest {
                       .sessionAttr(CASE, ebsCase)
                       .sessionAttr(USER_DETAILS, user)))
           .hasViewName("error");
-      verify(billingService, never()).withRetainedTotals(any(), any(Page.class));
+      verify(billingService, never()).withRetainedTotals(any(), notNull());
     }
 
     @ParameterizedTest
@@ -206,7 +207,7 @@ class BillingControllerTest {
               Page.class,
               result -> {
                 assertThat(result.getSize()).isEqualTo(1);
-                assertThat(result.getContent()).hasSize(1);
+                assertThat((List<?>) result.getContent()).hasSize(1);
               });
     }
 
@@ -237,7 +238,7 @@ class BillingControllerTest {
               result -> {
                 assertThat(result.getSize()).isEqualTo(50);
                 assertThat(result.getTotalElements()).isEqualTo(120);
-                assertThat(result.getContent()).hasSize(50);
+                assertThat((List<?>) result.getContent()).hasSize(50);
                 assertThat(((BillPoaRow) result.getContent().get(0)).billingIncidentId())
                     .isEqualTo(1L);
               });
@@ -280,7 +281,7 @@ class BillingControllerTest {
 
       final BillPoaRow enriched =
           rows.get(10).withTotals(new BigDecimal("100"), new BigDecimal("120"));
-      when(billingService.withRetainedTotals(eq("300000123"), any(Page.class)))
+      when(billingService.withRetainedTotals(eq("300000123"), notNull()))
           .thenAnswer(
               invocation -> {
                 final Page<BillPoaRow> visible = invocation.getArgument(1);
@@ -303,7 +304,7 @@ class BillingControllerTest {
                 assertThat(page.getTotalElements()).isEqualTo(25);
                 assertThat(page.getTotalPages()).isEqualTo(3);
                 assertThat(page.getNumber()).isEqualTo(1);
-                assertThat(page.getContent()).hasSize(10);
+                assertThat((List<?>) page.getContent()).hasSize(10);
                 assertThat(page.getContent().get(0)).isEqualTo(enriched);
               });
       verify(billingService)

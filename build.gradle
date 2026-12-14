@@ -177,15 +177,17 @@ dependencies {
     mockitoAgent "org.mockito:mockito-core"
 }
 
-test {
-    useJUnitPlatform()
-
+tasks.withType(Test).configureEach {
     jvmArgs(
             "-javaagent:${configurations.mockitoAgent.asPath}",
             "-Xshare:off",
+            "--enable-native-access=ALL-UNNAMED", // Netty loads native transport code from the test classpath.
             "-Dnet.bytebuddy.safe=true" // Prevent unsafe memory access, see https://github.com/raphw/byte-buddy/issues/1803
     )
+}
 
+test {
+    useJUnitPlatform()
     finalizedBy jacocoTestReport
 }
 

@@ -1,6 +1,7 @@
 package uk.gov.laa.ccms.caab.controller.client;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
@@ -134,16 +135,13 @@ class EditClientAddressDetailsControllerTest {
           .andExpect(view().name("application/sections/client-address-details"));
 
       assertEquals("Original address", clientFlowFormData.getAddressDetails().getAddressLine1());
+      final AddressLookupFlowData<?> updatedFlow =
+          (AddressLookupFlowData<?>) session.getAttribute(EDIT_CLIENT_ADDRESS_FLOW);
       assertEquals(
           "Selected address",
-          ((AddressLookupFlowData<ClientFormDataAddressDetails>)
-                  session.getAttribute(EDIT_CLIENT_ADDRESS_FLOW))
-              .getAddressDetails()
+          assertInstanceOf(ClientFormDataAddressDetails.class, updatedFlow.getAddressDetails())
               .getAddressLine1());
-      assertNull(
-          ((AddressLookupFlowData<ClientFormDataAddressDetails>)
-                  session.getAttribute(EDIT_CLIENT_ADDRESS_FLOW))
-              .getSelectedAddress());
+      assertNull(updatedFlow.getSelectedAddress());
     }
 
     @Test

@@ -6,6 +6,7 @@ import static org.hamcrest.Matchers.hasProperty;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
@@ -125,7 +126,7 @@ class EvidenceSectionControllerTest {
             activeCase.getCaseReferenceNumber(), expectedModule(caseContext)))
         .thenReturn(Mono.just(new EvidenceDocumentDetails()));
 
-    when(evidenceMapper.toEvidenceRequiredList(any(List.class), any(List.class)))
+    when(evidenceMapper.toEvidenceRequiredList(anyList(), anyList()))
         .thenReturn(Collections.emptyList());
 
     mockMvc
@@ -145,7 +146,7 @@ class EvidenceSectionControllerTest {
         .getEvidenceDocumentsForCase(
             activeCase.getCaseReferenceNumber(), expectedModule(caseContext));
 
-    verify(evidenceMapper).toEvidenceRequiredList(any(List.class), any(List.class));
+    verify(evidenceMapper).toEvidenceRequiredList(anyList(), anyList());
   }
 
   @ParameterizedTest
