@@ -57,6 +57,62 @@ class CspReportControllerTest {
   }
 
   @Test
+  void shouldLogEachViolationInReportingApiBatch() throws Exception {
+    var logger =
+        (ch.qos.logback.classic.Logger)
+            org.slf4j.LoggerFactory.getLogger(CspReportController.class);
+    var appender =
+        new ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent>();
+    appender.start();
+    logger.addAppender(appender);
+    try {
+      ResponseEntity<Void> response =
+          report(
+              """
+              [
+                {
+                  "type": "csp-violation",
+                  "age": 10,
+                  "url": "https://example.test/case?ref=300001",
+                  "body": {
+                    "documentURL": "https://example.test/case?ref=300001",
+                    "blockedURL": "https://evil.test/x.js?token=abc",
+                    "effectiveDirective": "script-src-elem",
+                    "originalPolicy": "default-src 'self'",
+                    "sourceFile": "https://example.test/app.js",
+                    "lineNumber": 7,
+                    "columnNumber": 2,
+                    "statusCode": 200,
+                    "disposition": "report",
+                    "sample": "Jane Doe"
+                  }
+                },
+                {
+                  "type": "csp-violation",
+                  "body": {"effectiveDirective": "style-src-elem", "blockedURL": "inline"}
+                }
+              ]
+              """);
+
+      assertThat(response.getStatusCode().value()).isEqualTo(204);
+      verify(puiMetricService).incrementCspViolationReportsCount();
+      assertThat(appender.list).hasSize(2);
+      assertThat(appender.list.get(0).getFormattedMessage())
+          .contains(
+              "effectiveDirective=[script-src-elem]",
+              "blockedUri=[https://evil.test/x.js]",
+              "documentUri=[https://example.test/case]",
+              "lineNumber=[7]",
+              "disposition=[report]")
+          .doesNotContain("ref=300001", "token=abc", "Jane");
+      assertThat(appender.list.get(1).getFormattedMessage())
+          .contains("effectiveDirective=[style-src-elem]", "blockedUri=[inline]");
+    } finally {
+      logger.detachAppender(appender);
+    }
+  }
+
+  @Test
   void shouldIncrementMetricAndReturnNoContentForMalformedReport() throws Exception {
     ResponseEntity<Void> response = report("{not-json");
 
