@@ -728,6 +728,55 @@ class ProviderRequestsControllerTest {
     verify(providerRequestDetailsValidator).validate(eq(providerRequestDetailsForm), any());
   }
 
+  @Test
+  @DisplayName("POST request details keeps the chosen claim file when another field fails")
+  void testRequestDetail_Post_keepsClaimFileWhenAnotherFieldFails() throws Exception {
+    final ProviderRequestFlowFormData providerRequestFlow = createFlowWithCaseRef("-1");
+    final ProviderRequestTypeFormData providerRequestType = new ProviderRequestTypeFormData();
+    providerRequestType.setProviderRequestType("testType");
+    providerRequestFlow.setRequestTypeFormData(providerRequestType);
+    final ProviderRequestDetailsFormData providerRequestDetailsForm =
+        new ProviderRequestDetailsFormData();
+    providerRequestDetailsForm.setClaimUploadEnabled(true);
+    providerRequestDetailsForm.setFile(
+        new MockMultipartFile("file", "claim.xml", "application/xml", "<claim/>".getBytes()));
+
+    doAnswer(
+            invocation -> {
+              final Errors errors = invocation.getArgument(1);
+              errors.rejectValue("additionalInformation", "error.code", "Validation error");
+              return null;
+            })
+        .when(providerRequestDetailsValidator)
+        .validate(any(), any());
+
+    final ProviderRequestTypeLookupDetail lookupDetail = new ProviderRequestTypeLookupDetail();
+    lookupDetail.setContent(
+        List.of(new ProviderRequestTypeLookupValueDetail().isClaimUploadEnabled(true)));
+    when(lookupService.getProviderRequestTypes(null, "testType"))
+        .thenReturn(Mono.just(lookupDetail));
+    when(lookupService.getCommonValues(COMMON_VALUE_DOCUMENT_TYPES))
+        .thenReturn(Mono.just(new CommonLookupDetail()));
+
+    final MockHttpSession session = new MockHttpSession();
+    session.setAttribute(USER_DETAILS, userDetails);
+    session.setAttribute(
+        ProviderRequestFlowType.GENERAL.getFlowSessionAttribute(), providerRequestFlow);
+
+    mockMvc
+        .perform(
+            post(ProviderRequestFlowType.GENERAL.getBasePath() + "/details")
+                .session(session)
+                .flashAttr("providerRequestDetails", providerRequestDetailsForm)
+                .param("action", "submit"))
+        .andExpect(status().isOk())
+        .andExpect(view().name("requests/provider-request-detail"));
+
+    assertEquals("claim.xml", providerRequestDetailsForm.getRetainedFileName());
+    assertNotNull(providerRequestDetailsForm.getRetainedFileId());
+    verify(avScanResultHandler, never()).isScanRejected(any(), any(), any());
+  }
+
   @ParameterizedTest
   @CsvSource({
     "GENERAL, -1",
@@ -1148,15 +1197,17 @@ class ProviderRequestsControllerTest {
         .thenReturn(Mono.empty());
 
     ProviderRequestFlowType providerRequestFlowType = ProviderRequestFlowType.valueOf(requestType);
+    final MockHttpServletRequest request = new MockHttpServletRequest();
+    request.setSession(session);
     final String viewName;
     if (providerRequestFlowType.isCaseScoped()) {
       viewName =
           providerRequestsController.postCaseRequestDetail(
-              user, providerRequestFlow, "submit", details, model, binding, session);
+              user, providerRequestFlow, "submit", details, model, binding, session, request);
     } else {
       viewName =
           providerRequestsController.postGeneralRequestDetail(
-              user, providerRequestFlow, "submit", details, model, binding, session);
+              user, providerRequestFlow, "submit", details, model, binding, session, request);
     }
 
     verify(providerRequestService)

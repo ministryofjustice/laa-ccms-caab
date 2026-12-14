@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en" class="govuk-template" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title th:text="|#{service.name} - #{case.outcomeSummary.printTitle}|"></title>
+  <link th:href="@{/ccms/moj.css}" rel="stylesheet">
+  <!-- The shared stylesheet's print rules hide the summary content. -->
+  <link th:href="@{/ccms/ccms.css}" rel="stylesheet" media="screen">
+  <style th:nonce="${cspNonce}">
+    .ccms-pre-formatted { white-space: pre-wrap; }
+    [data-print-outcome][hidden] { display: none; }
+    @media print {
+      .moj-header,
+      .govuk-service-navigation,
+      .govuk-phase-banner .govuk-grid-row > :last-child,
+      .outcome-print-navigation,
+      .govuk-footer__crown,
+      .govuk-footer__meta-item--grow { display: none; }
+      .govuk-phase-banner { display: block; }
+      .govuk-phase-banner .govuk-grid-column-one-half { width: 100%; }
+      .govuk-footer { display: block; }
+      .govuk-footer__copyright-logo {
+        background: none;
+        min-width: 0;
+        padding: 0;
+        text-align: left;
+      }
+    }
+  </style>
+</head>
+<body class="govuk-template__body" th:with="pageCategory='cases'">
+<script th:nonce="${cspNonce}">
+  document.body.className += ' js-enabled' + ('noModule' in HTMLScriptElement.prototype ? ' govuk-frontend-supported' : '');
+</script>
+<a href="#main-content" class="govuk-skip-link" data-module="govuk-skip-link">Skip to main content</a>
+<th:block th:replace="~{partials/header :: header}"></th:block>
+<main class="govuk-width-container govuk-main-wrapper" id="main-content" role="main">
+  <h1 class="govuk-heading-l" th:text="#{case.outcomeSummary.printTitle}"></h1>
+  <p class="govuk-body" th:text="#{case.outcomeSummary.printIntro}"></p>
+  <p class="govuk-body" th:text="#{case.outcomeSummary.printSave}"></p>
+  <noscript><p class="govuk-body" th:text="#{case.outcomeSummary.printNoScript}"></p></noscript>
+  <p class="govuk-body govuk-!-font-weight-bold">
+    <span th:text="#{case.outcomeSummary.printDate}"></span>
+    <span th:text="${#dates.format(#dates.createNow(), 'dd/MM/yyyy')}"></span>
+  </p>
+  <div th:replace="~{::printNavigation(true)}"></div>
+  <div th:replace="~{application/partials/outcome-summary :: sections(${outcomeSummary.sections})}"></div>
+  <div th:replace="~{::printNavigation(false)}"></div>
+</main>
+<footer th:replace="~{partials/footer :: footer}"></footer>
+<script th:src="@{/assets/govuk/all.bundle.js}" th:nonce="${cspNonce}"></script>
+<script th:nonce="${cspNonce}">
+  if (window.GOVUKFrontend) {
+    window.GOVUKFrontend.initAll();
+  }
+  document.querySelectorAll('[data-print-outcome]').forEach(button => {
+    button.addEventListener('click', () => window.print());
+    button.hidden = false;
+  });
+</script>
+<th:block th:remove="all">
+  <div th:fragment="printNavigation(backFirst)" class="govuk-button-group outcome-print-navigation">
+    <a th:if="${backFirst}" class="govuk-button govuk-button--secondary"
+       th:href="@{/case/outcome-and-awards/summary(mode='RETURN')}"
+       th:text="#{site.back}"></a>
+    <button class="govuk-button" type="button" data-print-outcome hidden
+            th:text="#{case.outcomeSummary.printThisPage}"></button>
+    <a th:unless="${backFirst}" class="govuk-button govuk-button--secondary"
+       th:href="@{/case/outcome-and-awards/summary(mode='RETURN')}"
+       th:text="#{site.back}"></a>
+  </div>
+</th:block>
+</body>
+</html>

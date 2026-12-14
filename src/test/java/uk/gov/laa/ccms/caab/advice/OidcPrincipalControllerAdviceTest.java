@@ -7,20 +7,28 @@ import static org.mockito.Mockito.any;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
+import static uk.gov.laa.ccms.caab.constants.SessionConstants.ACTIVE_CASE;
+import static uk.gov.laa.ccms.caab.constants.SessionConstants.APPLICATION_ID;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.security.core.Authentication;
@@ -39,8 +47,11 @@ import org.springframework.web.servlet.HandlerMapping;
 import reactor.core.publisher.Mono;
 import uk.gov.laa.ccms.caab.controller.HomeController;
 import uk.gov.laa.ccms.caab.exception.CaabApplicationException;
+import uk.gov.laa.ccms.caab.security.CcmsOidcUser;
+import uk.gov.laa.ccms.caab.security.ProviderContext;
 import uk.gov.laa.ccms.caab.security.SecurityEventLogger;
 import uk.gov.laa.ccms.caab.service.UserService;
+import uk.gov.laa.ccms.data.model.BaseProvider;
 import uk.gov.laa.ccms.data.model.UserDetail;
 
 @ExtendWith(SpringExtension.class)
@@ -75,6 +86,12 @@ class OidcPrincipalControllerAdviceTest {
     when(userService.getUser(any())).thenReturn(Mono.just(userDetails));
     when(userService.getUserByLoginId(any())).thenReturn(Mono.just(userDetails));
     when(authentication.getName()).thenReturn("test");
+    ProviderContext.clear();
+  }
+
+  @AfterEach
+  public void tearDown() {
+    ProviderContext.clear();
   }
 
   @Nested
@@ -180,15 +197,16 @@ class OidcPrincipalControllerAdviceTest {
       UserDetail reloadedUser = new UserDetail().loginId("test").functions(List.of("NOT", "VC"));
       when(session.getAttribute("user")).thenReturn(previousUser);
       when(userService.getUserByLoginId(any())).thenReturn(Mono.just(reloadedUser));
-      when(oidcUser.getName()).thenReturn("test");
-      Authentication login =
-          new OAuth2AuthenticationToken(
+      CcmsOidcUser principal =
+          new CcmsOidcUser(
               oidcUser,
+              "test",
               List.of(
                   new SimpleGrantedAuthority("group1"),
                   new SimpleGrantedAuthority("CA"),
-                  new SimpleGrantedAuthority("NOT")),
-              "idp");
+                  new SimpleGrantedAuthority("NOT")));
+      OAuth2AuthenticationToken token =
+          new OAuth2AuthenticationToken(principal, principal.getAuthorities(), "silas-identity");
 
       HandlerMethod handler = mock(HandlerMethod.class);
       when(request.getAttribute(HandlerMapping.BEST_MATCHING_HANDLER_ATTRIBUTE))
@@ -196,7 +214,7 @@ class OidcPrincipalControllerAdviceTest {
       doReturn(HomeController.class).when(handler).getBeanType();
 
       try {
-        advice.addOidcPrincipalToModel(login, model, session, request);
+        advice.addOidcPrincipalToModel(token, model, session, request);
 
         SecurityContext context = SecurityContextHolder.getContext();
         assertThat(context.getAuthentication().getAuthorities())
@@ -227,6 +245,34 @@ class OidcPrincipalControllerAdviceTest {
         advice.addOidcPrincipalToModel(authentication, model, session, request);
 
         verify(securityEventLogger).privilegesReloaded(List.of("VIEW"), List.of("VIEW", "DELETE"));
+      } finally {
+        SecurityContextHolder.clearContext();
+      }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"1, 2, true", "1, 1, false"})
+    @DisplayName("A provider changed elsewhere drops the open case when Home reloads the user")
+    public void providerChangedElsewhereDropsTheOpenCase(
+        int sessionProvider, int reloadedProvider, boolean cleared) {
+      UserDetail sessionUser = new UserDetail();
+      sessionUser.setLoginId("test");
+      sessionUser.setProvider(new BaseProvider().id(sessionProvider));
+      userDetails.setProvider(new BaseProvider().id(reloadedProvider));
+      when(session.getAttribute("user")).thenReturn(sessionUser);
+      when(session.getAttributeNames())
+          .thenReturn(Collections.enumeration(List.of(ACTIVE_CASE, APPLICATION_ID, "user")));
+      HandlerMethod handler = mock(HandlerMethod.class);
+      when(request.getAttribute(HandlerMapping.BEST_MATCHING_HANDLER_ATTRIBUTE))
+          .thenReturn(handler);
+      doReturn(HomeController.class).when(handler).getBeanType();
+
+      try {
+        advice.addOidcPrincipalToModel(authentication, model, session, request);
+
+        verify(session, times(cleared ? 1 : 0)).removeAttribute(ACTIVE_CASE);
+        verify(session, times(cleared ? 1 : 0)).removeAttribute(APPLICATION_ID);
+        verify(session, never()).removeAttribute("user");
       } finally {
         SecurityContextHolder.clearContext();
       }
@@ -265,6 +311,46 @@ class OidcPrincipalControllerAdviceTest {
     }
 
     @Test
+    @DisplayName("Seeds ProviderContext after loading user on first post-login request")
+    public void seedsProviderContextOnFirstPostLoginLoad() {
+      userDetails.setProvider(new BaseProvider().id(12345).name("Firm A"));
+      when(session.getAttribute("user")).thenReturn(null);
+      AtomicReference<String> providerDuringLookup = new AtomicReference<>("unexpected");
+      when(userService.getUserByLoginId("test"))
+          .thenAnswer(
+              invocation -> {
+                providerDuringLookup.set(ProviderContext.getProviderId());
+                return Mono.just(userDetails);
+              });
+
+      advice.addOidcPrincipalToModel(authentication, model, session, request);
+
+      assertThat(providerDuringLookup.get()).isNull();
+      assertThat(ProviderContext.getProviderId()).isEqualTo("12345");
+    }
+
+    @Test
+    @DisplayName("Refreshes ProviderContext when home page reloads user with updated provider")
+    public void refreshesProviderContextWhenHomePageReloadsUser() {
+      UserDetail sessionUser =
+          new UserDetail().loginId("test").provider(new BaseProvider().id(11111).name("Old Firm"));
+      userDetails.setProvider(new BaseProvider().id(22222).name("New Firm"));
+      ProviderContext.setProviderId("11111");
+      when(session.getAttribute("user")).thenReturn(sessionUser);
+      when(session.getAttributeNames())
+          .thenReturn(Collections.enumeration(List.of(ACTIVE_CASE, "user")));
+      HandlerMethod handler = mock(HandlerMethod.class);
+      when(request.getAttribute(HandlerMapping.BEST_MATCHING_HANDLER_ATTRIBUTE))
+          .thenReturn(handler);
+      doReturn(HomeController.class).when(handler).getBeanType();
+
+      advice.addOidcPrincipalToModel(authentication, model, session, request);
+
+      assertThat(ProviderContext.getProviderId()).isEqualTo("22222");
+      verify(session).removeAttribute(ACTIVE_CASE);
+    }
+
+    @Test
     @DisplayName("An empty user reload drops the logged-in authentication and fails")
     public void emptyReloadEndsTheLogin() {
       when(session.getAttribute("user")).thenReturn(userDetails);
@@ -281,9 +367,7 @@ class OidcPrincipalControllerAdviceTest {
             () -> advice.addOidcPrincipalToModel(authentication, model, session, request));
 
         assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
-        verify(session)
-            .removeAttribute(HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY);
-        verify(session).removeAttribute("user");
+        verify(session).invalidate();
       } finally {
         SecurityContextHolder.clearContext();
       }
@@ -307,9 +391,7 @@ class OidcPrincipalControllerAdviceTest {
             () -> advice.addOidcPrincipalToModel(authentication, model, session, request));
 
         assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
-        verify(session)
-            .removeAttribute(HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY);
-        verify(session).removeAttribute("user");
+        verify(session).invalidate();
       } finally {
         SecurityContextHolder.clearContext();
       }

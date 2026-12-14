@@ -30,6 +30,7 @@ import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.tuple.Pair;
 import org.springframework.stereotype.Service;
+import org.springframework.util.StringUtils;
 import reactor.core.publisher.Mono;
 import reactor.util.function.Tuple3;
 import reactor.util.function.Tuple5;
@@ -62,6 +63,7 @@ import uk.gov.laa.ccms.data.model.Proceeding;
 import uk.gov.laa.ccms.data.model.ProceedingDetail;
 import uk.gov.laa.ccms.data.model.ProviderDetail;
 import uk.gov.laa.ccms.data.model.ProviderDetails;
+import uk.gov.laa.ccms.data.model.ProviderOfficeDetail;
 import uk.gov.laa.ccms.data.model.ScopeLimitation;
 import uk.gov.laa.ccms.data.model.ScopeLimitationDetail;
 import uk.gov.laa.ccms.data.model.StageEndLookupDetail;
@@ -111,16 +113,22 @@ public class EbsApplicationMappingContextBuilder {
                     proceedingDetail ->
                         STATUS_DRAFT.equalsIgnoreCase(proceedingDetail.getStatus()));
 
-    // Retrieve the full provider details
-    final ProviderDetail providerDetail =
-        Optional.ofNullable(
-                providerService
-                    .getProvider(Integer.parseInt(ebsProvider.getProviderFirmId()))
-                    .block())
+    final ProviderOfficeDetail providerOfficeDetail =
+        providerService
+            .getProviderOffice(
+                Integer.parseInt(ebsProvider.getProviderFirmId()),
+                Integer.parseInt(ebsProvider.getProviderOfficeId()))
+            .blockOptional()
             .orElseThrow(
                 () ->
                     new CaabApplicationException(
-                        "Failed to query lookup data for Application mapping"));
+                        "Failed to find Office with id: %s"
+                            .formatted(ebsProvider.getProviderOfficeId())));
+
+    final ProviderDetail providerDetail =
+        new ProviderDetail()
+            .id(providerOfficeDetail.getProviderId())
+            .name(providerOfficeDetail.getProviderName());
 
     // Lookup the certificate display value
     final CommonLookupValueDetail certificateLookup =
@@ -159,18 +167,7 @@ public class EbsApplicationMappingContextBuilder {
                                 .formatted(ebsApplicationDetails.getApplicationAmendmentType())))
             : certificateLookup;
 
-    // Find the correct provider office.
-    final OfficeDetail providerOffice =
-        providerDetail.getOffices().stream()
-            .filter(
-                officeDetail ->
-                    ebsProvider.getProviderOfficeId().equals(String.valueOf(officeDetail.getId())))
-            .findAny()
-            .orElseThrow(
-                () ->
-                    new CaabApplicationException(
-                        "Failed to find Office with id: %s"
-                            .formatted(ebsProvider.getProviderOfficeId())));
+    final OfficeDetail providerOffice = providerOfficeDetail.getOffice();
 
     // Get the Fee Earners for the relevant office, and Map them by contact id.
     final Map<Integer, ContactDetail> feeEarnerById =
@@ -492,17 +489,27 @@ public class EbsApplicationMappingContextBuilder {
                 .code(ebsProceeding.getOutcome().getCourtCode())
                 .description(ebsProceeding.getOutcome().getCourtCode());
 
-    // Use the outcome result display data, if we have it.
+    /*
+     * As for Court, only use a single looked up match for the result and stage end. A blank code is
+     * left unset, as the lookup would then return every option for the proceeding type. An
+     * unmatched code is kept without a description, so it can be shown but is distinguishable from
+     * a recognised value.
+     */
+    final String resultCode = ebsProceeding.getOutcome().getResult();
     final OutcomeResultLookupValueDetail outcomeResultLookup =
-        combinedOutcomeResults.getT2().getContent().isEmpty()
+        !StringUtils.hasText(resultCode)
             ? null
-            : combinedOutcomeResults.getT2().getContent().getFirst();
+            : combinedOutcomeResults.getT2().getContent().size() == 1
+                ? combinedOutcomeResults.getT2().getContent().getFirst()
+                : new OutcomeResultLookupValueDetail().outcomeResult(resultCode);
 
-    // Lookup the stage end display value.
+    final String stageEndCode = ebsProceeding.getOutcome().getStageEnd();
     final StageEndLookupValueDetail stageEndLookup =
-        combinedOutcomeResults.getT3().getContent().isEmpty()
+        !StringUtils.hasText(stageEndCode)
             ? null
-            : combinedOutcomeResults.getT3().getContent().getFirst();
+            : combinedOutcomeResults.getT3().getContent().size() == 1
+                ? combinedOutcomeResults.getT3().getContent().getFirst()
+                : new StageEndLookupValueDetail().stageEnd(stageEndCode);
 
     // Update the builder with outcome-related lookup data
     contextBuilder

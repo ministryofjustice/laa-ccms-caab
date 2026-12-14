@@ -2,13 +2,13 @@ package uk.gov.laa.ccms.caab.advice;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
+import java.util.Objects;
 import java.util.function.Supplier;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.core.oidc.user.OidcUser;
-import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.ControllerAdvice;
 import org.springframework.web.bind.annotation.ModelAttribute;
@@ -16,9 +16,11 @@ import org.springframework.web.method.HandlerMethod;
 import org.springframework.web.servlet.HandlerMapping;
 import uk.gov.laa.ccms.caab.controller.HomeController;
 import uk.gov.laa.ccms.caab.exception.CaabApplicationException;
+import uk.gov.laa.ccms.caab.security.ProviderContext;
 import uk.gov.laa.ccms.caab.security.SecurityEventLogger;
 import uk.gov.laa.ccms.caab.security.UserFunctionAuthorities;
 import uk.gov.laa.ccms.caab.service.UserService;
+import uk.gov.laa.ccms.caab.util.ApplicationEditorState;
 import uk.gov.laa.ccms.data.model.UserDetail;
 
 /**
@@ -73,6 +75,11 @@ public class OidcPrincipalControllerAdvice {
         if (previous != null && user != null) {
           UserFunctionAuthorities.replace(authentication, previous, user, session);
           securityEventLogger.privilegesReloaded(previous.getFunctions(), user.getFunctions());
+          // Switched elsewhere (legacy PUI or EBS): nothing open under the old provider carries
+          // over.
+          if (!Objects.equals(providerId(previous), providerId(user))) {
+            ApplicationEditorState.clearOpenApplication(session);
+          }
         }
       }
 
@@ -85,7 +92,12 @@ public class OidcPrincipalControllerAdvice {
       model.addAttribute("userAttributes", oidcUser.getClaims());
 
       session.setAttribute("user", user);
+      ProviderContext.setFromUser(user);
     }
+  }
+
+  private static Integer providerId(UserDetail user) {
+    return user.getProvider() == null ? null : user.getProvider().getId();
   }
 
   /** Loads the user, treating a failed load like a missing user so that it fails closed. */
@@ -103,9 +115,10 @@ public class OidcPrincipalControllerAdvice {
    * them against, and the next request logs the user in again.
    */
   private static void endLogin(HttpSession session) {
+    ProviderContext.clear();
     SecurityContextHolder.clearContext();
-    session.removeAttribute(HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY);
-    session.removeAttribute("user");
+    // The whole session goes, so the next login cannot inherit the open case or application.
+    session.invalidate();
   }
 
   /**

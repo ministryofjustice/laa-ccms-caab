@@ -22,9 +22,12 @@ import uk.gov.laa.ccms.caab.bean.validators.provider.ProviderFirmValidator;
 import uk.gov.laa.ccms.caab.exception.CaabApplicationException;
 import uk.gov.laa.ccms.caab.logging.SessionCorrelationFilter;
 import uk.gov.laa.ccms.caab.security.AbsoluteSessionTimeoutFilter;
+import uk.gov.laa.ccms.caab.security.ProviderContext;
+import uk.gov.laa.ccms.caab.security.SecurityEventLogger;
 import uk.gov.laa.ccms.caab.security.UserFunctionAuthorities;
 import uk.gov.laa.ccms.caab.service.NotificationSearchOptionsCache;
 import uk.gov.laa.ccms.caab.service.UserService;
+import uk.gov.laa.ccms.caab.util.ApplicationEditorState;
 import uk.gov.laa.ccms.data.model.BaseProvider;
 import uk.gov.laa.ccms.data.model.UserDetail;
 
@@ -37,6 +40,7 @@ public class ProviderController {
   private final UserService userService;
   private final ProviderFirmValidator providerFirmValidator;
   private final NotificationSearchOptionsCache notificationSearchOptionsCache;
+  private final SecurityEventLogger securityEventLogger;
 
   /**
    * Loads the provider switch view, where the current user can select a firm to act on behalf on.
@@ -106,15 +110,19 @@ public class ProviderController {
         || !newProvider.getId().equals(reloadedUser.getProvider().getId())) {
       log.error("User {} could not be reloaded for the selected provider", user.getLoginId());
       SecurityContextHolder.clearContext();
+      ProviderContext.clear();
       session.invalidate();
       return "redirect:/home";
     }
 
     user.setProvider(newProvider);
+    ProviderContext.setFromUser(user);
     UserFunctionAuthorities.replace(authentication, user, reloadedUser, session);
+    securityEventLogger.privilegesReloaded(user.getFunctions(), reloadedUser.getFunctions());
     user.setFunctions(reloadedUser.getFunctions());
     clearProviderSessionState(session);
     notificationSearchOptionsCache.clear();
+    ApplicationEditorState.clearOpenApplication(session);
 
     session.setAttribute(USER_DETAILS, user);
 

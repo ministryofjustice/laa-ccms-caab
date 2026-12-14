@@ -73,6 +73,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.access.AccessDeniedException;
 import reactor.core.publisher.Mono;
 import reactor.test.StepVerifier;
 import uk.gov.laa.ccms.caab.assessment.model.AssessmentDetail;
@@ -131,6 +132,7 @@ import uk.gov.laa.ccms.caab.model.StringDisplayValue;
 import uk.gov.laa.ccms.caab.model.sections.ApplicationSectionDisplay;
 import uk.gov.laa.ccms.caab.model.sections.IndividualDetailsSectionDisplay;
 import uk.gov.laa.ccms.caab.model.sections.OrganisationDetailsSectionDisplay;
+import uk.gov.laa.ccms.caab.security.ProviderContext;
 import uk.gov.laa.ccms.data.model.AmendmentTypeLookupDetail;
 import uk.gov.laa.ccms.data.model.AmendmentTypeLookupValueDetail;
 import uk.gov.laa.ccms.data.model.CaseDetail;
@@ -1746,6 +1748,57 @@ class ApplicationServiceTest {
   }
 
   @Test
+  void getApplication_rejectsCrossProviderRecordWhenProviderContextActive() {
+    final String applicationId = "12345";
+    final ApplicationDetail otherProviderApplication =
+        new ApplicationDetail().providerDetails(buildApplicationProviderDetails(99999));
+    when(caabApiClient.getApplication(applicationId))
+        .thenReturn(Mono.just(otherProviderApplication));
+
+    ProviderContext.setProviderId("12345");
+    try {
+      StepVerifier.create(applicationService.getApplication(applicationId))
+          .expectError(AccessDeniedException.class)
+          .verify();
+    } finally {
+      ProviderContext.clear();
+    }
+  }
+
+  @Test
+  void getApplication_rejectsRecordWithMissingProviderWhenProviderContextActive() {
+    final String applicationId = "12345";
+    final ApplicationDetail unownedApplication = new ApplicationDetail();
+    when(caabApiClient.getApplication(applicationId)).thenReturn(Mono.just(unownedApplication));
+
+    ProviderContext.setProviderId("12345");
+    try {
+      StepVerifier.create(applicationService.getApplication(applicationId))
+          .expectError(AccessDeniedException.class)
+          .verify();
+    } finally {
+      ProviderContext.clear();
+    }
+  }
+
+  @Test
+  void getApplication_allowsMatchingProviderRecordWhenProviderContextActive() {
+    final String applicationId = "12345";
+    final ApplicationDetail ownApplication =
+        new ApplicationDetail().providerDetails(buildApplicationProviderDetails(12345));
+    when(caabApiClient.getApplication(applicationId)).thenReturn(Mono.just(ownApplication));
+
+    ProviderContext.setProviderId("12345");
+    try {
+      StepVerifier.create(applicationService.getApplication(applicationId))
+          .expectNext(ownApplication)
+          .verifyComplete();
+    } finally {
+      ProviderContext.clear();
+    }
+  }
+
+  @Test
   void abandonApplication_success() {
     final ApplicationDetail application = buildApplicationDetail(1, true, new Date());
     List<String> expectedAssessmentNames =
@@ -2414,26 +2467,14 @@ class ApplicationServiceTest {
     applicationFormData.setContactNameId("401");
     applicationFormData.setProviderCaseReference("CaseRef123");
 
-    ProviderDetail providerDetail =
-        new ProviderDetail()
-            .id(1)
-            .name("Provider Name")
-            .contactNames(List.of(new ContactDetail().id(401).name("Contact Name")));
+    user.getProvider().name("Provider Name");
     ContactDetail feeEarner = new ContactDetail().id(201).name("Fee Earner Name");
     ContactDetail supervisor = new ContactDetail().id(301).name("Supervisor Name");
 
-    when(providerService.getProvider(user.getProvider().getId()))
-        .thenReturn(Mono.just(providerDetail));
-    when(providerService.getFeeEarnerByOfficeAndId(
-            providerDetail,
-            applicationFormData.getOfficeId(),
-            applicationFormData.getFeeEarnerId()))
-        .thenReturn(feeEarner);
-    when(providerService.getFeeEarnerByOfficeAndId(
-            providerDetail,
-            applicationFormData.getOfficeId(),
-            applicationFormData.getSupervisorId()))
-        .thenReturn(supervisor);
+    when(providerService.getOfficeFeeEarners(user.getProvider().getId(), 2))
+        .thenReturn(Mono.just(List.of(feeEarner, supervisor)));
+    when(providerService.getContacts(user.getProvider().getId()))
+        .thenReturn(Mono.just(List.of(new ContactDetail().id(401).name("Contact Name"))));
 
     when(caabApiClient.putApplication(eq(id), eq(user.getLoginId()), any(), eq("provider-details")))
         .thenReturn(Mono.empty());
@@ -2450,7 +2491,9 @@ class ApplicationServiceTest {
     ApplicationProviderDetails capturedProviderDetails = providerDetailsCaptor.getValue();
 
     assertNotNull(capturedProviderDetails);
-    assertEquals(providerDetail.getId(), capturedProviderDetails.getProvider().getId());
+    assertEquals(user.getProvider().getId(), capturedProviderDetails.getProvider().getId());
+    assertEquals("Provider Name", capturedProviderDetails.getProvider().getDisplayValue());
+    assertEquals("Contact Name", capturedProviderDetails.getProviderContact().getDisplayValue());
     assertEquals(applicationFormData.getOfficeId(), capturedProviderDetails.getOffice().getId());
     assertEquals(feeEarner.getId().toString(), capturedProviderDetails.getFeeEarner().getId());
     assertEquals(supervisor.getId().toString(), capturedProviderDetails.getSupervisor().getId());
@@ -2471,17 +2514,10 @@ class ApplicationServiceTest {
     applicationFormData.setContactNameId("401");
     applicationFormData.setProviderCaseReference("CaseRef123");
 
-    ProviderDetail providerDetail =
-        new ProviderDetail()
-            .id(1)
-            .name("Provider Name")
-            .contactNames(List.of(new ContactDetail().id(401).name("Contact Name")));
-
-    when(providerService.getProvider(user.getProvider().getId()))
-        .thenReturn(Mono.just(providerDetail));
-    when(providerService.getFeeEarnerByOfficeAndId(
-            eq(providerDetail), eq(applicationFormData.getOfficeId()), isNull()))
-        .thenReturn(null);
+    when(providerService.getOfficeFeeEarners(user.getProvider().getId(), 2))
+        .thenReturn(Mono.just(List.of(new ContactDetail().id(201).name("Fee Earner Name"))));
+    when(providerService.getContacts(user.getProvider().getId()))
+        .thenReturn(Mono.just(List.of(new ContactDetail().id(401).name("Contact Name"))));
 
     when(caabApiClient.putApplication(eq(id), eq(user.getLoginId()), any(), eq("provider-details")))
         .thenReturn(Mono.empty());

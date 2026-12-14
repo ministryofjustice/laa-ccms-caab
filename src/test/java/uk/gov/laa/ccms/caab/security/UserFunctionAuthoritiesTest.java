@@ -2,7 +2,6 @@ package uk.gov.laa.ccms.caab.security;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
 
 import java.util.Arrays;
 import java.util.List;
@@ -28,10 +27,12 @@ class UserFunctionAuthoritiesTest {
   }
 
   private static OAuth2AuthenticationToken authentication(String... authorities) {
-    OidcUser user = mock(OidcUser.class);
-    when(user.getName()).thenReturn("user");
-    return new OAuth2AuthenticationToken(
-        user, Arrays.stream(authorities).map(SimpleGrantedAuthority::new).toList(), "idp");
+    CcmsOidcUser principal =
+        new CcmsOidcUser(
+            mock(OidcUser.class),
+            "user",
+            Arrays.stream(authorities).map(SimpleGrantedAuthority::new).toList());
+    return new OAuth2AuthenticationToken(principal, principal.getAuthorities(), "silas-identity");
   }
 
   private static List<String> currentAuthorities() {
@@ -41,7 +42,7 @@ class UserFunctionAuthoritiesTest {
   }
 
   @Test
-  @DisplayName("The reloaded functions replace the previous ones, keeping the OIDC groups")
+  @DisplayName("The reloaded functions replace the previous ones, keeping the EntraID groups")
   void replacesFunctionsAndKeepsGroups() {
     MockHttpSession session = new MockHttpSession();
 
@@ -55,7 +56,7 @@ class UserFunctionAuthoritiesTest {
     OAuth2AuthenticationToken refreshed =
         (OAuth2AuthenticationToken) SecurityContextHolder.getContext().getAuthentication();
     assertThat(refreshed.getName()).isEqualTo("user");
-    assertThat(refreshed.getAuthorizedClientRegistrationId()).isEqualTo("idp");
+    assertThat(refreshed.getAuthorizedClientRegistrationId()).isEqualTo("silas-identity");
     assertThat(refreshed.getPrincipal().getAuthorities())
         .extracting(GrantedAuthority::getAuthority)
         .containsExactlyInAnyOrder("group1", "NOT", "VC");

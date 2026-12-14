@@ -58,7 +58,7 @@ import uk.gov.laa.ccms.caab.service.ProviderService;
 import uk.gov.laa.ccms.caab.util.PaginationUtil;
 import uk.gov.laa.ccms.caab.util.UserRoleUtil;
 import uk.gov.laa.ccms.data.model.CaseStatusLookupDetail;
-import uk.gov.laa.ccms.data.model.ProviderDetail;
+import uk.gov.laa.ccms.data.model.ContactDetail;
 import uk.gov.laa.ccms.data.model.UserDetail;
 
 /** Controller responsible for managing the searching of applications and cases. */
@@ -112,7 +112,18 @@ public class ApplicationSearchController {
   public String applicationSearch(
       @ModelAttribute(CASE_SEARCH_CRITERIA) final CaseSearchCriteria searchCriteria,
       @SessionAttribute(USER_DETAILS) final UserDetail userDetails,
+      @RequestParam(value = "reset", required = false) final boolean reset,
       final Model model) {
+
+    // The criteria outlive the form so the back link from the results can return to them. A search
+    // started afresh must not inherit them: the form would arrive filled in, and searching without
+    // editing it would repeat the last search instead of asking for criteria.
+    if (reset) {
+      // Replaced rather than removed: the attribute is session scoped, so a removal here would be
+      // undone by the model being written back to the session once this returns.
+      model.addAttribute(CASE_SEARCH_CRITERIA, new CaseSearchCriteria());
+      return "redirect:/application/search";
+    }
 
     populateDropdowns(userDetails, model);
 
@@ -276,18 +287,17 @@ public class ApplicationSearchController {
   }
 
   private void populateDropdowns(UserDetail user, Model model) {
-    Tuple2<ProviderDetail, CaseStatusLookupDetail> combinedResults =
+    Tuple2<List<ContactDetail>, CaseStatusLookupDetail> combinedResults =
         Optional.ofNullable(
                 Mono.zip(
-                        providerService.getProvider(user.getProvider().getId()),
+                        providerService.getFeeEarners(user.getProvider().getId()),
                         lookupService.getCaseStatusValues())
                     .block())
             .orElseThrow(() -> new CaabApplicationException("Failed to retrieve lookup data"));
 
-    ProviderDetail providerDetail = combinedResults.getT1();
     CaseStatusLookupDetail caseStatusLookupDetail = combinedResults.getT2();
 
-    model.addAttribute("feeEarners", providerService.getAllFeeEarners(providerDetail));
+    model.addAttribute("feeEarners", combinedResults.getT1());
     model.addAttribute("offices", user.getProvider().getOffices());
     model.addAttribute("statuses", caseStatusLookupDetail.getContent());
   }

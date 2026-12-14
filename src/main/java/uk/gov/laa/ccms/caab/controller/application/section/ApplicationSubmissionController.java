@@ -97,6 +97,7 @@ import uk.gov.laa.ccms.caab.service.ClientService;
 import uk.gov.laa.ccms.caab.service.EvidenceService;
 import uk.gov.laa.ccms.caab.service.LookupService;
 import uk.gov.laa.ccms.caab.util.AmendmentUtil;
+import uk.gov.laa.ccms.caab.util.SentApplications;
 import uk.gov.laa.ccms.data.model.AssessmentSummaryEntityLookupDetail;
 import uk.gov.laa.ccms.data.model.AssessmentSummaryEntityLookupValueDetail;
 import uk.gov.laa.ccms.data.model.ClientDetail;
@@ -944,11 +945,17 @@ public class ApplicationSubmissionController {
             user.getProvider().getId().toString(),
             activeCase.getCaseReferenceNumber());
 
-    final Mono<EvidenceDocumentDetails> caseDocsMono =
-        evidenceService.getEvidenceDocumentsForCase(
-            activeCase.getCaseReferenceNumber(), APPLICATION);
+    final Mono<List<BaseEvidenceDocumentDetail>> caseDocsMono =
+        evidenceService.getRegisteredDocumentsForSubmission(
+            String.valueOf(activeCase.getApplicationId()),
+            activeCase.getCaseReferenceNumber(),
+            APPLICATION);
 
-    final Tuple4<ApplicationDetail, AssessmentDetails, AssessmentDetails, EvidenceDocumentDetails>
+    final Tuple4<
+            ApplicationDetail,
+            AssessmentDetails,
+            AssessmentDetails,
+            List<BaseEvidenceDocumentDetail>>
         applicationMonos =
             Mono.zip(applicationMono, meansAssessmentsMono, meritsAssessmentsMono, caseDocsMono)
                 .blockOptional()
@@ -965,7 +972,7 @@ public class ApplicationSubmissionController {
     final AssessmentDetail meritsAssessment =
         getMostRecentAssessmentDetail(applicationMonos.getT3().getContent());
 
-    final List<BaseEvidenceDocumentDetail> caseDocs = applicationMonos.getT4().getContent();
+    final List<BaseEvidenceDocumentDetail> caseDocs = applicationMonos.getT4();
 
     final CaseTransactionResponse response =
         applicationService.createCase(
@@ -973,6 +980,10 @@ public class ApplicationSubmissionController {
 
     session.removeAttribute(SUBMISSION_RESULT);
     session.setAttribute(SUBMISSION_TRANSACTION_ID, response.getTransactionId());
+    SentApplications.record(session, activeCase.getApplicationId(), response.getTransactionId());
+    // A sent application is no longer a draft, whether or not its polling is seen through.
+    activeCase.setDraftApplication(false);
+    session.setAttribute(ACTIVE_CASE, activeCase);
 
     return "redirect:/application/%s".formatted(SUBMISSION_SUBMIT_CASE);
   }

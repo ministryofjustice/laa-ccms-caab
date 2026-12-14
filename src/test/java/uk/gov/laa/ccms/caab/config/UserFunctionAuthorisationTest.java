@@ -118,28 +118,33 @@ class UserFunctionAuthorisationTest {
         route(
             "GET",
             "/amendments/proceedings/add/matter-type",
+            UserRole.AMEND_CASE,
             UserRole.ADD_PROCEEDING,
             UserRole.VIEW_CASE_DETAILS),
         route(
             "POST",
             "/amendments/proceedings/add/confirm",
+            UserRole.AMEND_CASE,
             UserRole.ADD_PROCEEDING,
             UserRole.VIEW_CASE_DETAILS),
         route("GET", "/application/proceedings/12/remove", UserRole.DELETE_PROCEEDING),
         route(
             "POST",
             "/amendments/proceedings/12/remove",
+            UserRole.AMEND_CASE,
             UserRole.DELETE_PROCEEDING,
             UserRole.VIEW_CASE_DETAILS),
         route("GET", "/application/proceedings/12/summary", UserRole.VIEW_PROCEEDING),
         route(
             "GET",
             "/amendments/proceedings/12/summary",
+            UserRole.AMEND_CASE,
             UserRole.VIEW_PROCEEDING,
             UserRole.VIEW_CASE_DETAILS),
         route(
             "POST",
             "/amendments/proceedings/edit/confirm",
+            UserRole.AMEND_CASE,
             UserRole.VIEW_PROCEEDING,
             UserRole.VIEW_CASE_DETAILS),
         route(
@@ -337,13 +342,22 @@ class UserFunctionAuthorisationTest {
             "/case/outcome-and-awards/asset",
             UserRole.RECORD_OUTCOME,
             UserRole.VIEW_CASE_DETAILS),
-        route("GET", "/amendments/sections/opponents", UserRole.VIEW_CASE_DETAILS),
+        route(
+            "GET",
+            "/amendments/sections/opponents",
+            UserRole.AMEND_CASE,
+            UserRole.VIEW_CASE_DETAILS),
         route("POST", "/allocate-cost-limit/review", UserRole.VIEW_CASE_DETAILS),
         route("POST", "/means-reassessment/declaration", UserRole.VIEW_CASE_DETAILS),
-        route("POST", "/amendments/assessments/1/remove", UserRole.VIEW_CASE_DETAILS),
+        route(
+            "POST",
+            "/amendments/assessments/1/remove",
+            UserRole.AMEND_CASE,
+            UserRole.VIEW_CASE_DETAILS),
         route(
             "POST",
             "/amendments/proceedings/scope-limitations/confirm",
+            UserRole.AMEND_CASE,
             UserRole.ADD_PROCEEDING,
             UserRole.VIEW_CASE_DETAILS),
         route(
@@ -365,6 +379,7 @@ class UserFunctionAuthorisationTest {
         route(
             "POST",
             "/amendments/proceedings/scope-limitations/1/remove",
+            UserRole.AMEND_CASE,
             UserRole.VIEW_PROCEEDING,
             UserRole.VIEW_CASE_DETAILS),
         route("GET", "/application/2/view", UserRole.VIEW_CASES_AND_APPLICATIONS),
@@ -544,7 +559,7 @@ class UserFunctionAuthorisationTest {
                 .session(sessionWithRenderedPages("/last-page", "/case/overview"))
                 .header(HttpHeaders.REFERER, "http://localhost/case/overview")
                 .with(user("user").authorities(() -> "OTHER")))
-        .andExpect(redirectedUrl("/home"));
+        .andExpect(redirectedUrl("/last-page"));
   }
 
   @Test
