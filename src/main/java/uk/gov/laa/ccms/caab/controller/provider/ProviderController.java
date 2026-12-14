@@ -142,7 +142,7 @@ public class ProviderController {
         || AbsoluteSessionTimeoutFilter.AUTHENTICATED_AT.equals(name)
         || name.startsWith(SessionCorrelationFilter.class.getName() + ".")
         || name.startsWith("SPRING_SECURITY_")
-        || name.startsWith("org.springframework.");
+        || name.startsWith("org.springframework.security.");
   }
 
   private UserDetail reloadUser(String loginId) {
