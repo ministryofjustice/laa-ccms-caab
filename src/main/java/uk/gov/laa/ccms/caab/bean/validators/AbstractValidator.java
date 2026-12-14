@@ -434,7 +434,7 @@ public abstract class AbstractValidator implements Validator {
   protected void validateAllFieldsAreEmpty(
       final String field, Errors errors, final String... fieldValue) {
 
-    if (Stream.of(fieldValue).allMatch(StringUtils::isEmpty)) {
+    if (Stream.of(fieldValue).noneMatch(StringUtils::hasLength)) {
       errors.rejectValue(
           field, "at.least.one.search.required", GENERIC_AT_LEAST_ONE_SEARCH_REQUIRED);
     }

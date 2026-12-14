@@ -1,8 +1,10 @@
 package uk.gov.laa.ccms.caab.bean;
 
 import jakarta.validation.constraints.Size;
+import lombok.AccessLevel;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
+import lombok.Setter;
 import uk.gov.laa.ccms.caab.bean.common.Individual;
 
 /** Represents the client basic details form. */
@@ -25,6 +27,8 @@ public class ClientFormDataBasicDetails extends AbstractClientFormData implement
 
   private String dateOfBirth;
   private String countryOfOrigin;
+
+  @Setter(AccessLevel.NONE)
   private String countryOfOriginDescription;
 
   @Size(max = 9)
@@ -38,4 +42,9 @@ public class ClientFormDataBasicDetails extends AbstractClientFormData implement
   private Boolean highProfileClient = false;
   private Boolean vexatiousLitigant = false;
   private Boolean mentalIncapacity = false;
+
+  // Not a JavaBean setter: the description comes from EBS, not form input.
+  public void updateCountryOfOriginDescription(final String description) {
+    this.countryOfOriginDescription = description;
+  }
 }
