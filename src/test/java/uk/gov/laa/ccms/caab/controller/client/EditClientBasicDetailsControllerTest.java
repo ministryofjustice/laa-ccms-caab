@@ -123,7 +123,7 @@ class EditClientBasicDetailsControllerTest {
     @DisplayName("A successful form POST keeps the stored description in the session")
     void successfulPostKeepsStoredCountryOfOriginDescription() throws Exception {
       basicDetails.setCountryOfOrigin("SCG");
-      basicDetails.setCountryOfOriginDescription("Serbia and Montenegro");
+      basicDetails.updateCountryOfOriginDescription("Serbia and Montenegro");
 
       mockMvc
           .perform(
@@ -295,7 +295,7 @@ class EditClientBasicDetailsControllerTest {
     @DisplayName("The description from the client is used when the lookup no longer has the code")
     void usesClientCountryOfOriginDescription() throws Exception {
       basicDetails.setCountryOfOrigin("SCG");
-      basicDetails.setCountryOfOriginDescription("Serbia and Montenegro");
+      basicDetails.updateCountryOfOriginDescription("Serbia and Montenegro");
 
       mockMvc
           .perform(
@@ -309,7 +309,7 @@ class EditClientBasicDetailsControllerTest {
     @DisplayName("A form POST keeps the stored description when the country code is unchanged")
     void postKeepsStoredCountryOfOriginDescription() throws Exception {
       basicDetails.setCountryOfOrigin("SCG");
-      basicDetails.setCountryOfOriginDescription("Serbia and Montenegro");
+      basicDetails.updateCountryOfOriginDescription("Serbia and Montenegro");
 
       doAnswer(
               invocation -> {

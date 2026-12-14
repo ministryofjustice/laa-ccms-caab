@@ -52,6 +52,13 @@ public interface EbsClientDetailMapper {
   @Mapping(target = "mentalIncapacity", source = "mentalCapacityInd")
   ClientFormDataBasicDetails toClientFormDataBasicDetails(ClientDetail clientDetail);
 
+  @AfterMapping
+  default void mapCountryOfOriginDescription(
+      final ClientDetail clientDetail,
+      @MappingTarget final ClientFormDataBasicDetails basicDetails) {
+    basicDetails.updateCountryOfOriginDescription(clientDetail.getCountryOfOriginDescription());
+  }
+
   /**
    * Adds address details to the client flow form data, overriding the vulnerable client state.
    *

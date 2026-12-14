@@ -1053,9 +1053,8 @@ class CaseOutcomeServiceTest {
 
     when(caabApiClient.deleteCaseOutcome(42, loginId)).thenReturn(Mono.empty());
     when(caabApiClient.createCaseOutcome(eq(loginId), any(CaseOutcomeDetail.class)))
-        .thenReturn(
-            Mono.error(new CaabApiClientException("Transient API failure")),
-            Mono.just("restored-id"));
+        .thenReturn(Mono.error(new CaabApiClientException("Transient API failure")))
+        .thenReturn(Mono.just("restored-id"));
 
     assertThrows(
         CaabApiClientException.class,
@@ -1238,9 +1237,8 @@ class CaseOutcomeServiceTest {
         .getCaseOutcome(caseReferenceNumber, providerId);
     when(caabApiClient.deleteCaseOutcome(42, loginId)).thenReturn(Mono.empty());
     when(caabApiClient.createCaseOutcome(eq(loginId), any(CaseOutcomeDetail.class)))
-        .thenReturn(
-            Mono.error(new CaabApiClientException("Transient API failure")),
-            Mono.just("restored-id"));
+        .thenReturn(Mono.error(new CaabApiClientException("Transient API failure")))
+        .thenReturn(Mono.just("restored-id"));
 
     assertThrows(
         CaabApiClientException.class,

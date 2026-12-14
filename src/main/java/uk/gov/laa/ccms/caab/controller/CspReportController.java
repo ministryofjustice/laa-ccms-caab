@@ -1,6 +1,7 @@
 package uk.gov.laa.ccms.caab.controller;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletRequest;
 import java.io.IOException;
@@ -21,6 +22,7 @@ import uk.gov.laa.ccms.caab.model.csp.CspReport;
 public class CspReportController {
 
   private static final int MAX_REPORT_BYTES = 16384;
+  private static final int MAX_REPORTS_PER_REQUEST = 20;
   private final PuiMetricService puiMetricService;
   private final ObjectMapper objectMapper = new ObjectMapper();
 
@@ -59,31 +61,70 @@ public class CspReportController {
     }
 
     try {
-      CspReport report = objectMapper.readValue(reportBody, CspReport.class);
-      CspReport.Violation violation = report.getViolation();
-      if (violation == null) {
-        log.warn(
-            "CSP violation report received without recognised body, length {}",
-            reportBody.length());
-        return;
+      JsonNode root = objectMapper.readTree(reportBody);
+      if (root.isArray()) {
+        logBatch(root, reportBody.length());
+      } else if (!logEntry(root, reportBody.length())) {
+        log.warn("CSP violation report could not be parsed, length {}", reportBody.length());
       }
-
-      log.warn(
-          "CSP violation: effectiveDirective=[{}], violatedDirective=[{}], blockedUri=[{}], "
-              + "documentUri=[{}], sourceFile=[{}], lineNumber=[{}], columnNumber=[{}], "
-              + "statusCode=[{}], disposition=[{}], originalPolicy=[{}]",
-          violation.getEffectiveDirective(),
-          violation.getViolatedDirective(),
-          LogMasker.withoutQuery(violation.getBlockedUri()),
-          LogMasker.withoutQuery(violation.getDocumentUri()),
-          LogMasker.withoutQuery(violation.getSourceFile()),
-          violation.getLineNumber(),
-          violation.getColumnNumber(),
-          violation.getStatusCode(),
-          violation.getDisposition(),
-          violation.getOriginalPolicy());
     } catch (JsonProcessingException e) {
       log.warn("CSP violation report could not be parsed, length {}", reportBody.length());
     }
+  }
+
+  private void logBatch(JsonNode reports, int reportLength) {
+    int logged = 0;
+    int ignored = 0;
+    for (JsonNode entry : reports) {
+      if (logged >= MAX_REPORTS_PER_REQUEST) {
+        ignored++;
+      } else if (logEntry(entry, reportLength)) {
+        logged++;
+      } else {
+        ignored++;
+      }
+    }
+    if (ignored > 0) {
+      log.warn(
+          "CSP report batch: {} entries ignored (malformed or over the limit of {}), length {}",
+          ignored,
+          MAX_REPORTS_PER_REQUEST,
+          reportLength);
+    }
+  }
+
+  private boolean logEntry(JsonNode entry, int reportLength) {
+    if (entry == null || !entry.isObject()) {
+      return false;
+    }
+    try {
+      logViolation(objectMapper.treeToValue(entry, CspReport.class), reportLength);
+      return true;
+    } catch (JsonProcessingException | IllegalArgumentException e) {
+      return false;
+    }
+  }
+
+  private void logViolation(CspReport report, int reportLength) {
+    CspReport.Violation violation = report.getViolation();
+    if (violation == null) {
+      log.warn("CSP violation report received without recognised body, length {}", reportLength);
+      return;
+    }
+
+    log.warn(
+        "CSP violation: effectiveDirective=[{}], violatedDirective=[{}], blockedUri=[{}], "
+            + "documentUri=[{}], sourceFile=[{}], lineNumber=[{}], columnNumber=[{}], "
+            + "statusCode=[{}], disposition=[{}], originalPolicy=[{}]",
+        violation.getEffectiveDirective(),
+        violation.getViolatedDirective(),
+        LogMasker.withoutQuery(violation.getBlockedUri()),
+        LogMasker.withoutQuery(violation.getDocumentUri()),
+        LogMasker.withoutQuery(violation.getSourceFile()),
+        violation.getLineNumber(),
+        violation.getColumnNumber(),
+        violation.getStatusCode(),
+        violation.getDisposition(),
+        violation.getOriginalPolicy());
   }
 }

@@ -1,5 +1,6 @@
 package uk.gov.laa.ccms.caab.controller.notifications;
 
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -31,10 +32,12 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.beans.MutablePropertyValues;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.web.WebAppConfiguration;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.web.bind.WebDataBinder;
 import org.springframework.web.context.WebApplicationContext;
 import reactor.core.publisher.Mono;
 import uk.gov.laa.ccms.caab.advice.NotificationsActiveCaseModelAdvice;
@@ -62,6 +65,31 @@ class NotificationsSearchResultsControllerTest {
   @BeforeEach
   void setUp() {
     mockMvc = standaloneSetup(notificationsSearchResultsController).build();
+  }
+
+  @Test
+  void criteriaBindingUpdatesCaseReferenceWithoutOverwritingPagination() {
+    final NotificationSearchCriteria criteria = new NotificationSearchCriteria();
+    criteria.setCaseReference("300000000001");
+    criteria.setSort("dateAssigned,asc");
+    criteria.setPage(2);
+    criteria.setSize(10);
+
+    final WebDataBinder binder = new WebDataBinder(criteria, NOTIFICATION_SEARCH_CRITERIA);
+    notificationsSearchResultsController.initNotificationCriteriaBinder(binder);
+    binder.bind(
+        new MutablePropertyValues(
+            Map.of(
+                "caseReference", "300000000002",
+                "sort", "caseReference,desc",
+                "page", "5",
+                "size", "20")));
+
+    assertAll(
+        () -> assertEquals("300000000002", criteria.getCaseReference()),
+        () -> assertEquals("dateAssigned,asc", criteria.getSort()),
+        () -> assertEquals(2, criteria.getPage()),
+        () -> assertEquals(10, criteria.getSize()));
   }
 
   @Test

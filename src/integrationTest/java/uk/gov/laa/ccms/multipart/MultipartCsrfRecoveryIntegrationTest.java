@@ -91,11 +91,7 @@ class MultipartCsrfRecoveryIntegrationTest {
           client.send(
               multipartRequest(baseUrl + UPLOAD_PATH, csrfToken, 8 * MIB + 1),
               HttpResponse.BodyHandlers.ofString());
-      assertEquals(302, oversized.statusCode());
-      URI redirect = URI.create(oversized.headers().firstValue("Location").orElseThrow());
-      assertEquals("localhost", redirect.getHost());
-      assertEquals(contextPath + UPLOAD_PATH, redirect.getPath());
-      assertTrue(redirect.getRawQuery().startsWith("uploadSizeErrorToken="));
+      URI redirect = uploadSizeErrorRedirect(oversized);
       assertEquals(1, uploadController.uploadCalls.get());
 
       HttpRequest redirected = HttpRequest.newBuilder(redirect).GET().build();
@@ -109,10 +105,7 @@ class MultipartCsrfRecoveryIntegrationTest {
           client.send(
               multipartRequest(baseUrl + UPLOAD_PATH, csrfToken, 7 * MIB, 6 * MIB),
               HttpResponse.BodyHandlers.ofString());
-      assertEquals(302, oversizedRequest.statusCode());
-      URI requestRedirect =
-          URI.create(oversizedRequest.headers().firstValue("Location").orElseThrow());
-      assertEquals(contextPath + UPLOAD_PATH, requestRedirect.getPath());
+      URI requestRedirect = uploadSizeErrorRedirect(oversizedRequest);
       HttpRequest requestForm = HttpRequest.newBuilder(requestRedirect).GET().build();
       assertEquals(
           "validation.error.maxFileSize",
@@ -121,6 +114,18 @@ class MultipartCsrfRecoveryIntegrationTest {
           "no-error", client.send(requestForm, HttpResponse.BodyHandlers.ofString()).body());
       assertEquals(1, uploadController.uploadCalls.get());
     }
+  }
+
+  private static URI uploadSizeErrorRedirect(HttpResponse<?> response) {
+    assertEquals(302, response.statusCode());
+    URI request = response.uri();
+    URI redirect = request.resolve(response.headers().firstValue("Location").orElseThrow());
+    assertEquals(request.getScheme(), redirect.getScheme());
+    assertEquals(request.getAuthority(), redirect.getAuthority());
+    assertEquals(request.getPath(), redirect.getPath());
+    String query = redirect.getRawQuery();
+    assertTrue(query != null && query.startsWith("uploadSizeErrorToken="));
+    return redirect;
   }
 
   private static HttpRequest multipartRequest(String url, String csrfToken, int fileSize)
