@@ -135,20 +135,23 @@ authorisation.
   `ccms.pui.connector.ttl.millis = 20000` (20 s) strictly on **Load** and never
   refreshes `ttl` on **Save**; the `valret` parameter in `ContextToken` is
   unused.
-- On completion, OPA redirects the browser to `GET assessments/confirm?val=<original launch token>`,
-  which is a read-only confirmation/summary page.
+- On completion, OPA redirects the browser to
+  `GET assessments/confirm?val=<original launch token>`. The callback displays the
+  confirmation summary and, for an incomplete submission of the current launch,
+  clears the persisted checkpoint after provider, case, token and launch ID checks.
 - Imposing a short confirmation TTL would break legitimate 15–60 minute OPA
   interviews without connector changes. Enforcing single-use consumption would
   break browser refresh/back navigation and require shared cross-replica storage
-  respecting read-only-root containers for negligible security gain on a
-  read-only GET. (Separately, CCMS-1462 tracks replacing legacy `Encryptor.java`
-  weak `PBEWithMD5AndDES` encryption.)
+  respecting read-only-root containers. Although the callback is repeatable, its
+  state change is constrained to the current session provider/case and current
+  launch ID. (Separately, CCMS-1462 tracks replacing legacy `Encryptor.java` weak
+  `PBEWithMD5AndDES` encryption.)
 
 **Recommendation for Paul K / OPA owner:** Confirm that session provider/case
-binding (implemented here) — optionally paired with a coarse future-timestamp
-or session-lifetime sanity check — is sufficient for the read-only confirmation
-callback without changing the OPA connector protocol or adding a distributed
-replay store.
+and launch binding (implemented here) — optionally paired with a coarse
+future-timestamp or session-lifetime sanity check — is sufficient for the
+confirmation callback's constrained checkpoint cleanup, or specify the replay
+or idempotency control required before accepting the state-changing GET.
 
 ## Deployment compatibility
 
