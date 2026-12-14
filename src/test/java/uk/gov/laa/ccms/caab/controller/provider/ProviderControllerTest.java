@@ -17,8 +17,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.view;
 import static org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup;
+import static uk.gov.laa.ccms.caab.constants.SessionConstants.CASE_SEARCH_RESULTS;
 
 import jakarta.servlet.http.HttpSession;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
@@ -41,6 +43,8 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.validation.BindingResult;
 import org.springframework.validation.Errors;
 import org.springframework.web.context.WebApplicationContext;
+import org.springframework.web.servlet.FlashMap;
+import org.springframework.web.servlet.support.SessionFlashMapManager;
 import reactor.core.publisher.Mono;
 import uk.gov.laa.ccms.caab.advice.GlobalBinderAdvice;
 import uk.gov.laa.ccms.caab.bean.ActiveCase;
@@ -264,8 +268,6 @@ public class ProviderControllerTest {
             .loginId(loginId)
             .firms(List.of(providerFirm1, providerFirm2))
             .provider(providerFirm1);
-    ProviderFirmFormData providerFirmFormData = new ProviderFirmFormData();
-    providerFirmFormData.setProviderFirmId(67890);
 
     when(userService.updateUserOptions(67890, loginId, "testUserType"))
         .thenReturn(Mono.just(new ClientTransactionResponse()));
@@ -292,13 +294,16 @@ public class ProviderControllerTest {
     session.setAttribute("applicationId", 999);
     session.setAttribute("notification", "stale-notification");
     session.setAttribute("notificationSearchCriteria", "stale-criteria");
+    session.setAttribute(CASE_SEARCH_RESULTS, List.of("previous-provider-search-results"));
+    FlashMap previousProviderFlashMap = new FlashMap();
+    previousProviderFlashMap.put(CASE_SEARCH_RESULTS, List.of("previous-provider-flash-results"));
+    session.setAttribute(
+        SessionFlashMapManager.class.getName() + ".FLASH_MAPS",
+        new ArrayList<>(List.of(previousProviderFlashMap)));
     SentApplications.record(session, 42, "pending-transaction");
 
     this.mockMvc
-        .perform(
-            post("/provider-switch")
-                .session(session)
-                .flashAttr("providerFirmFormData", providerFirmFormData))
+        .perform(post("/provider-switch").session(session).param("providerFirmId", "67890"))
         .andExpect(status().is3xxRedirection())
         .andExpect(redirectedUrl("/home"));
 
@@ -307,6 +312,9 @@ public class ProviderControllerTest {
     assertThat(session.getAttribute("applicationId")).isNull();
     assertThat(session.getAttribute("notification")).isNull();
     assertThat(session.getAttribute("notificationSearchCriteria")).isNull();
+    assertThat(session.getAttribute(CASE_SEARCH_RESULTS)).isNull();
+    assertThat(session.getAttribute(SessionFlashMapManager.class.getName() + ".FLASH_MAPS"))
+        .isNull();
     assertThat(SentApplications.transactionFor(session, 42)).contains("pending-transaction");
     assertThat(((UserDetail) session.getAttribute("user")).getProvider()).isEqualTo(providerFirm2);
     assertThat(session.getAttribute("SPRING_SECURITY_CONTEXT")).isEqualTo("security-context");
