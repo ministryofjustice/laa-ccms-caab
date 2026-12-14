@@ -250,6 +250,10 @@ public class ClientAddressDetailsControllerTest {
   @CsvSource({
     "houseNameNumber, 35, true",
     "houseNameNumber, 36, false",
+    "addressLine1, 70, true",
+    "addressLine1, 71, true",
+    "addressLine2, 35, true",
+    "addressLine2, 36, true",
     "cityTown, 35, true",
     "cityTown, 36, false",
     "county, 35, true",

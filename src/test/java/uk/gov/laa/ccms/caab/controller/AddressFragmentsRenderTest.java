@@ -28,6 +28,7 @@ import org.springframework.validation.BeanPropertyBindingResult;
 import org.springframework.validation.BindingResult;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.context.support.GenericWebApplicationContext;
 import org.thymeleaf.spring6.SpringTemplateEngine;
 import org.thymeleaf.spring6.templateresolver.SpringResourceTemplateResolver;
@@ -380,6 +381,9 @@ class AddressFragmentsRenderTest {
             .andReturn();
     assertEquals(1, formCount(confirmedResult));
     assertConfirmedClientAddressFields(confirmedResult);
+    assertThat(
+        confirmedResult.getResponse().getContentAsString(),
+        not(containsString("id=\"confirmed-address-errors\"")));
 
     final MvcResult resultsPage =
         mockMvc
@@ -393,6 +397,102 @@ class AddressFragmentsRenderTest {
             .andExpect(content().string(not(containsString("govuk-form-group--error"))))
             .andReturn();
     assertEquals(1, formCount(resultsPage));
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "houseNameNumber",
+        "addressLine1",
+        "addressLine2",
+        "cityTown",
+        "county",
+        "postcode",
+        "country"
+      })
+  void confirmedAddressErrorsTargetEnabledRecoverySection(final String field) throws Exception {
+    final MvcResult result =
+        mockMvc
+            .perform(get("/test/address-client-page/confirmed").param("errorField", field))
+            .andExpect(status().isOk())
+            .andExpect(
+                content()
+                    .string(
+                        matchesPattern(
+                            "(?s).*<a[^>]*href=\"#confirmed-address-errors\"[^>]*>"
+                                + "Selected "
+                                + field
+                                + " is invalid</a>.*")))
+            .andReturn();
+
+    assertConfirmedAddressErrorTarget(result, List.of(field));
+    assertConfirmedClientAddressFields(result);
+    assertEquals(1, formCount(result));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"", "/civil", "/custom-context"})
+  void multipleConfirmedAddressErrorsShareRecoveryTargetWithoutChangingOtherLinks(
+      final String contextPath) throws Exception {
+    final MvcResult result =
+        mockMvc
+            .perform(
+                get(contextPath + "/test/address-client-page/confirmed")
+                    .contextPath(contextPath)
+                    .param(
+                        "errorField",
+                        "houseNameNumber",
+                        "addressLine1",
+                        "postcode",
+                        "noFixedAbode"))
+            .andExpect(status().isOk())
+            .andExpect(content().string(containsString("href=\"#noFixedAbode\"")))
+            .andReturn();
+
+    assertConfirmedAddressErrorTarget(
+        result, List.of("houseNameNumber", "addressLine1", "postcode"));
+    assertConfirmedClientAddressFields(result);
+    final String html = result.getResponse().getContentAsString();
+    assertEquals(3, html.split("href=\"#confirmed-address-errors\"", -1).length - 1);
+    assertAddressActions(
+        result,
+        contextPath + "/application/client/details/address/search-again",
+        contextPath + "/application/client/details/address/manual");
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"search", "manual", "confirmed-legacy", "confirmed-vulnerable"})
+  void addressErrorsOutsideTheConfirmedComponentKeepDefaultSummaryTargets(final String state)
+      throws Exception {
+    mockMvc
+        .perform(get("/test/address-client-page/" + state).param("errorField", "postcode"))
+        .andExpect(status().isOk())
+        .andExpect(content().string(containsString("href=\"#postcode\"")))
+        .andExpect(content().string(not(containsString("id=\"confirmed-address-errors\""))))
+        .andExpect(content().string(not(containsString("href=\"#confirmed-address-errors\""))));
+  }
+
+  @Test
+  void unrelatedConfirmedAddressErrorDoesNotRenderRecoverySection() throws Exception {
+    mockMvc
+        .perform(get("/test/address-client-page/confirmed").param("errorField", "noFixedAbode"))
+        .andExpect(status().isOk())
+        .andExpect(content().string(containsString("href=\"#noFixedAbode\"")))
+        .andExpect(content().string(not(containsString("id=\"confirmed-address-errors\""))));
+  }
+
+  @Test
+  void confirmedAddressWithUnspecifiedVulnerabilityStillTargetsRecovery() throws Exception {
+    final MvcResult result =
+        mockMvc
+            .perform(
+                get("/test/address-client-page/confirmed-null-vulnerable")
+                    .param("errorField", "postcode"))
+            .andExpect(status().isOk())
+            .andExpect(content().string(containsString("href=\"#confirmed-address-errors\"")))
+            .andReturn();
+
+    assertConfirmedAddressErrorTarget(result, List.of("postcode"));
   }
 
   @Test
@@ -601,6 +701,35 @@ class AddressFragmentsRenderTest {
     assertThat(html, containsString("value=\"GBR\" selected=\"selected\">United Kingdom"));
   }
 
+  private void assertConfirmedAddressErrorTarget(final MvcResult result, final List<String> fields)
+      throws Exception {
+    final String html = result.getResponse().getContentAsString();
+    final String describedBy =
+        "confirmed-address-instruction "
+            + String.join(" ", fields.stream().map(field -> field + "-error").toList());
+    assertThat(
+        html,
+        matchesPattern(
+            "(?s).*<fieldset(?=[^>]*\\bdisabled\\b)[^>]*>"
+                + "(?:(?!<fieldset\\b).)*</fieldset>\\s*"
+                + "<fieldset(?=[^>]*\\bid=\"confirmed-address-errors\")"
+                + "(?=[^>]*\\btabindex=\"-1\")"
+                + "(?=[^>]*\\baria-describedby=\""
+                + describedBy
+                + "\")(?![^>]*\\bdisabled\\b)[^>]*>\\s*"
+                + "<legend[^>]*>There is a problem with the selected address</legend>.*"));
+    assertEquals(1, html.split("id=\"confirmed-address-errors\"", -1).length - 1);
+    assertEquals(1, html.split("id=\"confirmed-address-instruction\"", -1).length - 1);
+    assertThat(
+        html,
+        containsString(
+            "Change the selected address or enter the address manually to correct these errors."));
+    for (final String field : fields) {
+      assertEquals(1, html.split("id=\"" + field + "-error\"", -1).length - 1);
+      assertThat(html, not(containsString("href=\"#" + field + "\"")));
+    }
+  }
+
   private int formCount(final MvcResult result) throws Exception {
     return result.getResponse().getContentAsString().split("<form").length - 1;
   }
@@ -688,7 +817,10 @@ class AddressFragmentsRenderTest {
     }
 
     @GetMapping("/test/address-client-page/{state}")
-    public String renderClientAddressPage(@PathVariable final String state, final Model model) {
+    public String renderClientAddressPage(
+        @PathVariable final String state,
+        @RequestParam(required = false) final List<String> errorField,
+        final Model model) {
       if (List.of("results", "results-required-error").contains(state)) {
         final AddressLookupFlowData<ClientFormDataAddressDetails> addressFlow =
             new AddressLookupFlowData<>("create-client");
@@ -717,7 +849,8 @@ class AddressFragmentsRenderTest {
 
       final ClientFormDataAddressDetails addressDetails = new ClientFormDataAddressDetails();
       addressDetails.setClientFlowFormAction("create");
-      addressDetails.setVulnerableClient(false);
+      addressDetails.setVulnerableClient(
+          "confirmed-null-vulnerable".equals(state) ? null : "confirmed-vulnerable".equals(state));
       addressDetails.setNoFixedAbode(false);
       final AddressLookupFlowData<ClientFormDataAddressDetails> addressFlow =
           new AddressLookupFlowData<>("create-client");
@@ -725,7 +858,7 @@ class AddressFragmentsRenderTest {
       selectedAddress.setUprn("1001");
       selectedAddress.setFullAddress("10 Example Street");
 
-      if ("confirmed".equals(state)) {
+      if (state.startsWith("confirmed")) {
         populateConfirmedClientAddress(addressDetails);
         addressFlow.setSelectedAddress(selectedAddress);
         addressFlow.confirmSelectedAddress();
@@ -736,16 +869,20 @@ class AddressFragmentsRenderTest {
       model.addAttribute("addressDetails", addressDetails);
       model.addAttribute("addressFlow", addressFlow);
       model.addAttribute("selectedAddress", selectedAddress);
-      model.addAttribute("componentEnabled", true);
+      model.addAttribute("componentEnabled", !"confirmed-legacy".equals(state));
       model.addAttribute("manualEntryUrl", "/application/client/details/address/manual");
       model.addAttribute("changeAddressUrl", "/application/client/details/address/search-again");
       addLayoutAttributes(model);
       model.addAttribute(
           "countries",
           List.of(new CommonLookupValueDetail().code("GBR").description("United Kingdom")));
-      model.addAttribute(
-          BindingResult.MODEL_KEY_PREFIX + "addressDetails",
-          new BeanPropertyBindingResult(addressDetails, "addressDetails"));
+      final BindingResult errors = new BeanPropertyBindingResult(addressDetails, "addressDetails");
+      if (errorField != null) {
+        for (final String field : errorField) {
+          errors.rejectValue(field, "invalid", "Selected " + field + " is invalid");
+        }
+      }
+      model.addAttribute(BindingResult.MODEL_KEY_PREFIX + "addressDetails", errors);
       return "application/client/address-client-details";
     }
 

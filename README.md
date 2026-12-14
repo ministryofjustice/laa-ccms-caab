@@ -67,6 +67,24 @@ Integration tests
 ./gradlew integrationTests
 ```
 
+#### Confirmed-address accessibility
+
+Confirmed lookup fields remain disabled. If an address fails validation, its error-summary links
+focus an enabled recovery section outside the disabled fieldset. Use **Change address** or
+**Enter address manually** to correct it.
+
+Run the focused regression checks:
+
+```shell
+./gradlew test --tests '*ClientAddressJourneyTest' --tests '*AddressFragmentsRenderTest' --tests '*ClientAddressDetailsControllerTest' spotlessCheck
+```
+
+With GOV.UK JavaScript initialized, activate each address error-summary link using the keyboard.
+Check that `document.activeElement.id` is `confirmed-address-errors`, the selected-address heading
+and associated errors are announced by a screen reader, and Tab reaches the enabled recovery links.
+Repeat with multiple errors and a non-root context path; manual-entry errors should still focus
+their editable fields.
+
 ### 5. Styling
 
 This project uses [spotless](https://github.com/diffplug/spotless) and [checkstyle](https://checkstyle.sourceforge.io/) to manage styling. The `spotlessCheck` task will scan for styling issues during `build`. Run the following command to fix styling issues automatically.

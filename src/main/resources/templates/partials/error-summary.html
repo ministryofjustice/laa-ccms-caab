@@ -12,7 +12,10 @@
                 or !#lists.contains({'disputedAmount', 'awardedAmount', 'recoveredAmount'}, error.fieldName)
                 or summaryErrors.?[fieldName == #strings.replace(#vars.error.fieldName, 'Amount', 'Percentage')
                     and message == #vars.error.message].isEmpty()}">
-          <a th:href="${'#' + error.fieldName}" th:text="${error.message}" />
+          <a th:href="${'#' + (errorSummaryTargets != null
+              and errorSummaryTargets[error.fieldName] != null
+              ? errorSummaryTargets[error.fieldName] : error.fieldName)}"
+             th:text="${error.message}" />
         </li>
       </ul>
     </div>

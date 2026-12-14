@@ -435,6 +435,8 @@ class ClientAddressJourneyTest {
     if ("houseNameNumber".equals(invalidField)) {
       address.setBuildingName("A".repeat(36));
     } else {
+      // OS Places limits POST_TOWN to 30 characters, below our 35-character limit.
+      // This mocked value bypasses that cap to test defensive validation and recovery.
       address.setPostTown("A".repeat(36));
     }
     final OrdinanceSurveyResult result = new OrdinanceSurveyResult();
@@ -499,8 +501,26 @@ class ClientAddressJourneyTest {
                     .param("noFixedAbode", "false"))
             .andExpect(status().isOk())
             .andExpect(model().attributeHasFieldErrorCode("addressDetails", invalidField, "Size"))
-            .andExpect(content().string(containsString("href=\"#" + invalidField + "\"")))
+            .andExpect(content().string(containsString("href=\"#confirmed-address-errors\"")))
+            .andExpect(content().string(not(containsString("href=\"#" + invalidField + "\""))))
             .andReturn();
+    final String invalidHtml = invalidNext.getResponse().getContentAsString();
+    assertThat(
+        invalidHtml,
+        matchesPattern(
+            "(?s).*<fieldset(?=[^>]*\\bdisabled\\b)[^>]*>"
+                + "(?:(?!<fieldset\\b).)*</fieldset>\\s*"
+                + "<fieldset(?=[^>]*\\bid=\"confirmed-address-errors\")"
+                + "(?=[^>]*\\btabindex=\"-1\")"
+                + "(?=[^>]*\\baria-describedby=\"confirmed-address-instruction "
+                + invalidField
+                + "-error\")(?![^>]*\\bdisabled\\b)[^>]*>\\s*"
+                + "<legend[^>]*>There is a problem with the selected address</legend>.*"));
+    for (final String id :
+        List.of(
+            "confirmed-address-errors", "confirmed-address-instruction", invalidField + "-error")) {
+      assertEquals(1, invalidHtml.split("id=\"" + id + "\"", -1).length - 1);
+    }
     final AddressLookupFlowData<?> flow =
         (AddressLookupFlowData<?>) session.getAttribute(CREATE_CLIENT_ADDRESS_FLOW);
     assertNotNull(flow);
