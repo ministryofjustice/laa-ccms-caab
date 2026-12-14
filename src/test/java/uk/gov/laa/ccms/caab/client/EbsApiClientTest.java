@@ -64,19 +64,23 @@ import uk.gov.laa.ccms.data.model.ClientDetail;
 import uk.gov.laa.ccms.data.model.ClientDetails;
 import uk.gov.laa.ccms.data.model.ClientInvolvementTypeLookupDetail;
 import uk.gov.laa.ccms.data.model.CommonLookupDetail;
+import uk.gov.laa.ccms.data.model.ContactDetail;
 import uk.gov.laa.ccms.data.model.DeclarationLookupDetail;
 import uk.gov.laa.ccms.data.model.EvidenceDocumentTypeLookupDetail;
+import uk.gov.laa.ccms.data.model.FeeEarnerList;
 import uk.gov.laa.ccms.data.model.InvoiceAssessmentDetails;
 import uk.gov.laa.ccms.data.model.LevelOfServiceLookupDetail;
 import uk.gov.laa.ccms.data.model.MatterTypeLookupDetail;
 import uk.gov.laa.ccms.data.model.Notification;
 import uk.gov.laa.ccms.data.model.NotificationSummary;
 import uk.gov.laa.ccms.data.model.Notifications;
+import uk.gov.laa.ccms.data.model.OfficeDetail;
 import uk.gov.laa.ccms.data.model.OutcomeResultLookupDetail;
 import uk.gov.laa.ccms.data.model.PriorAuthorityTypeDetails;
 import uk.gov.laa.ccms.data.model.ProceedingDetail;
 import uk.gov.laa.ccms.data.model.ProceedingDetails;
 import uk.gov.laa.ccms.data.model.ProviderDetail;
+import uk.gov.laa.ccms.data.model.ProviderOfficeDetail;
 import uk.gov.laa.ccms.data.model.ProviderRequestTypeLookupDetail;
 import uk.gov.laa.ccms.data.model.RelationshipToCaseLookupDetail;
 import uk.gov.laa.ccms.data.model.ScopeLimitationDetail;
@@ -923,6 +927,40 @@ public class EbsApiClientTest {
       final Mono<ProviderDetail> providerDetailMono = ebsApiClient.getProvider(providerId);
 
       StepVerifier.create(providerDetailMono).expectNext(providerDetail).verifyComplete();
+    }
+
+    @Test
+    @DisplayName("Should return the provider's fee earners")
+    void getProviderFeeEarners_returnsData() {
+      final FeeEarnerList feeEarners =
+          new FeeEarnerList().addFeeEarnersItem(new ContactDetail().id(1).name("a fee earner"));
+
+      when(webClientMock.get()).thenReturn(requestHeadersUriMock);
+      when(requestHeadersUriMock.uri("/providers/{providerId}/fee-earners", "123"))
+          .thenReturn(requestHeadersMock);
+      when(requestHeadersMock.retrieve()).thenReturn(responseMock);
+      when(responseMock.bodyToMono(FeeEarnerList.class)).thenReturn(Mono.just(feeEarners));
+
+      StepVerifier.create(ebsApiClient.getProviderFeeEarners(123))
+          .expectNext(feeEarners)
+          .verifyComplete();
+    }
+
+    @Test
+    @DisplayName("Should return one office of the provider")
+    void getProviderOffice_returnsData() {
+      final ProviderOfficeDetail office =
+          new ProviderOfficeDetail().providerId(123).office(new OfficeDetail().id(456));
+
+      when(webClientMock.get()).thenReturn(requestHeadersUriMock);
+      when(requestHeadersUriMock.uri("/providers/{providerId}/offices/{officeId}", "123", "456"))
+          .thenReturn(requestHeadersMock);
+      when(requestHeadersMock.retrieve()).thenReturn(responseMock);
+      when(responseMock.bodyToMono(ProviderOfficeDetail.class)).thenReturn(Mono.just(office));
+
+      StepVerifier.create(ebsApiClient.getProviderOffice(123, 456))
+          .expectNext(office)
+          .verifyComplete();
     }
   }
 

@@ -24,6 +24,8 @@ import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.SessionAttribute;
+import reactor.core.publisher.Mono;
+import reactor.util.function.Tuple2;
 import uk.gov.laa.ccms.caab.bean.ActiveCase;
 import uk.gov.laa.ccms.caab.bean.ApplicationFormData;
 import uk.gov.laa.ccms.caab.bean.validators.application.ProviderDetailsValidator;
@@ -36,7 +38,6 @@ import uk.gov.laa.ccms.caab.service.ApplicationService;
 import uk.gov.laa.ccms.caab.service.ProviderService;
 import uk.gov.laa.ccms.caab.util.UserRoleUtil;
 import uk.gov.laa.ccms.data.model.ContactDetail;
-import uk.gov.laa.ccms.data.model.ProviderDetail;
 import uk.gov.laa.ccms.data.model.UserDetail;
 
 /** Controller for the application's provider details section. */
@@ -158,20 +159,19 @@ public class ProviderDetailsSectionController {
   protected void populateDropdowns(
       ApplicationFormData applicationFormData, UserDetail user, Model model) {
 
-    ProviderDetail provider =
-        Optional.ofNullable(user.getProvider())
-            .map(providerData -> providerService.getProvider(providerData.getId()).block())
-            .orElse(null);
-
-    List<ContactDetail> feeEarners =
-        Optional.ofNullable(provider)
-            .map(p -> providerService.getFeeEarnersByOffice(p, applicationFormData.getOfficeId()))
-            .orElse(Collections.emptyList());
-
-    List<ContactDetail> contactNames =
-        Optional.ofNullable(provider)
-            .map(ProviderDetail::getContactNames)
-            .orElse(Collections.emptyList());
+    List<ContactDetail> feeEarners = Collections.emptyList();
+    List<ContactDetail> contactNames = Collections.emptyList();
+    if (user.getProvider() != null) {
+      Integer providerId = user.getProvider().getId();
+      Tuple2<List<ContactDetail>, List<ContactDetail>> lists =
+          Mono.zip(
+                  providerService.getOfficeFeeEarners(
+                      providerId, applicationFormData.getOfficeId()),
+                  providerService.getContacts(providerId))
+              .block();
+      feeEarners = lists.getT1();
+      contactNames = lists.getT2();
+    }
 
     model.addAttribute("feeEarners", feeEarners);
     model.addAttribute("contactNames", contactNames);

@@ -233,15 +233,27 @@ public class SecurityConfiguration {
         .hasAuthority(UserRole.SUBMIT_APPLICATION.getCode())
         // An amendment is made to an open case, so every amendment route needs VC.
         .requestMatchers("/amendments/proceedings/add/**")
-        .access(caseAction(UserRole.ADD_PROCEEDING))
+        .access(caseAction(UserRole.AMEND_CASE, UserRole.ADD_PROCEEDING))
         .requestMatchers("/amendments/proceedings/*/remove")
-        .access(caseAction(UserRole.DELETE_PROCEEDING))
+        .access(caseAction(UserRole.AMEND_CASE, UserRole.DELETE_PROCEEDING))
         .requestMatchers("/amendments/proceedings/*/summary", "/amendments/proceedings/edit/**")
-        .access(caseAction(UserRole.VIEW_PROCEEDING))
+        .access(caseAction(UserRole.AMEND_CASE, UserRole.VIEW_PROCEEDING))
         .requestMatchers("/amendments/proceedings/scope-limitations/**")
         .access(
             AuthorizationManagers.allOf(
-                caseAction(), anyFunction(UserRole.ADD_PROCEEDING, UserRole.VIEW_PROCEEDING)))
+                caseAction(UserRole.AMEND_CASE),
+                anyFunction(UserRole.ADD_PROCEEDING, UserRole.VIEW_PROCEEDING)))
+        .requestMatchers(
+            "/amendments/proceedings/**",
+            "/amendments/proceedings-and-costs",
+            "/amendments/case-costs",
+            "/amendments/prior-authorities/**",
+            "/amendments/sections/opponents/**",
+            "/amendments/sections/linked-cases/**",
+            "/amendments/sections/evidence",
+            "/amendments/evidence/**",
+            "/amendments/assessments/*/remove")
+        .access(caseAction(UserRole.AMEND_CASE))
         // Submitting an amended client is the end of the amend client flow, which needs CD.
         .requestMatchers(HttpMethod.POST, "/amendments/sections/client/details/summary")
         .access(caseAction(UserRole.VIEW_CLIENT_DETAILS, UserRole.SUBMIT_UPDATE_CLIENT))
@@ -273,7 +285,9 @@ public class SecurityConfiguration {
         .requestMatchers("/notifications/*/attachments/*/remove")
         .denyAll()
         .requestMatchers(
-            "/notifications/*/attachments/*/retrieve", "/notifications/*/attachments/*/download")
+            "/notifications/*/attachments/*/retrieve",
+            "/notifications/*/attachments/*/retrieveCoverSheet",
+            "/notifications/*/attachments/*/download")
         .access(notificationAction(UserRole.VIEW_NOTIFICATION_ATTACHMENT))
         // Submitting documents is the end of the provide documents flow, which needs EVID.
         .requestMatchers(HttpMethod.POST, "/notifications/*/provide-documents-or-evidence")
@@ -349,6 +363,10 @@ public class SecurityConfiguration {
         .access(outcomeAction(UserRole.UPDATE_PROCEEDING_OUTCOME))
         .requestMatchers("/case/outcome-and-awards", "/case/outcome-and-awards/**")
         .access(outcomeAction())
+        .requestMatchers("/case/view-outcome")
+        .access(caseAction(UserRole.VIEW_OUTCOME))
+        .requestMatchers("/case/amendment/**")
+        .access(caseAction(UserRole.AMEND_CASE))
         .requestMatchers("/case/**")
         .access(caseAction());
   }
@@ -524,6 +542,12 @@ public class SecurityConfiguration {
 
   private static UserRole[] withFunction(UserRole first, UserRole... rest) {
     return Stream.concat(Stream.of(first), Arrays.stream(rest)).toArray(UserRole[]::new);
+  }
+
+  static void authorizeUserFunctions(
+      AuthorizeHttpRequestsConfigurer<HttpSecurity>.AuthorizationManagerRequestMatcherRegistry
+          authorize) {
+    authoriseUserFunctions(authorize);
   }
 
   /**

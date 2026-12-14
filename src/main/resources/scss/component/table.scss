@@ -1,3 +1,5 @@
+@use "govuk/helpers" as govuk;
+
 /* Allow breaking of words on table header */
 .ccms-compact-table th * {
   white-space: normal;
@@ -11,4 +13,13 @@
 /* Allow font size to scale on table size */
 .ccms-compact-table {
   font-size: unset;
+}
+
+@include govuk.govuk-media-query($until: 1020px) {
+  .moj-scrollable-pane .ccms-compact-table {
+    .govuk-table__header,
+    .govuk-table__cell {
+      white-space: nowrap;
+    }
+  }
 }

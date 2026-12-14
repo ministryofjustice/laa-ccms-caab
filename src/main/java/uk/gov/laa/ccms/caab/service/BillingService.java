@@ -6,9 +6,6 @@ import static uk.gov.laa.ccms.caab.client.EbsApiClientErrorHandler.isRecoverable
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Duration;
-import java.time.LocalDateTime;
-import java.time.ZoneId;
-import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -50,7 +47,6 @@ import uk.gov.laa.ccms.caab.mapper.SoaApplicationMapper;
 import uk.gov.laa.ccms.caab.model.ApplicationDetail;
 import uk.gov.laa.ccms.caab.model.BillCreate;
 import uk.gov.laa.ccms.caab.model.Bills;
-import uk.gov.laa.ccms.caab.model.CostEntryDetail;
 import uk.gov.laa.ccms.caab.model.CostStructureDetail;
 import uk.gov.laa.ccms.caab.model.OpaAttribute;
 import uk.gov.laa.ccms.caab.model.OpaEntity;
@@ -92,7 +88,6 @@ public class BillingService {
 
   private static final String ENTITY_TYPE_PROVIDER = "PROVIDER";
   private static final String ENTITY_TYPE_COUNSEL = "COUNSEL";
-  private static final String COST_CATEGORY_COUNSEL = "COUNSEL";
   private static final String INVOICE_STATUS_REJECTED = "Rejected";
   private static final String INVOICE_TYPE_BILL = "Bill";
   // Entities a copied bill must not carry forward: they belong to the case as it stands now, and
@@ -103,7 +98,6 @@ public class BillingService {
   private static final Duration RETAINED_TOTALS_PAGE_TIMEOUT = Duration.ofSeconds(5);
   private static final int RETAINED_TOTALS_CONCURRENCY = 4;
   private static final BigDecimal HUNDRED = new BigDecimal("100");
-  private static final ZoneId EBS_ZONE = ZoneId.of("Europe/London");
 
   /** Submitted invoices are shown most recent first, tie-broken by billing incident id. */
   private static final Comparator<StatementOfAccountInvoice> BY_DATE_SUBMITTED_DESC =
@@ -336,11 +330,13 @@ public class BillingService {
     final StatementOfAccountDetail providerStatement =
         currentProviderStatement(statements, currentProviderId, userBelongsToCurrentProvider);
     display.setProviderFirmName(providerFirmName(ebsCase, user, userBelongsToCurrentProvider));
-    display.setProvider(providerStatement == null ? zeroColumn() : toColumn(providerStatement));
+    display.setProvider(
+        providerStatement == null ? zeroColumn() : toColumn(providerStatement, caseProviderId));
 
     if (userBelongsToCurrentProvider) {
-      display.setCounsel(sumColumns(byEntityTypeCounsel(statements)));
-      display.setPriorSolicitor(sumColumns(priorSolicitors(statements, currentProviderId)));
+      display.setCounsel(sumColumns(byEntityTypeCounsel(statements), caseProviderId));
+      display.setPriorSolicitor(
+          sumColumns(priorSolicitors(statements, currentProviderId), caseProviderId));
     } else {
       // The counsel and prior solicitor columns are not shown (legacy PUI behaviour).
       display.setCounsel(new SoaFigureColumn());
@@ -351,7 +347,9 @@ public class BillingService {
     display.setTotal(
         addColumns(display.getProvider(), display.getPriorSolicitor(), display.getCounsel()));
 
-    setCounselCostCeiling(display, ebsCase);
+    if (userBelongsToCurrentProvider) {
+      setCounselCostCeiling(display, byEntityTypeCounsel(statements));
+    }
 
     // The provider's drafts (the actionable, in-progress rows) are pinned to the top, so they stay
     // visible when the table paginates. The submitted invoices follow, most recent first, with a
@@ -903,9 +901,12 @@ public class BillingService {
       return certificateCostLimitation;
     }
 
+    return grantedCostLimitation(ebsCase).orElse(BigDecimal.ZERO);
+  }
+
+  private Optional<BigDecimal> grantedCostLimitation(final ApplicationDetail ebsCase) {
     return Optional.ofNullable(ebsCase.getCosts())
-        .map(CostStructureDetail::getGrantedCostLimitation)
-        .orElse(BigDecimal.ZERO);
+        .map(CostStructureDetail::getGrantedCostLimitation);
   }
 
   /**
@@ -1033,26 +1034,12 @@ public class BillingService {
                 new BillPoaRow(
                     invoice.getInvoiceType(),
                     invoice.getInvoiceStatus(),
-                    legacyDisplayDate(invoice.getDateSubmitted()),
-                    legacyDisplayDate(invoice.getDateAuthorised()),
+                    invoice.getDateSubmitted(),
+                    invoice.getDateAuthorised(),
                     invoice.getInvoiceAmount(),
                     false,
                     invoice.getBillingIncidentId()))
         .toList();
-  }
-
-  /**
-   * Reproduces the legacy PUI's rendering of EBS statement dates for exact parity. EBS supplies the
-   * timestamp as London wall-clock time, but the legacy PUI displayed it in UTC, so a British
-   * Summer Time value recorded at midnight shows as the previous day. Converting Europe/London to
-   * UTC replicates that shift (British Summer Time only; GMT and non-midnight times are
-   * unaffected).
-   */
-  private LocalDateTime legacyDisplayDate(final LocalDateTime ebsDate) {
-    if (ebsDate == null) {
-      return null;
-    }
-    return ebsDate.atZone(EBS_ZONE).withZoneSameInstant(ZoneOffset.UTC).toLocalDateTime();
   }
 
   /**
@@ -1109,27 +1096,20 @@ public class BillingService {
   /**
    * Sets the counsel cost ceiling shown against the case.
    *
-   * <p>The {@code /statementofaccount} view carries no ceiling, so it is derived from the case's
-   * counsel cost limitations, as the legacy PUI's EBS summary block did. The ceiling is the sum of
-   * the requested counsel cost limits, and the remaining is that total less what has been billed
-   * against them.
+   * <p>The {@code /statementofaccount} view carries no ceiling, so it is summed from the counsel
+   * statements' cost limitations, as EBS's {@code GET_CASE_STMT_OF_ACCOUNT} did for the legacy PUI.
    */
   private void setCounselCostCeiling(
-      final StatementOfAccountDisplay display, final ApplicationDetail ebsCase) {
-    final List<CostEntryDetail> counselEntries =
-        Optional.ofNullable(ebsCase.getCosts())
-            .map(CostStructureDetail::getCostEntries)
-            .orElseGet(List::of)
-            .stream()
-            .filter(entry -> COST_CATEGORY_COUNSEL.equalsIgnoreCase(entry.getCostCategory()))
-            .toList();
-
+      final StatementOfAccountDisplay display,
+      final List<StatementOfAccountDetail> counselStatements) {
     BigDecimal ceiling = BigDecimal.ZERO;
     BigDecimal remaining = BigDecimal.ZERO;
-    for (final CostEntryDetail entry : counselEntries) {
-      final BigDecimal requested = orZero(entry.getRequestedCosts());
-      ceiling = ceiling.add(requested);
-      remaining = remaining.add(requested.subtract(orZero(entry.getAmountBilled())));
+    for (final StatementOfAccountDetail statement : counselStatements) {
+      final StatementOfAccountCostLimitation costLimitation = statement.getCostLimitation();
+      if (costLimitation != null) {
+        ceiling = ceiling.add(orZero(costLimitation.getCertificateAmount()));
+        remaining = remaining.add(orZero(costLimitation.getRemainingAmount()));
+      }
     }
     display.setCounselCostCeiling(ceiling);
     display.setCounselCostCeilingRemaining(remaining);
@@ -1217,7 +1197,8 @@ public class BillingService {
     return invoices;
   }
 
-  private SoaFigureColumn toColumn(final StatementOfAccountDetail statement) {
+  private SoaFigureColumn toColumn(
+      final StatementOfAccountDetail statement, final Long caseProviderId) {
     final SoaFigureColumn column = new SoaFigureColumn();
     if (statement == null) {
       return column;
@@ -1232,13 +1213,20 @@ public class BillingService {
         costLimitation != null ? costLimitation.getCertificateAmount() : null);
     column.setCostLimitationRemaining(
         costLimitation != null ? costLimitation.getRemainingAmount() : null);
-    column.setUndertaking(orZero(statement.getUndertakingAmount()));
+    // EBS stores the undertaking against the case, so every firm's row repeats it; it belongs to
+    // the case's provider alone.
+    column.setUndertaking(
+        caseProviderId != null && caseProviderId.equals(statement.getFirmId())
+            ? orZero(statement.getUndertakingAmount())
+            : BigDecimal.ZERO);
     column.setBillsAuthorised(orZero(bills != null ? bills.getAmountAuthorised() : null));
     column.setBillsSubmittedButNotAuthorised(
         orZero(bills != null ? bills.getAmountSubmitted() : null));
     column.setPoaRecouped(orZero(poa != null ? poa.getAmountRecouped() : null));
-    // The "POA authorised" row shows the un-recouped balance, as the legacy PUI did.
-    column.setPoaAuthorised(orZero(poa != null ? poa.getAmountUnRecouped() : null));
+    // EBS reports what is left to recoup; the view totals both, so the recouped part comes off.
+    column.setPoaAuthorised(
+        orZero(poa != null ? poa.getAmountAuthorised() : null)
+            .subtract(orZero(poa != null ? poa.getAmountRecouped() : null)));
     column.setPoaSubmittedButNotAuthorised(orZero(poa != null ? poa.getAmountSubmitted() : null));
     return column;
   }
@@ -1261,10 +1249,11 @@ public class BillingService {
     return column;
   }
 
-  private SoaFigureColumn sumColumns(final List<StatementOfAccountDetail> statements) {
+  private SoaFigureColumn sumColumns(
+      final List<StatementOfAccountDetail> statements, final Long caseProviderId) {
     SoaFigureColumn total = new SoaFigureColumn();
     for (final StatementOfAccountDetail statement : statements) {
-      total = addColumns(total, toColumn(statement));
+      total = addColumns(total, toColumn(statement, caseProviderId));
     }
     return total;
   }

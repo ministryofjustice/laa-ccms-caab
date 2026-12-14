@@ -4,22 +4,27 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
+import java.util.List;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
 import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.TestingAuthenticationToken;
 import org.springframework.security.authentication.event.AuthenticationFailureBadCredentialsEvent;
 import org.springframework.security.authentication.event.AuthenticationSuccessEvent;
+import org.springframework.security.authorization.AuthorityAuthorizationDecision;
 import org.springframework.security.authorization.AuthorizationDecision;
 import org.springframework.security.authorization.event.AuthorizationDeniedEvent;
+import org.springframework.security.core.authority.AuthorityUtils;
 import org.springframework.security.web.access.intercept.RequestAuthorizationContext;
 import uk.gov.laa.ccms.caab.bean.metric.PuiMetricService;
 import uk.gov.laa.ccms.caab.logging.SearchCriteriaFields;
@@ -84,6 +89,34 @@ class SecurityEventLoggerTest {
     ILoggingEvent event = appender.list.getFirst();
     assertEquals("AUTHORIZATION_DENIED", keyValue(event, "event_type"));
     assertEquals("GET /case/billing/poa", keyValue(event, "event_detail"));
+    assertEquals(null, keyValue(event, "missing_functions"));
+  }
+
+  @Test
+  void authorizationDeniedNamesTheFunctionsTheRuleWanted() {
+    logger.onAuthorizationDenied(
+        new AuthorizationDeniedEvent<>(
+            () -> user,
+            new RequestAuthorizationContext(new MockHttpServletRequest("GET", "/x")),
+            new AuthorityAuthorizationDecision(
+                false, AuthorityUtils.createAuthorityList("VCA", "CA"))));
+
+    assertEquals(List.of("CA", "VCA"), keyValue(appender.list.getFirst(), "missing_functions"));
+  }
+
+  @Test
+  void aRequestNotSignedInIsNotLoggedOrCountedAsADenial() {
+    var anonymous =
+        new AnonymousAuthenticationToken(
+            "key", "anonymousUser", AuthorityUtils.createAuthorityList("ROLE_ANONYMOUS"));
+    logger.onAuthorizationDenied(
+        new AuthorizationDeniedEvent<>(
+            () -> anonymous,
+            new RequestAuthorizationContext(new MockHttpServletRequest("GET", "/civil")),
+            new AuthorizationDecision(false)));
+
+    assertTrue(appender.list.isEmpty());
+    verify(metrics, never()).incrementSecurityEvents("AUTHORIZATION_DENIED", "DENIED");
   }
 
   @Test

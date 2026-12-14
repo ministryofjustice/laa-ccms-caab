@@ -26,7 +26,7 @@
                 <div id="file-upload-hint" class="govuk-hint">
                     <span th:text="#{application.evidence.add.uploadWarning(${validExtensions}, ${maxFileSize})}"></span>
                 </div>
-                <input class="govuk-file-upload" id="file" name="file" type="file">
+                <th:block th:replace="~{partials/document-upload :: fileInput}"/>
             </div>
 
             <th:block th:replace="~{partials/forms :: autocompleteSelect(field='documentType',
@@ -38,6 +38,7 @@
             <div th:replace="~{partials/forms :: largeTextInput('documentDescription', ${#messages.msg('application.evidence.add.documentDescription')}, 255)}"></div>
 
             <div class="govuk-form-group"
+                 th:if="${caseContext.isApplication() or !evidenceRequired.isEmpty()}"
                  th:classappend="${#fields.hasErrors('evidenceTypes')} ? 'govuk-form-group--error' : ''">
                 <fieldset class="govuk-fieldset">
                     <legend class="govuk-fieldset__legend" th:text="#{application.evidence.add.whichEvidence}"></legend>

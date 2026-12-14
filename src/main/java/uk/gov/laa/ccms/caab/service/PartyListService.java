@@ -54,17 +54,7 @@ public class PartyListService {
    * @param opponent the case opponent
    * @param alreadyAdded whether the opponent is already linked to the award
    */
-  public record PartyListCandidate(String key, OpponentDetail opponent, boolean alreadyAdded) {
-
-    /**
-     * Checks whether the opponent has no CAAB id, so must be created before it can be linked.
-     *
-     * @return true if the opponent must be created
-     */
-    public boolean requiresCreation() {
-      return opponent.getId() == null;
-    }
-  }
+  public record PartyListCandidate(String key, OpponentDetail opponent, boolean alreadyAdded) {}
 
   /**
    * Lists every case opponent that has an identity it can be linked or created by.
@@ -77,8 +67,6 @@ public class PartyListService {
    * @param providerId the provider owning the case
    * @param awardPath the award type's URL path segment
    * @param awardId the award parties are being added to
-   * @param createdEbsIds EBS ids of opponents already created and linked to this award; needed
-   *     because the CAAB API replaces a created opponent's EBS id with a synthetic one
    * @return the candidates, in case opponent order, without duplicates
    * @throws CaabApplicationException if a persisted draft cannot be reloaded
    */
@@ -87,20 +75,17 @@ public class PartyListService {
       final ApplicationDetail currentApplication,
       final Integer providerId,
       final String awardPath,
-      final Integer awardId,
-      final Set<String> createdEbsIds) {
-    // Missing identifiers are excluded so that they cannot match each other.
-    final Set<Integer> linkedIds = new HashSet<>();
+      final Integer awardId) {
+    // As in legacy PUI, a party is added only while this award has a link to it. Candidate ids are
+    // application-scoped, so links are matched on the EBS id that the outcome opponent preserves.
     final Set<String> linkedEbsIds =
-        createdEbsIds.stream().filter(StringUtils::hasText).collect(Collectors.toSet());
-    for (final OpponentDetail linked :
-        caseOutcomeService.getAwardLiableParties(
-            ebsCase.getCaseReferenceNumber(), providerId, awardPath, awardId)) {
-      Optional.ofNullable(linked.getId()).ifPresent(linkedIds::add);
-      Optional.ofNullable(linked.getEbsId())
-          .filter(StringUtils::hasText)
-          .ifPresent(linkedEbsIds::add);
-    }
+        caseOutcomeService
+            .getAwardLiableParties(ebsCase.getCaseReferenceNumber(), providerId, awardPath, awardId)
+            .stream()
+            .filter(Objects::nonNull)
+            .map(OpponentDetail::getEbsId)
+            .filter(StringUtils::hasText)
+            .collect(Collectors.toSet());
     final Set<String> keys = new HashSet<>();
     return caseOpponents(ebsCase, currentApplication).stream()
         .filter(Objects::nonNull)
@@ -112,9 +97,8 @@ public class PartyListService {
                             new PartyListCandidate(
                                 key,
                                 opponent,
-                                (opponent.getId() != null && linkedIds.contains(opponent.getId()))
-                                    || (StringUtils.hasText(opponent.getEbsId())
-                                        && linkedEbsIds.contains(opponent.getEbsId())))))
+                                StringUtils.hasText(opponent.getEbsId())
+                                    && linkedEbsIds.contains(opponent.getEbsId()))))
         .filter(candidate -> keys.add(candidate.key()))
         .toList();
   }
@@ -162,8 +146,9 @@ public class PartyListService {
   }
 
   /**
-   * Finds the selected opponents that must be created but would fail the validation applied on the
-   * dedicated add screens. Opponents with a CAAB id are linked as they are, so are not checked.
+   * Finds the selected opponents that would fail the validation applied on the dedicated add
+   * screens. Every selected opponent is submitted through the create-or-reuse endpoint, so all
+   * candidates are checked, not just those without a CAAB id.
    *
    * @param selected the selected candidates
    * @return the keys of the candidates that cannot be created
@@ -171,7 +156,6 @@ public class PartyListService {
    */
   public Set<String> findInvalid(final List<PartyListCandidate> selected) {
     return selected.stream()
-        .filter(PartyListCandidate::requiresCreation)
         .filter(candidate -> !isValid(candidate.opponent()))
         .map(PartyListCandidate::key)
         .collect(Collectors.toSet());
@@ -201,7 +185,7 @@ public class PartyListService {
   private static String partyName(
       final OpponentDetail opponent, final List<CommonLookupValueDetail> titles) {
     final String name = OpponentUtil.getPartyName(opponent, titles);
-    return OpponentUtil.isOrganisation(opponent) && !StringUtils.hasText(name)
+    return OpponentUtil.isOrganisation(opponent) && !OpponentUtil.hasMeaningfulText(name)
         ? opponent.getContactNameRole()
         : name;
   }

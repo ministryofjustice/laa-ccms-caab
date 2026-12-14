@@ -44,6 +44,7 @@ import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.util.UriComponentsBuilder;
 import reactor.core.publisher.Mono;
 import uk.gov.laa.ccms.caab.bean.NotificationSearchCriteria;
+import uk.gov.laa.ccms.caab.bean.file.RetainedUploads;
 import uk.gov.laa.ccms.caab.bean.notification.NotificationAttachmentUploadFormData;
 import uk.gov.laa.ccms.caab.bean.notification.NotificationResponseFormData;
 import uk.gov.laa.ccms.caab.bean.validators.notification.NotificationAttachmentUploadValidator;
@@ -787,7 +788,9 @@ public class ActionsAndNotificationsController {
       validateDraftNotificationAttachment(notificationId, user, attachmentId);
     }
 
+    RetainedUploads.restore(request, attachmentUploadFormData);
     attachmentUploadValidator.validate(attachmentUploadFormData, bindingResult);
+    RetainedUploads.retainIfOnlyOtherFieldsFailed(request, attachmentUploadFormData, bindingResult);
 
     if (bindingResult.hasErrors()) {
       populateNotificationAttachmentModel(model);
@@ -807,6 +810,7 @@ public class ActionsAndNotificationsController {
         populateNotificationAttachmentModel(model);
 
         attachmentUploadFormData.setFile(null);
+        RetainedUploads.discard(request, attachmentUploadFormData);
 
         model.addAttribute("attachmentUploadFormData", attachmentUploadFormData);
         model.addAttribute("notificationId", notificationId);
@@ -835,6 +839,7 @@ public class ActionsAndNotificationsController {
       notificationService.addDraftNotificationAttachment(
           notificationAttachmentDetail, user.getLoginId());
     }
+    RetainedUploads.discard(request, attachmentUploadFormData);
 
     return "redirect:/notifications/%s/provide-documents-or-evidence".formatted(notificationId);
   }

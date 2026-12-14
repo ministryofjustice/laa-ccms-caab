@@ -36,6 +36,7 @@ import uk.gov.laa.ccms.caab.model.ProceedingOutcomeDetail;
 import uk.gov.laa.ccms.caab.model.RecoveryDetail;
 import uk.gov.laa.ccms.caab.model.StringDisplayValue;
 import uk.gov.laa.ccms.caab.model.TimeRecoveryDetail;
+import uk.gov.laa.ccms.caab.util.ProceedingOutcomeUtils;
 import uk.gov.laa.ccms.data.model.UserDetail;
 
 /** Initial outcome submission checks and scalar saves; never submits to EBS. */
@@ -98,21 +99,9 @@ public class OutcomeSubmissionService {
                       .findFirst()
                       .orElse(null);
               // Legacy counts any persisted local outcome, including a cleared one, as complete.
-              return local != null || complete(proceeding.getOutcome());
+              return local != null
+                  || ProceedingOutcomeUtils.isCompleteWithRecognisedCodes(proceeding.getOutcome());
             });
-  }
-
-  private boolean complete(final ProceedingOutcomeDetail outcome) {
-    return outcome != null
-        && outcome.getDateOfFinalWork() != null
-        && outcome.getDateOfFinalWork().getTime() > 0
-        && outcome.getStageEnd() != null
-        && StringUtils.hasText(outcome.getStageEnd().getId())
-        && outcome.getResult() != null
-        && StringUtils.hasText(outcome.getResult().getId())
-        && StringUtils.hasText(outcome.getResolutionMethod())
-        && StringUtils.hasText(outcome.getAlternativeResolution())
-        && StringUtils.hasText(outcome.getWiderBenefits());
   }
 
   /** Validates the cross-award requirements checked by legacy's initial Submit. */

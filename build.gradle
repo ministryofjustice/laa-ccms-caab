@@ -1,6 +1,6 @@
 plugins {
-    id 'uk.gov.justice.service.laa.laa-spring-boot-gradle-plugin' version '4.1.1'
-    id 'com.diffplug.spotless' version '8.11.0'
+    id 'uk.gov.justice.service.laa.laa-spring-boot-gradle-plugin' version '4.2.1'
+    id 'com.diffplug.spotless' version '8.12.0'
 }
 
 configurations {
@@ -90,13 +90,13 @@ dependencies {
     // converted to PDF, the same pairing the legacy PUI uses for its financial summaries.
     implementation 'org.xhtmlrenderer:flying-saucer-pdf-openpdf:9.4.0'
 
-    implementation 'uk.gov.laa.ccms.data:data-api:0.5.1'
+    implementation 'uk.gov.laa.ccms.data:data-api:0.14.0'
     implementation 'org.openapitools:jackson-databind-nullable:0.2.13'
 
     // 0.1.3 carries GetInvoiceData, needed to copy a rejected bill.
     implementation 'uk.gov.laa.ccms.soa.gateway:soa-gateway-api:0.1.3'
 
-    implementation 'uk.gov.laa.ccms.caab:caab-api:0.26.0'
+    implementation 'uk.gov.laa.ccms.caab:caab-api:0.26.3'
 
     implementation 'uk.gov.laa.ccms.caab:assessment-api:0.0.57'
 
@@ -152,13 +152,18 @@ dependencies {
     implementation 'io.micrometer:micrometer-registry-prometheus'
     implementation 'io.prometheus:prometheus-metrics-tracer-initializer'
 
+    // Error monitoring; inactive until SENTRY_DSN is set
+    implementation platform('io.sentry:sentry-bom:8.66.0')
+    implementation 'io.sentry:sentry-spring-boot-4-starter'
+    implementation 'io.sentry:sentry-logback'
+
     //ClamAV virus scan
     implementation 'fi.solita.clamav:clamav-client:1.0.1'
 
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
     testImplementation 'org.springframework.boot:spring-boot-starter-security-test'
     testImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
-    testImplementation 'io.projectreactor:reactor-test:3.8.8'
+    testImplementation 'io.projectreactor:reactor-test:3.9.0'
 
     integrationTestImplementation 'org.wiremock:wiremock-standalone:3.13.2'
 
@@ -212,7 +217,7 @@ tasks.withType(Checkstyle).configureEach {
 }
 
 /**
- * Automatically installs the git pre-commit hook to run spotlessApply.
+ * Automatically installs the git pre-commit hook to run secret checks and spotlessApply.
  */
 tasks.register('installGitHooks', Copy) {
     onlyIf { rootProject.file('.git').isDirectory() }

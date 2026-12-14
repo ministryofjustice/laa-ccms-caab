@@ -1366,6 +1366,20 @@ class SoaApplicationMapperTest {
   }
 
   @Test
+  @DisplayName("toSoaCaseDoc truncates the document subject to the 30 characters EBS accepts")
+  void testToSoaCaseDoc_TruncatesLongSubject() {
+    final BaseEvidenceDocumentDetail evidenceDocumentDetail =
+        new BaseEvidenceDocumentDetail()
+            .documentType(
+                new StringDisplayValue().displayValue("Statement of case or grounds of appeal"))
+            .registeredDocumentId("12345");
+
+    final CaseDoc result = applicationMapper.toSoaCaseDoc(evidenceDocumentDetail);
+
+    assertEquals("Statement of case or grounds o", result.getDocumentSubject());
+  }
+
+  @Test
   @DisplayName("Test toSoaCaseDoc with null BaseEvidenceDocumentDetail")
   void testToSoaCaseDoc_Null() {
     assertNull(applicationMapper.toSoaCaseDoc(null));

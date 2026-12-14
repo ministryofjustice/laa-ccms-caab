@@ -131,10 +131,12 @@ public interface LiablePartiesDisplayMapper {
   default String partyName(
       final OpponentDetail opponent, @Context final LiablePartiesMappingContext context) {
     if (OpponentUtil.isOrganisation(opponent)) {
-      if (awardPartyEditable(opponent)) {
-        return opponent.getOrganisationName();
+      if (awardCreated(opponent)) {
+        return OpponentUtil.hasMeaningfulText(opponent.getOrganisationName())
+            ? opponent.getOrganisationName()
+            : opponent.getContactNameRole();
       }
-      return StringUtils.hasText(opponent.getContactNameRole())
+      return OpponentUtil.hasMeaningfulText(opponent.getContactNameRole())
           ? opponent.getContactNameRole()
           : opponent.getOrganisationName();
     }
@@ -155,17 +157,28 @@ public interface LiablePartiesDisplayMapper {
   }
 
   /**
-   * Checks whether a party is award-created and, for individuals, not shared.
+   * Checks whether a party is a non-shared, award-created individual. Organisations are not
+   * editable until an organisation edit journey exists.
    *
    * @param opponent the party whose edit link is being determined
-   * @return true for award-created organisations and non-shared award-created individuals
+   * @return true for non-shared award-created individuals
    */
   @Named("awardPartyEditable")
   default boolean awardPartyEditable(final OpponentDetail opponent) {
+    return awardCreated(opponent)
+        && !OpponentUtil.isOrganisation(opponent)
+        && !Boolean.TRUE.equals(opponent.getSharedInd());
+  }
+
+  /**
+   * Checks whether a party was created for an award, identified by its AWARD-prefixed EBS id.
+   *
+   * @param opponent the party to check
+   * @return true when the EBS id starts with AWARD, ignoring case
+   */
+  default boolean awardCreated(final OpponentDetail opponent) {
     final String ebsId = opponent.getEbsId();
-    return ebsId != null
-        && ebsId.toUpperCase(Locale.ROOT).startsWith("AWARD")
-        && (OpponentUtil.isOrganisation(opponent) || !Boolean.TRUE.equals(opponent.getSharedInd()));
+    return ebsId != null && ebsId.toUpperCase(Locale.ROOT).startsWith("AWARD");
   }
 
   @Named("compactAddress")

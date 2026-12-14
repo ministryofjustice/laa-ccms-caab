@@ -21,7 +21,7 @@ jobs:
       feature_version: ${{ steps.get-feature-version.outputs.feature_version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: ministryofjustice/laa-ccms-common-workflows/.github/actions/remove-prefix@57f8d08c0cf807ea64fc121500669c4d3dada733 # v2.5.1
+      - uses: ministryofjustice/laa-ccms-common-workflows/.github/actions/remove-prefix@25b7d56398bcd5a2826b52cebcf1af04e776f59d # v2.5.11
         id: get-feature-name
         with:
           string: ${{ github.ref_name }}
@@ -69,6 +69,7 @@ jobs:
       ecr_role_to_assume: ${{ secrets.ECR_ROLE_TO_ASSUME }}
       snyk_client_id: ${{ secrets.SNYK_CLIENT_ID }}
       snyk_client_secret: ${{ secrets.SNYK_CLIENT_SECRET }}
+      image_scan_slack_webhook_url: ${{ secrets.IMAGE_SCAN_SLACK_WEBHOOK_URL }}
 
   update-helm-chart:
     needs: [ ecr-publish-image ]

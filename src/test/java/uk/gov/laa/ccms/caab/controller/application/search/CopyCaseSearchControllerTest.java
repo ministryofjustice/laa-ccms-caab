@@ -50,7 +50,6 @@ import uk.gov.laa.ccms.data.model.BaseOffice;
 import uk.gov.laa.ccms.data.model.BaseProvider;
 import uk.gov.laa.ccms.data.model.CaseStatusLookupValueDetail;
 import uk.gov.laa.ccms.data.model.ContactDetail;
-import uk.gov.laa.ccms.data.model.ProviderDetail;
 import uk.gov.laa.ccms.data.model.UserDetail;
 
 @ExtendWith(MockitoExtension.class)
@@ -79,12 +78,10 @@ public class CopyCaseSearchControllerTest {
 
   @Test
   public void testGetCopyCaseSearchAddsFeeEarnersToModel() throws Exception {
-    ProviderDetail providerDetail = new ProviderDetail();
     List<ContactDetail> feeEarners = buildFeeEarners();
 
-    when(providerService.getProvider(user.getProvider().getId()))
-        .thenReturn(Mono.just(providerDetail));
-    when(providerService.getAllFeeEarners(providerDetail)).thenReturn(feeEarners);
+    when(providerService.getFeeEarners(user.getProvider().getId()))
+        .thenReturn(Mono.just(feeEarners));
 
     this.mockMvc
         .perform(get("/application/copy-case/search").sessionAttr("user", user))
@@ -97,7 +94,7 @@ public class CopyCaseSearchControllerTest {
 
   @Test
   public void testGetCopyCaseSearchNoFeeEarners() {
-    when(providerService.getProvider(user.getProvider().getId())).thenReturn(Mono.empty());
+    when(providerService.getFeeEarners(user.getProvider().getId())).thenReturn(Mono.empty());
 
     Exception exception =
         assertThrows(
@@ -108,18 +105,17 @@ public class CopyCaseSearchControllerTest {
 
     assertInstanceOf(CaabApplicationException.class, exception.getCause());
     assertEquals(
-        "Failed to retrieve Provider with id: %s".formatted(user.getProvider().getId()),
+        "Failed to retrieve fee earners for Provider with id: %s"
+            .formatted(user.getProvider().getId()),
         exception.getCause().getMessage());
   }
 
   @Test
   public void testPostCopyCaseSearchHandlesValidationFailure() throws Exception {
-    ProviderDetail providerDetail = new ProviderDetail();
     List<ContactDetail> feeEarners = buildFeeEarners();
 
-    when(providerService.getProvider(user.getProvider().getId()))
-        .thenReturn(Mono.just(providerDetail));
-    when(providerService.getAllFeeEarners(providerDetail)).thenReturn(feeEarners);
+    when(providerService.getFeeEarners(user.getProvider().getId()))
+        .thenReturn(Mono.just(feeEarners));
 
     doAnswer(
             invocation -> {

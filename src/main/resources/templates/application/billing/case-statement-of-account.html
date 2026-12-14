@@ -42,12 +42,11 @@
               <td class="govuk-table__cell govuk-table__cell--numeric" th:text="${cnsl?.certificateCostLimitation != null ? #numbers.formatCurrency(cnsl?.certificateCostLimitation) : ''}"></td>
               <td class="govuk-table__cell govuk-table__cell--numeric" th:text="${total?.certificateCostLimitation != null ? #numbers.formatCurrency(total?.certificateCostLimitation) : ''}"></td>
             </tr>
-            <!-- The ceiling is held against the case, so it sits in the column the user's firm owns. -->
             <tr class="govuk-table__row" th:with="ceiling=${soa?.counselCostCeiling}">
               <th scope="row" class="govuk-table__header govuk-!-font-weight-regular" th:text="#{billing.soa.row.counselCostCeiling}"></th>
-              <td class="govuk-table__cell govuk-table__cell--numeric" th:text="${!soa.userBelongsToCurrentProvider and ceiling != null ? #numbers.formatCurrency(ceiling) : ''}"></td>
               <td class="govuk-table__cell govuk-table__cell--numeric"></td>
-              <td class="govuk-table__cell govuk-table__cell--numeric" th:text="${soa.userBelongsToCurrentProvider and ceiling != null ? #numbers.formatCurrency(ceiling) : ''}"></td>
+              <td class="govuk-table__cell govuk-table__cell--numeric"></td>
+              <td class="govuk-table__cell govuk-table__cell--numeric" th:text="${ceiling != null ? #numbers.formatCurrency(ceiling) : ''}"></td>
               <td class="govuk-table__cell govuk-table__cell--numeric" th:text="${ceiling != null ? #numbers.formatCurrency(ceiling) : ''}"></td>
             </tr>
             <tr class="govuk-table__row">
@@ -101,9 +100,9 @@
             </tr>
             <tr class="govuk-table__row" th:with="remaining=${soa?.counselCostCeilingRemaining}">
               <th scope="row" class="govuk-table__header"><strong th:text="#{billing.soa.row.counselCostCeilingRemaining}"></strong></th>
-              <td class="govuk-table__cell govuk-table__cell--numeric" th:text="${!soa.userBelongsToCurrentProvider and remaining != null ? #numbers.formatCurrency(remaining) : ''}"></td>
               <td class="govuk-table__cell govuk-table__cell--numeric"></td>
-              <td class="govuk-table__cell govuk-table__cell--numeric" th:text="${soa.userBelongsToCurrentProvider and remaining != null ? #numbers.formatCurrency(remaining) : ''}"></td>
+              <td class="govuk-table__cell govuk-table__cell--numeric"></td>
+              <td class="govuk-table__cell govuk-table__cell--numeric" th:text="${remaining != null ? #numbers.formatCurrency(remaining) : ''}"></td>
               <td class="govuk-table__cell govuk-table__cell--numeric" th:text="${remaining != null ? #numbers.formatCurrency(remaining) : ''}"></td>
             </tr>
           </tbody>
