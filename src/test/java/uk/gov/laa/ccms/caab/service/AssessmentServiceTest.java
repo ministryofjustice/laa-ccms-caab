@@ -1965,15 +1965,15 @@ public class AssessmentServiceTest {
     verify(assessmentMapper, times(1)).toAssessmentDetail(any(), any());
   }
 
-  @Test
+  @ParameterizedTest
+  @ValueSource(strings = {"ADDPROPERTY_INFER_C_20WP2_1A", "GB_INPUT_B_41WP3_42A"})
   @DisplayName(
       "startNewAssessment keeps the answers an amendment's existing prepop already holds and "
           + "leaves the do-not-reuse EBS answers out of it")
-  void startNewAssessmentKeepsAnExistingPrepopsOwnDoNotReuseAnswers() {
+  void startNewAssessmentKeepsAnExistingPrepopsOwnDoNotReuseAnswers(final String inheritedAnswer) {
     final String caseRef = "CASE-123";
     final String providerId = String.valueOf(user.getProvider().getId());
     final String providerAnswer = "ADDPROPERTY_INFER_B_4WP2_52A";
-    final String inheritedAnswer = "ADDPROPERTY_INFER_C_20WP2_1A";
 
     final ApplicationDetail application =
         new ApplicationDetail()
