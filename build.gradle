@@ -156,7 +156,7 @@ dependencies {
     implementation 'io.prometheus:prometheus-metrics-tracer-initializer'
 
     // Error monitoring; inactive until SENTRY_DSN is set
-    implementation platform('io.sentry:sentry-bom:8.66.0')
+    implementation platform('io.sentry:sentry-bom:8.67.0')
     implementation 'io.sentry:sentry-spring-boot-4-starter'
     implementation 'io.sentry:sentry-logback'
 
