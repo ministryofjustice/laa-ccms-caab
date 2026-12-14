@@ -28,6 +28,7 @@ import uk.gov.laa.ccms.caab.security.UserFunctionAuthorities;
 import uk.gov.laa.ccms.caab.service.NotificationSearchOptionsCache;
 import uk.gov.laa.ccms.caab.service.UserService;
 import uk.gov.laa.ccms.caab.util.ApplicationEditorState;
+import uk.gov.laa.ccms.caab.util.SentApplications;
 import uk.gov.laa.ccms.data.model.BaseProvider;
 import uk.gov.laa.ccms.data.model.UserDetail;
 
@@ -137,6 +138,7 @@ public class ProviderController {
 
   private static boolean isSessionInfrastructureAttribute(String name) {
     return USER_DETAILS.equals(name)
+        || SentApplications.class.getName().equals(name)
         || AbsoluteSessionTimeoutFilter.AUTHENTICATED_AT.equals(name)
         || name.startsWith(SessionCorrelationFilter.class.getName() + ".")
         || name.startsWith("SPRING_SECURITY_")

@@ -93,11 +93,15 @@ public class SecurityConfiguration {
    * @throws Exception If an error occurs during configuration.
    */
   @Bean
-  SecurityFilterChain configure(HttpSecurity http) throws Exception {
+  SecurityFilterChain configure(HttpSecurity http, RoutePolicyRegistry routePolicyRegistry)
+      throws Exception {
 
     return http.authorizeHttpRequests(
             routeRules -> {
               authorisePublicRoutes(routeRules);
+              routeRules
+                  .requestMatchers(request -> !routePolicyRegistry.contains(request))
+                  .denyAll();
               authoriseUserFunctions(routeRules);
               authoriseAuthenticatedRoutes(routeRules);
               routeRules.anyRequest().denyAll();
@@ -153,6 +157,11 @@ public class SecurityConfiguration {
                     .successHandler(new SessionStartRecordingSuccessHandler())
                     .failureHandler(authenticationFailureHandler()))
         .build();
+  }
+
+  @Bean
+  static RoutePolicyRegistry routePolicyRegistry() {
+    return RoutePolicyRegistry.load();
   }
 
   /** Permits static assets, probes, container error dispatches and deliberate public endpoints. */

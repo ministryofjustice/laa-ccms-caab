@@ -33,7 +33,7 @@ public class SubmittedCaseClientInterceptor implements HandlerInterceptor {
       return true;
     }
     if (session.getAttribute(ACTIVE_CASE) instanceof ActiveCase activeCase) {
-      if (activeCase.isDraftApplication()) {
+      if (activeCase.isDraftApplication() || activeCase.isAmendment()) {
         return true;
       }
     } else if (!submittedCaseInSession(session)) {

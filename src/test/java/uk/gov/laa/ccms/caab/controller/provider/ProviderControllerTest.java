@@ -52,6 +52,7 @@ import uk.gov.laa.ccms.caab.security.ProviderContext;
 import uk.gov.laa.ccms.caab.security.SecurityEventLogger;
 import uk.gov.laa.ccms.caab.service.NotificationSearchOptionsCache;
 import uk.gov.laa.ccms.caab.service.UserService;
+import uk.gov.laa.ccms.caab.util.SentApplications;
 import uk.gov.laa.ccms.data.model.BaseProvider;
 import uk.gov.laa.ccms.data.model.UserDetail;
 import uk.gov.laa.ccms.soa.gateway.model.ClientTransactionResponse;
@@ -291,6 +292,7 @@ public class ProviderControllerTest {
     session.setAttribute("applicationId", 999);
     session.setAttribute("notification", "stale-notification");
     session.setAttribute("notificationSearchCriteria", "stale-criteria");
+    SentApplications.record(session, 42, "pending-transaction");
 
     this.mockMvc
         .perform(
@@ -305,6 +307,7 @@ public class ProviderControllerTest {
     assertThat(session.getAttribute("applicationId")).isNull();
     assertThat(session.getAttribute("notification")).isNull();
     assertThat(session.getAttribute("notificationSearchCriteria")).isNull();
+    assertThat(SentApplications.transactionFor(session, 42)).contains("pending-transaction");
     assertThat(((UserDetail) session.getAttribute("user")).getProvider()).isEqualTo(providerFirm2);
     assertThat(session.getAttribute("SPRING_SECURITY_CONTEXT")).isEqualTo("security-context");
     assertThat(session.getAttribute("org.springframework.security.web.csrf.CSRF_TOKEN"))
