@@ -26,6 +26,8 @@ public class CspNonceFilter extends OncePerRequestFilter {
   private static final String CSP_REPORT_ONLY_HEADER = "Content-Security-Policy-Report-Only";
   private static final String CSP_ENFORCE_HEADER = "Content-Security-Policy";
   private static final String CSP_REPORT_URI = "/civil/csp/report";
+  private static final String REPORTING_ENDPOINTS_HEADER = "Reporting-Endpoints";
+  private static final String CSP_REPORT_ENDPOINT = "csp-endpoint";
   private static final String DEFAULT_OPA_ORIGIN = "https://opa.oraclecloud.com";
 
   private final SecureRandom secureRandom = new SecureRandom();
@@ -63,6 +65,10 @@ public class CspNonceFilter extends OncePerRequestFilter {
     response.setHeader(
         reportOnly ? CSP_REPORT_ONLY_HEADER : CSP_ENFORCE_HEADER,
         buildPolicy(nonce, request.getMethod(), request.getRequestURI()));
+    if (reportEnabled) {
+      response.setHeader(
+          REPORTING_ENDPOINTS_HEADER, CSP_REPORT_ENDPOINT + "=\"" + CSP_REPORT_URI + "\"");
+    }
 
     filterChain.doFilter(request, response);
   }
@@ -115,6 +121,7 @@ public class CspNonceFilter extends OncePerRequestFilter {
 
     if (reportEnabled) {
       policy.append(" report-uri ").append(CSP_REPORT_URI).append(";");
+      policy.append(" report-to ").append(CSP_REPORT_ENDPOINT).append(";");
     }
 
     return policy.toString();
