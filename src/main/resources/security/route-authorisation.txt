@@ -1,4 +1,4 @@
-# Independent route/function policy inventory. Every new mapping requires review.
+# Independent production route/function policy inventory. Every new mapping requires review.
 # GET entries also specify implicit HEAD access. + means all; | separates alternatives.
 # AUTHENTICATED flows preserve deliberately function-unrestricted access pending the ADR.
 # Expectations are not obtained from SecurityConfiguration.

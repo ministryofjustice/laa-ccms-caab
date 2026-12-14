@@ -85,6 +85,16 @@ class SubmittedCaseClientInterceptorTest {
   }
 
   @Test
+  @DisplayName("An active amendment continues to the amendment-specific guard")
+  void allowsActiveAmendment() throws Exception {
+    session.setAttribute(
+        ACTIVE_CASE, ActiveCase.builder().caseReferenceNumber("AMENDED").amendment(true).build());
+
+    assertThat(interceptor.preHandle(request, response, new Object())).isTrue();
+    verify(securityEventLogger, never()).authorisationDenied(request);
+  }
+
+  @Test
   @DisplayName("A submitted case with no active case yet is refused")
   void refusesSubmittedCaseWithoutActiveCase() throws Exception {
     session.setAttribute(CASE, new ApplicationDetail().caseReferenceNumber("SUBMITTED"));

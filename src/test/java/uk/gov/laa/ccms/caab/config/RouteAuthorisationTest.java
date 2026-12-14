@@ -24,6 +24,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -114,6 +115,30 @@ class RouteAuthorisationTest {
     assertThrows(AssertionError.class, () -> assertInventory(actual, expectations().keySet()));
   }
 
+  @ParameterizedTest
+  @MethodSource("unlistedMethodAndPath")
+  void unlistedMethodsAndPathsAreDeniedBeforeBroadFunctionMatchers(
+      HttpMethod method, String path, String function) throws Exception {
+    int status =
+        mockMvc
+            .perform(
+                requestFor(method, path)
+                    .with(user("user").authorities(new SimpleGrantedAuthority(function))))
+            .andReturn()
+            .getResponse()
+            .getStatus();
+
+    assertThat(status).isEqualTo(403);
+  }
+
+  static Stream<Arguments> unlistedMethodAndPath() {
+    return Stream.of(
+        Arguments.of(HttpMethod.GET, "/case/unlisted-action", "VC"),
+        Arguments.of(HttpMethod.PUT, "/general-provider-requests/types", "PRNC"),
+        Arguments.of(HttpMethod.GET, "/notifications/unlisted/action", "NOT"),
+        Arguments.of(HttpMethod.POST, "/amendments/unlisted-action", "VC"));
+  }
+
   static Stream<Arguments> routePolicies() throws Exception {
     Map<String, List<Route>> routes = routes();
     Map<String, String> expected = expectations();
@@ -180,10 +205,7 @@ class RouteAuthorisationTest {
   }
 
   private static MockHttpServletRequestBuilder requestFor(Route route) {
-    var builder =
-        request(route.mapping().method(), route.path())
-            .header("Sec-Fetch-Mode", "cors")
-            .with(csrf());
+    var builder = requestFor(route.mapping().method(), route.path());
     for (String parameter : route.mapping().parameters()) {
       if (!parameter.startsWith("!")) {
         String[] value = parameter.split("=", 2);
@@ -203,5 +225,9 @@ class RouteAuthorisationTest {
       builder.accept(route.mapping().produces().getFirst());
     }
     return builder;
+  }
+
+  private static MockHttpServletRequestBuilder requestFor(HttpMethod method, String path) {
+    return request(method, path).header("Sec-Fetch-Mode", "cors").with(csrf());
   }
 }

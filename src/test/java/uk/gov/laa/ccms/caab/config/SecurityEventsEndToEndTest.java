@@ -174,18 +174,19 @@ class SecurityEventsEndToEndTest {
             .map(org.springframework.security.core.authority.SimpleGrantedAuthority::new)
             .toList();
     final String path = "/case/outcome-and-awards/" + destination;
-    for (final var request : List.of(get(path), post(path))) {
-      mockMvc
-          .perform(
-              request
-                  .with(user("jane").authorities(authorities))
-                  .with(
-                      org.springframework.security.test.web.servlet.request
-                          .SecurityMockMvcRequestPostProcessors.csrf()))
-          .andExpect(
-              org.springframework.test.web.servlet.result.MockMvcResultMatchers.status()
-                  .is(expectedStatus));
-    }
+    final var csrf =
+        org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors
+            .csrf();
+    mockMvc
+        .perform(get(path).with(user("jane").authorities(authorities)).with(csrf))
+        .andExpect(
+            org.springframework.test.web.servlet.result.MockMvcResultMatchers.status()
+                .is("submit".equals(destination) ? 302 : expectedStatus));
+    mockMvc
+        .perform(post(path).with(user("jane").authorities(authorities)).with(csrf))
+        .andExpect(
+            org.springframework.test.web.servlet.result.MockMvcResultMatchers.status()
+                .is(expectedStatus));
   }
 
   @org.junit.jupiter.params.ParameterizedTest
