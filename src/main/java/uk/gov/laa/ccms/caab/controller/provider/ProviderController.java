@@ -17,6 +17,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.SessionAttribute;
+import org.springframework.web.util.WebUtils;
 import uk.gov.laa.ccms.caab.bean.provider.ProviderFirmFormData;
 import uk.gov.laa.ccms.caab.bean.validators.provider.ProviderFirmValidator;
 import uk.gov.laa.ccms.caab.exception.CaabApplicationException;
@@ -139,6 +140,7 @@ public class ProviderController {
   private static boolean isSessionInfrastructureAttribute(String name) {
     return USER_DETAILS.equals(name)
         || SentApplications.class.getName().equals(name)
+        || WebUtils.SESSION_MUTEX_ATTRIBUTE.equals(name)
         || AbsoluteSessionTimeoutFilter.AUTHENTICATED_AT.equals(name)
         || name.startsWith(SessionCorrelationFilter.class.getName() + ".")
         || name.startsWith("SPRING_SECURITY_")
