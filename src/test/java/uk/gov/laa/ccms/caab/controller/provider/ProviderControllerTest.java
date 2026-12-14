@@ -45,6 +45,7 @@ import org.springframework.validation.Errors;
 import org.springframework.web.context.WebApplicationContext;
 import org.springframework.web.servlet.FlashMap;
 import org.springframework.web.servlet.support.SessionFlashMapManager;
+import org.springframework.web.util.WebUtils;
 import reactor.core.publisher.Mono;
 import uk.gov.laa.ccms.caab.advice.GlobalBinderAdvice;
 import uk.gov.laa.ccms.caab.bean.ActiveCase;
@@ -294,6 +295,8 @@ public class ProviderControllerTest {
     session.setAttribute("applicationId", 999);
     session.setAttribute("notification", "stale-notification");
     session.setAttribute("notificationSearchCriteria", "stale-criteria");
+    Object sessionMutex = new Object();
+    session.setAttribute(WebUtils.SESSION_MUTEX_ATTRIBUTE, sessionMutex);
     session.setAttribute(CASE_SEARCH_RESULTS, List.of("previous-provider-search-results"));
     FlashMap previousProviderFlashMap = new FlashMap();
     previousProviderFlashMap.put(CASE_SEARCH_RESULTS, List.of("previous-provider-flash-results"));
@@ -312,6 +315,7 @@ public class ProviderControllerTest {
     assertThat(session.getAttribute("applicationId")).isNull();
     assertThat(session.getAttribute("notification")).isNull();
     assertThat(session.getAttribute("notificationSearchCriteria")).isNull();
+    assertThat(session.getAttribute(WebUtils.SESSION_MUTEX_ATTRIBUTE)).isSameAs(sessionMutex);
     assertThat(session.getAttribute(CASE_SEARCH_RESULTS)).isNull();
     assertThat(session.getAttribute(SessionFlashMapManager.class.getName() + ".FLASH_MAPS"))
         .isNull();
