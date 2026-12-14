@@ -62,7 +62,20 @@ public class NotificationsSearchResultsController {
 
   @InitBinder(NOTIFICATION_SEARCH_CRITERIA)
   public void initNotificationCriteriaBinder(WebDataBinder binder) {
-    binder.setDisallowedFields("page", "size", "sort");
+    binder.setAllowedFields(
+        "originatesFromCase",
+        "primaryContactName",
+        "caseReference",
+        "clientSurname",
+        "providerCaseReference",
+        "feeEarnerId",
+        "assignedToUserId",
+        "includeClosed",
+        "notificationType",
+        "notificationFromDate",
+        "notificationToDate",
+        "loginId",
+        "userType");
   }
 
   /**

@@ -855,7 +855,7 @@ public class LookupServiceTest {
     final ClientFlowFormData clientFlowFormData = new ClientFlowFormData(ACTION_VIEW);
     final ClientFormDataBasicDetails basicDetails = new ClientFormDataBasicDetails();
     basicDetails.setCountryOfOrigin("SCG");
-    basicDetails.setCountryOfOriginDescription("Serbia and Montenegro");
+    basicDetails.updateCountryOfOriginDescription("Serbia and Montenegro");
     clientFlowFormData.setBasicDetails(basicDetails);
     clientFlowFormData.setContactDetails(new ClientFormDataContactDetails());
     clientFlowFormData.setMonitoringDetails(new ClientFormDataMonitoringDetails());

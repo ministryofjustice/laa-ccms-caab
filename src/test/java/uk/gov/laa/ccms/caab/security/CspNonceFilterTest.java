@@ -88,8 +88,11 @@ class CspNonceFilterTest {
             "base-uri 'self'",
             "form-action 'self'",
             "font-src 'self' data: https://opa.oraclecloud.com",
-            "report-uri /civil/csp/report")
+            "report-uri /civil/csp/report",
+            "report-to csp-endpoint")
         .doesNotContain("{nonce}", "*", "upgrade-insecure-requests");
+    assertThat(response.getHeader("Reporting-Endpoints"))
+        .isEqualTo("csp-endpoint=\"/civil/csp/report\"");
   }
 
   @Test
@@ -155,6 +158,7 @@ class CspNonceFilterTest {
     filter.doFilter(request, response, (servletRequest, servletResponse) -> {});
 
     assertThat(response.getHeader("Content-Security-Policy-Report-Only"))
-        .doesNotContain("report-uri");
+        .doesNotContain("report-uri", "report-to");
+    assertThat(response.getHeader("Reporting-Endpoints")).isNull();
   }
 }

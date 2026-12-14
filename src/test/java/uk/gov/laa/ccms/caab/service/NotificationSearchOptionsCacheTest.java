@@ -70,9 +70,8 @@ class NotificationSearchOptionsCacheTest {
   @Test
   void shouldRetryAfterAPartialFailure() {
     when(providerService.getFeeEarners(PROVIDER_ID))
-        .thenReturn(
-            Mono.error(new RuntimeException("Unavailable")),
-            Mono.just(List.of(new ContactDetail().id(1).name("Fee Earner"))));
+        .thenReturn(Mono.error(new RuntimeException("Unavailable")))
+        .thenReturn(Mono.just(List.of(new ContactDetail().id(1).name("Fee Earner"))));
     when(lookupService.getCommonValues(COMMON_VALUE_NOTIFICATION_TYPE))
         .thenReturn(Mono.just(notificationTypes()));
     when(userService.getUsers(PROVIDER_ID)).thenReturn(Mono.just(users()));
@@ -124,7 +123,9 @@ class NotificationSearchOptionsCacheTest {
     Sinks.One<List<ContactDetail>> staleProvider = Sinks.one();
     Sinks.One<List<ContactDetail>> currentProvider = Sinks.one();
     when(providerService.getFeeEarners(PROVIDER_ID))
-        .thenReturn(staleProvider.asMono(), currentProvider.asMono(), Mono.never());
+        .thenReturn(staleProvider.asMono())
+        .thenReturn(currentProvider.asMono())
+        .thenReturn(Mono.never());
     when(lookupService.getCommonValues(COMMON_VALUE_NOTIFICATION_TYPE))
         .thenReturn(Mono.just(notificationTypes()));
     when(userService.getUsers(PROVIDER_ID)).thenReturn(Mono.just(users()));

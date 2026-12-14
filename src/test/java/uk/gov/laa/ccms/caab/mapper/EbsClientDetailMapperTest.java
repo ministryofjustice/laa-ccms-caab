@@ -270,7 +270,7 @@ class EbsClientDetailMapperTest {
       ClientFormDataBasicDetails basicDetails) {
     basicDetails.setDateOfBirth(dateofBirth);
     basicDetails.setCountryOfOrigin(countryOfOrigin);
-    basicDetails.setCountryOfOriginDescription(countryOfOriginDescription);
+    basicDetails.updateCountryOfOriginDescription(countryOfOriginDescription);
     basicDetails.setGender(gender);
     basicDetails.setMaritalStatus(maritalStatus);
     basicDetails.setNationalInsuranceNumber(nationalInsuranceNumber);

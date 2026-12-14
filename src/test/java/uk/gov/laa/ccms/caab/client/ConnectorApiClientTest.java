@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
+import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
@@ -27,7 +28,7 @@ class ConnectorApiClientTest {
   @Mock private WebClient connectorApiWebClient;
   @Mock private WebClient.RequestBodyUriSpec requestBodyUriMock;
   @Mock private WebClient.RequestBodySpec requestBodyMock;
-  @Mock private WebClient.RequestHeadersSpec requestHeadersMock;
+  @Mock private WebClient.RequestHeadersSpec<?> requestHeadersMock;
   @Mock private WebClient.ResponseSpec responseMock;
 
   private ConnectorApiClient client() {
@@ -50,7 +51,8 @@ class ConnectorApiClientTest {
     when(connectorApiWebClient.post()).thenReturn(requestBodyUriMock);
     when(requestBodyUriMock.uri("/service-tds/puiAssessService")).thenReturn(requestBodyMock);
     when(requestBodyMock.contentType(MediaType.TEXT_PLAIN)).thenReturn(requestBodyMock);
-    when(requestBodyMock.bodyValue(any(String.class))).thenReturn(requestHeadersMock);
+    Mockito.<WebClient.RequestHeadersSpec<?>>when(requestBodyMock.bodyValue(any(String.class)))
+        .thenReturn(requestHeadersMock);
     when(requestHeadersMock.retrieve()).thenReturn(responseMock);
     when(responseMock.bodyToMono(OpaSessionJson.class)).thenReturn(Mono.just(assessed));
 
@@ -70,7 +72,8 @@ class ConnectorApiClientTest {
     when(connectorApiWebClient.post()).thenReturn(requestBodyUriMock);
     when(requestBodyUriMock.uri("/service-tds/puiAssessService")).thenReturn(requestBodyMock);
     when(requestBodyMock.contentType(MediaType.TEXT_PLAIN)).thenReturn(requestBodyMock);
-    when(requestBodyMock.bodyValue(any(String.class))).thenReturn(requestHeadersMock);
+    Mockito.<WebClient.RequestHeadersSpec<?>>when(requestBodyMock.bodyValue(any(String.class)))
+        .thenReturn(requestHeadersMock);
     when(requestHeadersMock.retrieve()).thenReturn(responseMock);
     when(responseMock.bodyToMono(OpaSessionJson.class))
         .thenReturn(Mono.error(new RuntimeException("connector down")));

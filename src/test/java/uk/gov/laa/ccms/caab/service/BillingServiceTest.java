@@ -271,7 +271,8 @@ class BillingServiceTest {
       when(ebsApiClient.getInvoiceAssessment(CASE_REF, 555L))
           .thenReturn(
               Mono.delay(Duration.ofSeconds(2))
-                  .map(ignored -> assessment(CASE_REF, 555L, List.of(global("100", "20")))),
+                  .map(ignored -> assessment(CASE_REF, 555L, List.of(global("100", "20")))))
+          .thenReturn(
               Mono.delay(Duration.ofSeconds(1))
                   .map(ignored -> assessment(CASE_REF, 555L, List.of(global("200", "40")))));
 

@@ -48,9 +48,7 @@ class CcmsOidcUserTest {
   void authoritiesAreUnmodifiable() {
     final CcmsOidcUser user = ccmsOidcUser(new SimpleGrantedAuthority("VCA"));
 
-    assertThrows(
-        UnsupportedOperationException.class,
-        () -> ((Set<GrantedAuthority>) user.getAuthorities()).clear());
+    assertThrows(UnsupportedOperationException.class, () -> user.getAuthorities().clear());
   }
 
   @Test

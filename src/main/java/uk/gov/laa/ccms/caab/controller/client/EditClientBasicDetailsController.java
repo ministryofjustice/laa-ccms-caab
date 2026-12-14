@@ -103,7 +103,7 @@ public class EditClientBasicDetailsController {
         && !StringUtils.hasText(submitted.getCountryOfOriginDescription())
         && StringUtils.hasText(stored.getCountryOfOrigin())
         && stored.getCountryOfOrigin().equals(submitted.getCountryOfOrigin())) {
-      submitted.setCountryOfOriginDescription(stored.getCountryOfOriginDescription());
+      submitted.updateCountryOfOriginDescription(stored.getCountryOfOriginDescription());
     }
   }
 
