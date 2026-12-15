@@ -29,6 +29,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.springframework.beans.MutablePropertyValues;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.security.core.Authentication;
@@ -42,6 +43,7 @@ import org.springframework.security.web.context.HttpSessionSecurityContextReposi
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 import org.springframework.ui.Model;
+import org.springframework.web.bind.WebDataBinder;
 import org.springframework.web.method.HandlerMethod;
 import org.springframework.web.servlet.HandlerMapping;
 import reactor.core.publisher.Mono;
@@ -92,6 +94,17 @@ class OidcPrincipalControllerAdviceTest {
   @AfterEach
   public void tearDown() {
     ProviderContext.clear();
+  }
+
+  @Test
+  void userDetailsCannotBeOverwrittenByRequestBinding() {
+    UserDetail user = new UserDetail().provider(new BaseProvider().id(12345));
+    WebDataBinder binder = new WebDataBinder(user, "user");
+
+    advice.disallowUserDetailsBinding(binder);
+    binder.bind(new MutablePropertyValues(Map.of("provider.id", "999999")));
+
+    assertThat(user.getProvider().getId()).isEqualTo(12345);
   }
 
   @Nested
