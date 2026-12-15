@@ -171,16 +171,24 @@ class PrivilegeTemplateRenderTest {
 
   @Test
   void headerShowsAccountDetailsBesideSignOutAndServiceNameBeforeNavigation() {
-    final String html = renderHome("YCA");
+    final String html = renderHome("YCA", "NOT");
 
     assertThat(html)
+        .contains(
+            ">Legal Aid Agency</a>",
+            "aria-label=\"Service information\"",
+            "aria-label=\"Menu\"",
+            ">Menu</button>",
+            ">Cases and applications</strong>",
+            ">Actions and notifications</a>",
+            ">Help</a>")
         .containsPattern(
             "(?s)<nav [^>]*aria-label=\"Account navigation\"[^>]*>.*?"
                 + "Logged in as:.*?>user</span>.*?On behalf of:.*?>Test Provider</span>.*?"
                 + "href=\"/logout\">Sign out</a>\\s*</li>\\s*</ul>\\s*</nav>")
         .containsPattern(
             "(?s)class=\"govuk-service-navigation__service-name\">\\s*"
-                + "<a [^>]*href=\"/home\" aria-current=\"page\">"
+                + "<a [^>]*href=\"/home\"\\s+aria-current=\"page\">"
                 + "Client and Cost Management System</a>\\s*</span>\\s*<nav")
         .doesNotContainPattern("(?s)<a\\b[^>]*>\\s*Home\\s*</a>")
         .doesNotContain("switch-provider-link", "class=\"govuk-phase-banner");
