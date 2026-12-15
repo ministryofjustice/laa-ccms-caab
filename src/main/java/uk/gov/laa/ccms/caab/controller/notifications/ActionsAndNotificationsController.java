@@ -820,6 +820,8 @@ public class ActionsAndNotificationsController {
 
     NotificationAttachmentDetail notificationAttachmentDetail =
         notificationAttachmentMapper.toNotificationAttachmentDetail(attachmentUploadFormData);
+    notificationAttachmentDetail.setNotificationReference(notificationId);
+    notificationAttachmentDetail.setProviderId(String.valueOf(user.getProvider().getId()));
 
     if (attachmentId != null) {
       if (!attachmentId.equals(notificationAttachmentDetail.getId())) {
@@ -833,9 +835,7 @@ public class ActionsAndNotificationsController {
       }
       Long attachmentNumber = getNextAttachmentNumber(notification, user.getProvider().getId());
       notificationAttachmentDetail.setStatus(STATUS_READY_TO_SUBMIT);
-      notificationAttachmentDetail.setNotificationReference(notificationId);
       notificationAttachmentDetail.setNumber(attachmentNumber);
-      notificationAttachmentDetail.setProviderId(String.valueOf(user.getProvider().getId()));
       notificationService.addDraftNotificationAttachment(
           notificationAttachmentDetail, user.getLoginId());
     }
