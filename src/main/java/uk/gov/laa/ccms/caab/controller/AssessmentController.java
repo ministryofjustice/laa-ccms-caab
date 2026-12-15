@@ -696,12 +696,21 @@ public class AssessmentController {
     } catch (CaabApplicationException exception) {
       throw new AccessDeniedException("Invalid assessment confirmation token", exception);
     }
+    final Long rulebaseId = contextToken == null ? null : contextToken.getRulebaseId();
+    if (rulebaseId == null) {
+      throw new AccessDeniedException("Invalid assessment rulebase");
+    }
+    final AssessmentRulebase assessmentRulebase = AssessmentRulebase.findById(rulebaseId);
+    if (assessmentRulebase == null) {
+      throw new AccessDeniedException("Invalid assessment rulebase");
+    }
     if (contextToken == null
         || user == null
         || user.getProvider() == null
         || user.getProvider().getId() == null
         || activeCase == null
-        || (activeCase.getProviderId() != null
+        || (!assessmentRulebase.isFinancialAssessment()
+            && activeCase.getProviderId() != null
             && !user.getProvider().getId().equals(activeCase.getProviderId()))
         || !StringUtils.hasText(activeCase.getCaseReferenceNumber())
         || !StringUtils.hasText(contextToken.getProviderId())
@@ -711,18 +720,9 @@ public class AssessmentController {
       throw new AccessDeniedException(
           "Assessment token does not match the current provider and case");
     }
-    final Long rulebaseId = contextToken.getRulebaseId();
-    if (rulebaseId == null) {
-      throw new AccessDeniedException("Invalid assessment rulebase");
-    }
     final String providerId = String.valueOf(user.getProvider().getId());
     final String caseReferenceNumber = activeCase.getCaseReferenceNumber();
 
-    // get the rulebase from the token
-    final AssessmentRulebase assessmentRulebase = AssessmentRulebase.findById(rulebaseId);
-    if (assessmentRulebase == null) {
-      throw new AccessDeniedException("Invalid assessment rulebase");
-    }
     if (!isCurrentAssessmentLaunch(
         session, assessmentRulebase, caseReferenceNumber, contextToken.getEzgovId())) {
       throw new AccessDeniedException(
