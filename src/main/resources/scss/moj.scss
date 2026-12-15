@@ -16,3 +16,23 @@
 @use "moj/components/page-header-actions/page-header-actions" as *;
 @use "moj/components/scrollable-pane/scrollable-pane" as *;
 @use "component/outcome-summary";
+
+.js-enabled .moj-header.js-inline .moj-header__account {
+  // Override MoJ's 32ch cap so the account details can use the remaining space.
+  max-width: 100%;
+}
+
+.moj-header__account-list {
+  align-items: center;
+}
+
+.ccms-account-details {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+
+.ccms-account-value {
+  grid-column: 2;
+  justify-self: start;
+}
