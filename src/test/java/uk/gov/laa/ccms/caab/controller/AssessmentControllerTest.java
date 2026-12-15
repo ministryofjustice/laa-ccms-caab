@@ -947,6 +947,50 @@ public class AssessmentControllerTest {
             eq(activeCase.getCaseReferenceNumber()));
   }
 
+  @Test
+  void financialConfirmationAllowsTheActingProviderToDifferFromTheCaseOwner() throws Exception {
+    final ContextToken contextToken = new ContextToken();
+    contextToken.setRulebaseId(3L);
+    contextToken.setProviderId(String.valueOf(billUser.getProvider().getId()));
+    contextToken.setCaseId(activeCase.getCaseReferenceNumber());
+    contextToken.setEzgovId("billing-launch");
+
+    when(contextSecurityUtil.createContextToken(anyString())).thenReturn(contextToken);
+    when(lookupService.getAssessmentSummaryAttributes(anyString()))
+        .thenReturn(Mono.just(new AssessmentSummaryEntityLookupDetail()));
+    when(assessmentService.getAssessments(anyList(), anyString(), anyString()))
+        .thenReturn(
+            Mono.just(new AssessmentDetails().addContentItem(buildAssessmentDetail(new Date()))));
+    when(assessmentService.getAssessmentSummaryToDisplay(any(), any(), any()))
+        .thenReturn(new ArrayList<>());
+
+    final ActiveCase caseOwnedByAnotherProvider =
+        ActiveCase.builder()
+            .caseReferenceNumber(activeCase.getCaseReferenceNumber())
+            .providerId(billUser.getProvider().getId() + 1)
+            .build();
+
+    mockMvc
+        .perform(
+            get("/application/assessments/confirm")
+                .param("val", "token")
+                .header("Sec-Fetch-Mode", "cors")
+                .sessionAttr(USER_DETAILS, billUser)
+                .sessionAttr(ACTIVE_CASE, caseOwnedByAnotherProvider)
+                .sessionAttr(
+                    AssessmentController.assessmentLaunchKey(
+                        AssessmentRulebase.BILLING, activeCase.getCaseReferenceNumber()),
+                    "billing-launch"))
+        .andExpect(status().isOk())
+        .andExpect(view().name("application/assessments/assessment-confirm"));
+
+    verify(assessmentService)
+        .getAssessments(
+            anyList(),
+            eq(String.valueOf(billUser.getProvider().getId())),
+            eq(activeCase.getCaseReferenceNumber()));
+  }
+
   static Stream<Arguments> refusedConfirmations() {
     return Stream.of(
             "/application/assessments/confirm",
