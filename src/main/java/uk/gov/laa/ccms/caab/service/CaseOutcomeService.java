@@ -51,6 +51,7 @@ import uk.gov.laa.ccms.caab.model.ProceedingOutcomeDetail;
 import uk.gov.laa.ccms.caab.model.RecoveryRequest;
 import uk.gov.laa.ccms.caab.model.TimeRecoveryRequest;
 import uk.gov.laa.ccms.caab.model.sections.LiablePartiesDisplay;
+import uk.gov.laa.ccms.caab.util.OpponentUtil;
 import uk.gov.laa.ccms.data.model.CommonLookupValueDetail;
 
 /** Service class to handle Case Outcomes. */
@@ -191,7 +192,7 @@ public class CaseOutcomeService {
       final Integer opponentId) {
     final var party =
         requireAwardLiableParty(caseReference, providerId, awardPath, awardId, opponentId);
-    if (!OPPONENT_TYPE_ORGANISATION.equals(party.opponent().getType())) {
+    if (!OpponentUtil.isOrganisation(party.opponent())) {
       throw new CaabApplicationException("This organisation party cannot be edited");
     }
     return party;
@@ -386,8 +387,9 @@ public class CaseOutcomeService {
   }
 
   /**
-   * Checks whether another organisation linked to the award is the same shared organisation or has
-   * the same name, ignoring case and extra whitespace.
+   * Checks whether another organisation linked to the award is the same organisation, by party id
+   * (or EBS id, which holds the party id for shared organisations), or has the same name, ignoring
+   * case and extra whitespace.
    *
    * @param caseReference the case reference number
    * @param providerId the provider owning the case
@@ -407,14 +409,14 @@ public class CaseOutcomeService {
     final String partyId = organisation.getPartyId();
     final String name = normaliseName(organisation.getOrganisationName());
     return getAwardLiableParties(caseReference, providerId, awardPath, awardId).stream()
-        .filter(opponent -> OPPONENT_TYPE_ORGANISATION.equalsIgnoreCase(opponent.getType()))
+        .filter(OpponentUtil::isOrganisation)
         .filter(opponent -> !Objects.equals(opponent.getId(), excludeOpponentId))
         .anyMatch(
             opponent ->
                 (StringUtils.hasText(partyId)
-                        && Boolean.TRUE.equals(opponent.getSharedInd())
                         && (partyId.equals(opponent.getPartyId())
-                            || partyId.equals(opponent.getEbsId())))
+                            || Boolean.TRUE.equals(opponent.getSharedInd())
+                                && partyId.equals(opponent.getEbsId())))
                     || (!name.isEmpty()
                         && name.equals(normaliseName(opponent.getOrganisationName()))));
   }

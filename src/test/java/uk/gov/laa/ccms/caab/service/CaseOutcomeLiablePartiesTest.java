@@ -304,15 +304,17 @@ class CaseOutcomeLiablePartiesTest {
     "ORGANISATION,true,ORG-1,,Other,,true",
     "Organisation,true,,ORG-1,Other,,true",
     "Organisation,false,ORG-1,,Other,,false",
+    "Organisation,false,12345,ORG-1,Other,,true",
+    "Organisation,,12345,ORG-1,Other,,true",
     "Individual,true,ORG-1,,Acme Ltd,,false",
     "Organisation,true,ORG-2,,Other,,false",
     "Organisation,false,AWARDLP1,,'  ACME   ltd ',,true",
     "Organisation,false,AWARDLP1,,Acme Ltd,11,false",
     "Organisation,false,AWARDLP1,,Acme,,false"
   })
-  void detectsOrganisationsAlreadyLinkedToTheAwardBySharedPartyOrName(
+  void detectsOrganisationsAlreadyLinkedToTheAwardByPartyIdOrName(
       String type,
-      boolean shared,
+      Boolean shared,
       String ebsId,
       String partyId,
       String name,
@@ -365,14 +367,15 @@ class CaseOutcomeLiablePartiesTest {
 
   @ParameterizedTest
   @CsvSource({
-    "AWARDLP1,false,true",
-    "awardlp1,false,true",
-    "AWARDLP1,true,false",
-    "12345,false,false"
+    "Organisation,AWARDLP1,false,true",
+    "Organisation,awardlp1,false,true",
+    "Organisation,AWARDLP1,true,false",
+    "Organisation,12345,false,false",
+    "ORGANISATION,12345,false,false"
   })
   void loadsAnAwardOrganisationMarkingOnlyAwardCreatedOnesEditable(
-      String ebsId, boolean shared, boolean editable) {
-    final var opponent = awardOrganisation().ebsId(ebsId).sharedInd(shared);
+      String type, String ebsId, boolean shared, boolean editable) {
+    final var opponent = awardOrganisation().type(type).ebsId(ebsId).sharedInd(shared);
     stubEditableIndividual("land", opponent);
     when(lookupService.getCommonValue(
             uk.gov.laa.ccms.caab.constants.CommonValueConstants.COMMON_VALUE_ORGANISATION_TYPES,
