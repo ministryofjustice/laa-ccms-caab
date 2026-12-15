@@ -1,7 +1,7 @@
-# Independent production route/function policy inventory. Every new mapping requires review.
+# Production route/function policy loaded by SecurityConfiguration. Every new mapping requires review.
 # GET entries also specify implicit HEAD access. + means all; | separates alternatives.
-# AUTHENTICATED flows preserve deliberately function-unrestricted access pending the ADR.
-# Expectations are not obtained from SecurityConfiguration.
+# AUTHENTICATED marks deliberate signed-in-only flows without a function requirement.
+# SecurityConfiguration wires this policy but does not duplicate its route rules.
 GET (context-root) => AUTHENTICATED
 GET / => AUTHENTICATED
 GET /allocate-cost-limit => VC

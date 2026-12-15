@@ -57,11 +57,13 @@ class UserFunctionAuthorisationTest {
 
     @Bean
     SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
+      RoutePolicyRegistry routePolicyRegistry = RoutePolicyRegistry.load();
       return http.authorizeHttpRequests(
               routeRules -> {
                 SecurityConfiguration.authorisePublicRoutes(routeRules);
-                SecurityConfiguration.authoriseUserFunctions(routeRules);
-                SecurityConfiguration.authoriseAuthenticatedRoutes(routeRules);
+                routeRules
+                    .requestMatchers(routePolicyRegistry::contains)
+                    .access(routePolicyRegistry);
                 routeRules.anyRequest().denyAll();
               })
           .csrf(csrf -> csrf.ignoringRequestMatchers("/csp/report"))
@@ -270,7 +272,7 @@ class UserFunctionAuthorisationTest {
             UserRole.VIEW_CASE_DETAILS,
             UserRole.VIEW_CASE_BILL),
         route(
-            "GET",
+            "POST",
             "/case/billing/bill/copy",
             UserRole.CREATE_BILL,
             UserRole.VIEW_CASE_DETAILS,
