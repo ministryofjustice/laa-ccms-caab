@@ -165,11 +165,15 @@ scripts/feature-slot list
 scripts/feature-slot claim CCMS-1234
 ```
 
-Use `feature-test/<slot>/<ticket>` for the UI branch, for example
-`feature-test/ccmsfeat2/CCMS-1234`. The push builds and publishes the image but
-does not deploy it automatically. After all changed application repositories
-have published images, run **Deploy feature slot** in the Helm charts
-repository or use `scripts/feature-slot deploy`.
+Keep the normal ticket or PR branch. When deployment testing is needed, run
+**Deploy feature** manually in this repository with the exact source ref/SHA,
+slot and ticket, or let the Helm repository's `scripts/feature-slot deploy`
+command dispatch it for you. The workflow builds and publishes an exact image
+tag without renaming the source branch or updating a shared Helm branch.
+
+After all changed application repositories have published images, the Helm
+workflow deploys the complete image map. This decision can be made at any point
+after implementation starts.
 
 This keeps each session's UI, APIs, route and OIDC mock on separate Helm
 releases. The shared test backends and case data are not isolated; testing
