@@ -1413,6 +1413,8 @@ class ActionsAndNotificationsControllerTest {
           new NotificationAttachmentUploadFormData();
       attachmentUploadFormData.setSendBy(SendBy.POSTAL);
       attachmentUploadFormData.setDocumentId(123);
+      attachmentUploadFormData.setProviderId(999999);
+      attachmentUploadFormData.setNotificationReference("tampered-notification");
 
       NotificationAttachmentDetail notificationAttachment = new NotificationAttachmentDetail();
       notificationAttachment.setId(123);
@@ -1447,6 +1449,9 @@ class ActionsAndNotificationsControllerTest {
           .hasStatus3xxRedirection()
           .hasRedirectedUrl("/notifications/234/provide-documents-or-evidence");
 
+      assertThat(notificationAttachment.getProviderId())
+          .isEqualTo(String.valueOf(userDetails.getProvider().getId()));
+      assertThat(notificationAttachment.getNotificationReference()).isEqualTo("234");
       verify(notificationService)
           .updateDraftNotificationAttachment(notificationAttachment, userDetails.getLoginId());
     }
