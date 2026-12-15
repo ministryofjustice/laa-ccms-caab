@@ -22,6 +22,33 @@ class ClientSearchCriteriaTest {
     clientSearchCriteria = new ClientSearchCriteria();
   }
 
+  @ParameterizedTest
+  @CsvSource(
+      value = {
+        "1, AB123456C, AB123456C, null, true",
+        "1, ab 12 34 56 c, AB123456C, null, true",
+        "1, AB123456C, CD123654E, null, false",
+        "1, AB123456C, null, null, false",
+        "2, HO123456, null, ho123456, true",
+        "2, HO123456, AB123456C, HO999999, false",
+        "3, 300000000001, AB123456C, HO123456, null",
+        "null, null, AB123456C, HO123456, null"
+      },
+      nullValues = "null")
+  void matchesUniqueIdentifierFlagsTheSearchedIdentifier(
+      Integer type,
+      String searched,
+      String nationalInsuranceNumber,
+      String homeOfficeReference,
+      Boolean expected) {
+    clientSearchCriteria.setUniqueIdentifierType(type);
+    clientSearchCriteria.setUniqueIdentifierValue(searched);
+
+    assertEquals(
+        expected,
+        clientSearchCriteria.matchesUniqueIdentifier(nationalInsuranceNumber, homeOfficeReference));
+  }
+
   @Test
   void testGetDateOfBirth() {
     // Set the date components
