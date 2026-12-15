@@ -14,7 +14,7 @@
    *
    * {@link https://github.com/ministryofjustice/moj-frontend/releases}
    */
-  const version = '12.0.1';
+  const version = '13.0.0';
 
   /**
    * GOV.UK Frontend helpers
@@ -2663,6 +2663,34 @@
     }
   });
 
+  class MOJHeader extends govukFrontend.Component {
+    /**
+     * @param {Element | null} $root - HTML element to use for the header
+     */
+    constructor($root) {
+      super($root);
+      const $wrapReference = this.$root.querySelector('.js-moj-header__wrap-reference');
+      const $wrapItems = this.$root.querySelectorAll('.js-moj-header__wrap-item');
+      if (!$wrapReference || !$wrapItems.length) return;
+      const updateWrappedState = () => {
+        const referenceBottom = $wrapReference.getBoundingClientRect().bottom;
+        const isWrapped = Array.from($wrapItems).some($item => $item.getBoundingClientRect().top >= referenceBottom);
+        this.$root.classList.toggle('js-stacked', isWrapped);
+        this.$root.classList.toggle('js-inline', !isWrapped);
+      };
+      const resizeObserver = new ResizeObserver(updateWrappedState);
+      resizeObserver.observe(this.$root);
+      resizeObserver.observe($wrapReference);
+      $wrapItems.forEach($item => resizeObserver.observe($item));
+      updateWrappedState();
+    }
+
+    /**
+     * Name for the component used when initialising using data-module attributes.
+     */
+  }
+  MOJHeader.moduleName = 'moj-header';
+
   /* eslint-disable @typescript-eslint/no-empty-function */
 
 
@@ -3802,7 +3830,7 @@
    * @param {Config | Element | Document | null} [scopeOrConfig]
    */
   function initAll(scopeOrConfig) {
-    for (const Component of [AddAnother, Alert, ButtonMenu, DatePicker, MultiSelect, PasswordReveal, PdsHeader, RichTextEditor, SearchToggle, SortableTable]) {
+    for (const Component of [AddAnother, Alert, ButtonMenu, DatePicker, MOJHeader, MultiSelect, PasswordReveal, PdsHeader, RichTextEditor, SearchToggle, SortableTable]) {
       govukFrontend.createAll(Component, undefined, scopeOrConfig);
     }
   }
@@ -3824,6 +3852,7 @@
   exports.DatePicker = DatePicker;
   exports.FilterToggleButton = FilterToggleButton;
   exports.FormValidator = FormValidator;
+  exports.MOJHeader = MOJHeader;
   exports.MultiFileUpload = MultiFileUpload;
   exports.MultiSelect = MultiSelect;
   exports.PasswordReveal = PasswordReveal;

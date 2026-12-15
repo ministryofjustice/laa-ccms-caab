@@ -1,10 +1,12 @@
 const gulp = require("gulp");
 const {parallel} = require("gulp");
-const sass = require("gulp-sass")(require("sass"));
+const dartSass = require("sass");
+const sass = require("gulp-sass")(dartSass);
 const plumber = require('gulp-plumber');
 const autoprefixer
     = require('gulp-autoprefixer').default || require('gulp-autoprefixer');
 const sassOptions = {
+  importers: [new dartSass.NodePackageImporter(__dirname)],
   loadPaths: [
     ".",
     "./node_modules",
