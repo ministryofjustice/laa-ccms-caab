@@ -904,9 +904,9 @@ public class ProviderRequestsController {
               .doOnNext(commonValues -> model.addAttribute(lookup.getCode(), commonValues))
               .then();
       listOfMonos.add(mono);
-
-      Mono.when(listOfMonos).block();
     }
+
+    Mono.when(listOfMonos).block();
   }
 
   /**
