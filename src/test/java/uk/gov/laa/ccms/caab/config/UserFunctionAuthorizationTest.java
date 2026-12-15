@@ -57,10 +57,13 @@ class UserFunctionAuthorizationTest {
 
     @Bean
     SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
+      RoutePolicyRegistry routePolicyRegistry = RoutePolicyRegistry.load();
       return http.authorizeHttpRequests(
               authorize -> {
-                SecurityConfiguration.authorizeUserFunctions(authorize);
-                authorize.anyRequest().authenticated();
+                authorize
+                    .requestMatchers(routePolicyRegistry::contains)
+                    .access(routePolicyRegistry);
+                authorize.anyRequest().denyAll();
               })
           .exceptionHandling(
               exceptions -> exceptions.accessDeniedHandler(new NotAuthorisedAccessDeniedHandler()))
@@ -272,7 +275,7 @@ class UserFunctionAuthorizationTest {
             UserRole.VIEW_CASE_DETAILS,
             UserRole.VIEW_CASE_BILL),
         route(
-            "GET",
+            "POST",
             "/case/billing/bill/copy",
             UserRole.CREATE_BILL,
             UserRole.VIEW_CASE_DETAILS,

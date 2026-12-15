@@ -37,7 +37,7 @@ import uk.gov.laa.ccms.caab.bean.metric.PuiMetricService;
 import uk.gov.laa.ccms.caab.security.CcmsUserIdentityResolver;
 import uk.gov.laa.ccms.caab.service.UserService;
 
-/** Independent, exhaustive expectations exercised through the production security filter chain. */
+/** Exhaustive route policy exercised through the production security filter chain. */
 @SpringJUnitWebConfig(SecurityEventsEndToEndTest.Config.class)
 @TestPropertySource(properties = "portal.logoutUrl=https://idp.example.test/logout")
 class RouteAuthorisationTest {
@@ -54,7 +54,7 @@ class RouteAuthorisationTest {
     mockMvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
   }
 
-  private record Route(UnrestrictedRoutesTest.Route mapping, String path) {
+  private record Route(ControllerRouteInventory.Route mapping, String path) {
     String key() {
       return mapping.key(path);
     }
@@ -62,8 +62,8 @@ class RouteAuthorisationTest {
 
   private static Map<String, List<Route>> routes() throws ClassNotFoundException {
     Map<String, List<Route>> routes = new LinkedHashMap<>();
-    for (var mapping : UnrestrictedRoutesTest.controllerRoutes()) {
-      for (String path : UnrestrictedRoutesTest.expand(mapping.path())) {
+    for (var mapping : ControllerRouteInventory.controllerRoutes()) {
+      for (String path : ControllerRouteInventory.expand(mapping.path())) {
         Route route = new Route(mapping, path);
         routes.computeIfAbsent(route.key(), unused -> new ArrayList<>()).add(route);
       }
@@ -71,7 +71,7 @@ class RouteAuthorisationTest {
     return routes;
   }
 
-  private static Map<String, String> expectations() throws IOException {
+  private static Map<String, String> policies() throws IOException {
     try (var stream = RouteAuthorisationTest.class.getResourceAsStream(MANIFEST)) {
       assertThat(stream).as(MANIFEST).isNotNull();
       Map<String, String> expectations = new LinkedHashMap<>();
@@ -104,15 +104,15 @@ class RouteAuthorisationTest {
   }
 
   @Test
-  void everyMappingHasAnIndependentExpectation() throws Exception {
-    assertInventory(routes().keySet(), expectations().keySet());
+  void everyMappingHasAnExplicitPolicy() throws Exception {
+    assertInventory(routes().keySet(), policies().keySet());
   }
 
   @Test
   void aNewRouteUnderAnAlreadyProtectedPrefixStillFailsTheInventory() throws Exception {
     Set<String> actual = new TreeSet<>(routes().keySet());
     actual.add("GET /case/new-sensitive-action");
-    assertThrows(AssertionError.class, () -> assertInventory(actual, expectations().keySet()));
+    assertThrows(AssertionError.class, () -> assertInventory(actual, policies().keySet()));
   }
 
   @ParameterizedTest
@@ -141,7 +141,7 @@ class RouteAuthorisationTest {
 
   static Stream<Arguments> routePolicies() throws Exception {
     Map<String, List<Route>> routes = routes();
-    Map<String, String> expected = expectations();
+    Map<String, String> expected = policies();
     assertInventory(routes.keySet(), expected.keySet());
     return expected.entrySet().stream()
         .flatMap(
