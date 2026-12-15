@@ -72,6 +72,7 @@ class SubmissionInProgressTemplateRenderTest {
 
     assertThat(html).doesNotContain("http-equiv=\"refresh\"");
     assertThat(html).contains("redirect: 'manual'");
+    assertThat(html).contains("role=\"main\" data-submission-in-progress");
   }
 
   private String render(final Map<String, Object> model) {

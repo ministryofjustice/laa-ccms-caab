@@ -27,7 +27,7 @@
 
     <div class="govuk-width-container">
 
-      <main class="govuk-main-wrapper" id="main-content" role="main">
+      <main class="govuk-main-wrapper" id="main-content" role="main" data-submission-in-progress>
         <h1 class="govuk-heading-l" th:text="#{submission.progress}"></h1>
         <p class="govuk-body-l"
            th:if="${submissionStatusUrl != null}"
@@ -56,6 +56,7 @@
   </script>
   <script th:nonce="${cspNonce}">
       // Polls without reloading, so assistive technology is not interrupted until the result is ready.
+      // The error page is served as 200, so anything other than this page is shown by reloading.
       (function () {
           var pollIntervalMs = 5000;
           function poll() {
@@ -63,9 +64,15 @@
                   .then(function (response) {
                       if (response.type === 'opaqueredirect' || !response.ok) {
                           window.location.reload();
-                      } else {
-                          setTimeout(poll, pollIntervalMs);
+                          return;
                       }
+                      return response.text().then(function (html) {
+                          if (html.indexOf('data-submission-in-progress') === -1) {
+                              window.location.reload();
+                          } else {
+                              setTimeout(poll, pollIntervalMs);
+                          }
+                      });
                   })
                   .catch(function () {
                       setTimeout(poll, pollIntervalMs);
