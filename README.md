@@ -153,6 +153,34 @@ readability):
 ## Contributing
 Follow the [contribution guide](./CONTRIBUTING.md) to make code changes.
 
+## Deploying to a concurrent feature slot
+
+Ticket work that needs browser or cross-service verification can run in a
+shared test-environment slot. Claim one of `ccmsfeat1` through `ccmsfeat6`
+before publishing a feature branch:
+
+```bash
+cd ../laa-ccms-caab-helm-charts
+scripts/feature-slot list
+scripts/feature-slot claim CCMS-1234
+```
+
+Keep the normal ticket or PR branch. When deployment testing is needed, run
+**Deploy feature** manually in this repository with the exact source ref/SHA,
+slot and ticket, or let the Helm repository's `scripts/feature-slot deploy`
+command dispatch it for you. The workflow builds and publishes an exact image
+tag without renaming the source branch or updating a shared Helm branch.
+
+After all changed application repositories have published images, the Helm
+workflow deploys the complete image map. This decision can be made at any point
+after implementation starts.
+
+This keeps each session's UI, APIs, route and OIDC mock on separate Helm
+releases. The shared test backends and case data are not isolated; testing
+framework runs must use the shared case feed. Release or extend the slot when
+the work is complete. Full operator instructions:
+[Feature Deployments](https://github.com/ministryofjustice/laa-ccms-caab-helm-charts#feature-deployments).
+
 ### Request correlation and verification
 
 `sessionID` is a generated opaque logging ID, never the authentication session cookie.
