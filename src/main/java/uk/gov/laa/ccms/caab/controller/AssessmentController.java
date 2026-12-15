@@ -723,6 +723,11 @@ public class AssessmentController {
     if (assessmentRulebase == null) {
       throw new AccessDeniedException("Invalid assessment rulebase");
     }
+    if (!isCurrentAssessmentLaunch(
+        session, assessmentRulebase, caseReferenceNumber, contextToken.getEzgovId())) {
+      throw new AccessDeniedException(
+          "Assessment token does not match the current assessment launch");
+    }
     requireConfirmFunctions(assessmentRulebase, contextToken, user, session);
 
     // get the assessment details mono
@@ -756,13 +761,8 @@ public class AssessmentController {
             .orElseThrow(
                 () -> new CaabApplicationException("Failed to retrieve assessment details"));
 
-    if (isCurrentAssessmentLaunch(
-        session, assessmentRulebase, caseReferenceNumber, contextToken.getEzgovId())) {
-      assessmentService.clearCheckpointAfterIncompleteSubmit(
-          assessmentRulebase,
-          assessment,
-          user != null ? user.getLoginId() : contextToken.getUserId());
-    }
+    assessmentService.clearCheckpointAfterIncompleteSubmit(
+        assessmentRulebase, assessment, user.getLoginId());
 
     final List<AssessmentSummaryEntityLookupValueDetail> parentSummaryLookups =
         assessmentDataMonos.getT2();

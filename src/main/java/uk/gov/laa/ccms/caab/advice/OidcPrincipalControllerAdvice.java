@@ -1,5 +1,7 @@
 package uk.gov.laa.ccms.caab.advice;
 
+import static uk.gov.laa.ccms.caab.constants.SessionConstants.USER_DETAILS;
+
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
 import java.util.Objects;
@@ -10,7 +12,9 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.core.oidc.user.OidcUser;
 import org.springframework.ui.Model;
+import org.springframework.web.bind.WebDataBinder;
 import org.springframework.web.bind.annotation.ControllerAdvice;
+import org.springframework.web.bind.annotation.InitBinder;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.method.HandlerMethod;
 import org.springframework.web.servlet.HandlerMapping;
@@ -35,6 +39,12 @@ public class OidcPrincipalControllerAdvice {
   private final UserService userService;
 
   private final SecurityEventLogger securityEventLogger;
+
+  /** Prevent request parameters from mutating the session-backed user model attribute. */
+  @InitBinder(USER_DETAILS)
+  void disallowUserDetailsBinding(WebDataBinder binder) {
+    binder.setAllowedFields("__request_binding_disabled__");
+  }
 
   /**
    * Adds the OIDC authenticated principal and user details to the model.
