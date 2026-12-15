@@ -117,16 +117,14 @@ public class ProviderController {
       return "redirect:/home";
     }
 
-    user.setProvider(newProvider);
-    ProviderContext.setFromUser(user);
     UserFunctionAuthorities.replace(authentication, user, reloadedUser, session);
     securityEventLogger.privilegesReloaded(user.getFunctions(), reloadedUser.getFunctions());
-    user.setFunctions(reloadedUser.getFunctions());
+    ProviderContext.setFromUser(reloadedUser);
     clearProviderSessionState(session);
     notificationSearchOptionsCache.clear();
     ApplicationEditorState.clearOpenApplication(session);
 
-    session.setAttribute(USER_DETAILS, user);
+    session.setAttribute(USER_DETAILS, reloadedUser);
 
     return "redirect:/home";
   }

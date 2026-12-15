@@ -196,6 +196,9 @@ public class ProviderControllerTest {
     assertEquals("67890", ProviderContext.getProviderId());
     assertEquals(providerFirm2, ((UserDetail) session.getAttribute("user")).getProvider());
     assertEquals(List.of("CA", "VC"), ((UserDetail) session.getAttribute("user")).getFunctions());
+    assertThat(session.getAttribute("user")).isNotSameAs(userDetails);
+    assertThat(userDetails.getProvider()).isSameAs(providerFirm1);
+    assertThat(userDetails.getFunctions()).isEmpty();
     verify(notificationSearchOptionsCache).clear();
     // The previous provider's application is not carried over to the new one.
     assertNull(session.getAttribute("activeCase"));
