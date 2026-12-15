@@ -157,17 +157,16 @@ public interface LiablePartiesDisplayMapper {
   }
 
   /**
-   * Checks whether a party is a non-shared, award-created individual. Organisations are not
-   * editable until an organisation edit journey exists.
+   * Checks whether a party has an edit link. Every organisation does, though only award-created
+   * ones are fully editable; individuals must be award-created and not shared.
    *
    * @param opponent the party whose edit link is being determined
-   * @return true for non-shared award-created individuals
+   * @return true for organisations and non-shared award-created individuals
    */
   @Named("awardPartyEditable")
   default boolean awardPartyEditable(final OpponentDetail opponent) {
-    return awardCreated(opponent)
-        && !OpponentUtil.isOrganisation(opponent)
-        && !Boolean.TRUE.equals(opponent.getSharedInd());
+    return OpponentUtil.isOrganisation(opponent)
+        || (awardCreated(opponent) && !Boolean.TRUE.equals(opponent.getSharedInd()));
   }
 
   /**

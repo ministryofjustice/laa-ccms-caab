@@ -26,6 +26,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import reactor.core.publisher.Mono;
 import uk.gov.laa.ccms.caab.bean.opponent.IndividualOpponentFormData;
 import uk.gov.laa.ccms.caab.bean.opponent.IndividualOpponentOtherDetailsFormData;
+import uk.gov.laa.ccms.caab.bean.opponent.OrganisationOpponentFormData;
 import uk.gov.laa.ccms.caab.client.CaabApiClient;
 import uk.gov.laa.ccms.caab.client.CaabApiClientException;
 import uk.gov.laa.ccms.caab.exception.CaabApplicationException;
@@ -42,6 +43,7 @@ import uk.gov.laa.ccms.caab.model.LiablePartyDetail;
 import uk.gov.laa.ccms.caab.model.OpponentDetail;
 import uk.gov.laa.ccms.caab.model.OtherAssetAwardDetail;
 import uk.gov.laa.ccms.caab.model.sections.LiablePartiesDisplay;
+import uk.gov.laa.ccms.data.model.CommonLookupValueDetail;
 
 @ExtendWith(MockitoExtension.class)
 class CaseOutcomeLiablePartiesTest {
@@ -299,14 +301,23 @@ class CaseOutcomeLiablePartiesTest {
 
   @ParameterizedTest
   @CsvSource({
-    "ORGANISATION,true,ORG-1,,true",
-    "Organisation,true,,ORG-1,true",
-    "Organisation,false,ORG-1,,false",
-    "Individual,true,ORG-1,,false",
-    "Organisation,true,ORG-2,,false"
+    "ORGANISATION,true,ORG-1,,Other,,true",
+    "Organisation,true,,ORG-1,Other,,true",
+    "Organisation,false,ORG-1,,Other,,false",
+    "Individual,true,ORG-1,,Acme Ltd,,false",
+    "Organisation,true,ORG-2,,Other,,false",
+    "Organisation,false,AWARDLP1,,'  ACME   ltd ',,true",
+    "Organisation,false,AWARDLP1,,Acme Ltd,11,false",
+    "Organisation,false,AWARDLP1,,Acme,,false"
   })
-  void detectsSharedOrganisationsAlreadyLinkedToTheAward(
-      String type, boolean shared, String ebsId, String partyId, boolean expected) {
+  void detectsOrganisationsAlreadyLinkedToTheAwardBySharedPartyOrName(
+      String type,
+      boolean shared,
+      String ebsId,
+      String partyId,
+      String name,
+      Integer excludeOpponentId,
+      boolean expected) {
     stubOutcome(linkedOutcome());
     when(caabApiClient.getAwardLiableParties(42, "LAND", 7))
         .thenReturn(
@@ -317,17 +328,166 @@ class CaseOutcomeLiablePartiesTest {
                         .type(type)
                         .sharedInd(shared)
                         .ebsId(ebsId)
-                        .partyId(partyId))));
+                        .partyId(partyId)
+                        .organisationName(name))));
+    final var organisation = new OrganisationOpponentFormData();
+    organisation.setPartyId("ORG-1");
+    organisation.setOrganisationName("Acme Ltd");
 
-    assertThat(service.hasSharedOrganisationLiableParty("300000001", 123, "land", 7, "ORG-1"))
+    assertThat(
+            service.hasDuplicateOrganisationLiableParty(
+                "300000001", 123, "land", 7, organisation, excludeOpponentId))
         .isEqualTo(expected);
   }
 
   @Test
-  void blankPartyIdIsNeverTreatedAsAlreadyLinked() {
-    assertThat(service.hasSharedOrganisationLiableParty("300000001", 123, "land", 7, " "))
+  void blankPartyIdAndNameAreNeverTreatedAsAlreadyLinked() {
+    stubOutcome(linkedOutcome());
+    when(caabApiClient.getAwardLiableParties(42, "LAND", 7))
+        .thenReturn(
+            Mono.just(
+                List.of(
+                    new OpponentDetail()
+                        .id(11)
+                        .type("Organisation")
+                        .sharedInd(true)
+                        .ebsId(" ")
+                        .organisationName(" "))));
+    final var organisation = new OrganisationOpponentFormData();
+    organisation.setPartyId(" ");
+    organisation.setOrganisationName(" ");
+
+    assertThat(
+            service.hasDuplicateOrganisationLiableParty(
+                "300000001", 123, "land", 7, organisation, null))
         .isFalse();
-    verifyNoInteractions(caabApiClient);
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "AWARDLP1,false,true",
+    "awardlp1,false,true",
+    "AWARDLP1,true,false",
+    "12345,false,false"
+  })
+  void loadsAnAwardOrganisationMarkingOnlyAwardCreatedOnesEditable(
+      String ebsId, boolean shared, boolean editable) {
+    final var opponent = awardOrganisation().ebsId(ebsId).sharedInd(shared);
+    stubEditableIndividual("land", opponent);
+    when(lookupService.getCommonValue(
+            uk.gov.laa.ccms.caab.constants.CommonValueConstants.COMMON_VALUE_ORGANISATION_TYPES,
+            "LA"))
+        .thenReturn(
+            Mono.just(Optional.of(new CommonLookupValueDetail().code("LA").description("Local"))));
+    when(lookupService.getCountry("GBR"))
+        .thenReturn(
+            Mono.just(Optional.of(new CommonLookupValueDetail().code("GBR").description("UK"))));
+
+    final var form = service.getOrganisationLiableParty("300000001", 123, "land", 7, 11);
+
+    assertThat(form.getId()).isEqualTo(11);
+    assertThat(form.getOrganisationName()).isEqualTo("Acme Ltd");
+    assertThat(form.getOrganisationTypeDisplayValue()).isEqualTo("Local");
+    assertThat(form.getCountryDisplayValue()).isEqualTo("UK");
+    assertThat(form.getAddressLine1()).isEqualTo("High Street");
+    assertThat(form.getEditable()).isEqualTo(editable);
+    assertThat(form.getShared()).isEqualTo(shared);
+  }
+
+  @Test
+  void organisationWithoutTypeOrAddressHasNoDisplayValuesOrLookups() {
+    final var opponent = awardOrganisation().organisationType(null).address(null);
+    stubEditableIndividual("land", opponent);
+
+    final var form = service.getOrganisationLiableParty("300000001", 123, "land", 7, 11);
+
+    assertThat(form.getOrganisationTypeDisplayValue()).isNull();
+    assertThat(form.getCountryDisplayValue()).isNull();
+    verifyNoInteractions(lookupService);
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"individual", "unrelated"})
+  void organisationEditLoadRejectsIndividualsAndUnrelatedOpponents(String kind) {
+    final var opponent = awardOrganisation();
+    switch (kind) {
+      case "individual" -> opponent.setType("Individual");
+      case "unrelated" -> opponent.setId(99);
+      default -> throw new IllegalArgumentException(kind);
+    }
+    stubEditableIndividual("land", opponent);
+
+    assertThatThrownBy(() -> service.getOrganisationLiableParty("300000001", 123, "land", 7, 11))
+        .isInstanceOf(CaabApplicationException.class);
+    verifyNoInteractions(lookupService);
+  }
+
+  @Test
+  void updatingAnAwardCreatedOrganisationReplacesItsEditableDetails() {
+    final var existing = awardOrganisation();
+    stubEditableIndividual("land", existing);
+    when(caabApiClient.updateAwardLiableParty(42, "LAND", 7, 11, "user1", existing))
+        .thenReturn(Mono.empty());
+    final var form = new OrganisationOpponentFormData();
+    form.setOrganisationName("Renamed Ltd");
+    form.setOrganisationType("CHARITY");
+    form.setRelationshipToCase("OPP");
+    form.setRelationshipToClient("OTHER");
+    form.setAddressLine1("New Street");
+    form.setPartyId("ORG-999");
+    form.setShared(true);
+
+    service.updateOrganisationLiableParty("300000001", 123, "land", 7, 11, "user1", form);
+
+    verify(caabApiClient).updateAwardLiableParty(42, "LAND", 7, 11, "user1", existing);
+    assertThat(existing.getOrganisationName()).isEqualTo("Renamed Ltd");
+    assertThat(existing.getOrganisationType()).isEqualTo("CHARITY");
+    assertThat(existing.getAddress().getAddressLine1()).isEqualTo("New Street");
+    assertThat(existing.getAddress().getCountry()).isNull();
+    assertThat(existing.getOtherInformation()).isNull();
+    assertThat(existing.getEbsId()).isEqualTo("AWARDLP1");
+    assertThat(existing.getSharedInd()).isFalse();
+    assertThat(existing.getId()).isEqualTo(11);
+  }
+
+  @ParameterizedTest
+  @CsvSource({"12345,false", "ORG-1,true"})
+  void updatingAnotherOrganisationOnlyChangesItsRelationships(String ebsId, boolean shared) {
+    final var existing = awardOrganisation().ebsId(ebsId).sharedInd(shared);
+    stubEditableIndividual("land", existing);
+    when(caabApiClient.updateAwardLiableParty(42, "LAND", 7, 11, "user1", existing))
+        .thenReturn(Mono.empty());
+    final var form = new OrganisationOpponentFormData();
+    form.setOrganisationName("Tampered");
+    form.setRelationshipToCase("OPP");
+    form.setRelationshipToClient("OTHER");
+    form.setOtherInformation("Updated");
+
+    service.updateOrganisationLiableParty("300000001", 123, "land", 7, 11, "user1", form);
+
+    verify(caabApiClient).updateAwardLiableParty(42, "LAND", 7, 11, "user1", existing);
+    assertThat(existing.getOrganisationName()).isEqualTo("Acme Ltd");
+    assertThat(existing.getAddress().getAddressLine1()).isEqualTo("High Street");
+    assertThat(existing.getRelationshipToCase()).isEqualTo("OPP");
+    assertThat(existing.getRelationshipToClient()).isEqualTo("OTHER");
+    assertThat(existing.getOtherInformation()).isEqualTo("Updated");
+  }
+
+  private OpponentDetail awardOrganisation() {
+    return new OpponentDetail()
+        .id(11)
+        .type("Organisation")
+        .ebsId("AWARDLP1")
+        .sharedInd(false)
+        .organisationName("Acme Ltd")
+        .organisationType("LA")
+        .relationshipToCase("OLD")
+        .relationshipToClient("OLD")
+        .otherInformation("Existing information")
+        .address(
+            new uk.gov.laa.ccms.caab.model.AddressDetail()
+                .addressLine1("High Street")
+                .country("GBR"));
   }
 
   @ParameterizedTest

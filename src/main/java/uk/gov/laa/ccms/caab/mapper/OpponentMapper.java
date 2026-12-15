@@ -166,6 +166,34 @@ public interface OpponentMapper {
   OpponentDetail toIndividualOpponent(IndividualOpponentFormData opponentFormData);
 
   /**
+   * Copies an organisation's user-editable details into an opponent, leaving its identity,
+   * ownership and sharing flags unchanged.
+   *
+   * @param formData the submitted organisation details, including values to clear
+   * @param opponent the opponent to update in place
+   */
+  @BeanMapping(ignoreByDefault = true)
+  @Mapping(target = "organisationName", source = "organisationName")
+  @Mapping(target = "organisationType", source = "organisationType")
+  @Mapping(target = "currentlyTrading", source = "currentlyTrading")
+  @Mapping(target = "relationshipToCase", source = "relationshipToCase")
+  @Mapping(target = "relationshipToClient", source = "relationshipToClient")
+  @Mapping(target = "contactNameRole", source = "contactNameRole")
+  @Mapping(target = "address.houseNameOrNumber", source = "houseNameOrNumber")
+  @Mapping(target = "address.addressLine1", source = "addressLine1")
+  @Mapping(target = "address.addressLine2", source = "addressLine2")
+  @Mapping(target = "address.city", source = "city")
+  @Mapping(target = "address.county", source = "county")
+  @Mapping(target = "address.country", source = "country")
+  @Mapping(target = "address.postcode", source = "postcode")
+  @Mapping(target = "telephoneWork", source = "telephoneWork")
+  @Mapping(target = "faxNumber", source = "faxNumber")
+  @Mapping(target = "emailAddress", source = "emailAddress")
+  @Mapping(target = "otherInformation", source = "otherInformation")
+  void updateOrganisationDetails(
+      OrganisationOpponentFormData formData, @MappingTarget OpponentDetail opponent);
+
+  /**
    * Copies other-details fields into an opponent without changing its contact details.
    *
    * @param formData the submitted other details, including values to clear
