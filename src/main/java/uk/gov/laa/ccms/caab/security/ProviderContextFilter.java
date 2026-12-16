@@ -9,6 +9,7 @@ import java.io.IOException;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
+import org.springframework.util.AntPathMatcher;
 import org.springframework.web.filter.OncePerRequestFilter;
 import org.springframework.web.util.WebUtils;
 import uk.gov.laa.ccms.caab.constants.SessionConstants;
@@ -22,6 +23,8 @@ import uk.gov.laa.ccms.data.model.UserDetail;
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE + 3)
 public class ProviderContextFilter extends OncePerRequestFilter {
+
+  private static final AntPathMatcher STATIC_PATH_MATCHER = new AntPathMatcher();
 
   @Override
   protected boolean shouldNotFilterAsyncDispatch() {
@@ -41,6 +44,11 @@ public class ProviderContextFilter extends OncePerRequestFilter {
       throws ServletException, IOException {
     final String previous = ProviderContext.getProviderId();
     try {
+      if (isStaticAssetRequest(request)) {
+        ProviderContext.clear();
+        filterChain.doFilter(request, response);
+        return;
+      }
       final HttpSession session = request.getSession(false);
       final Object sessionMutex = getSessionMutex(session);
       if (sessionMutex == null) {
@@ -80,6 +88,18 @@ public class ProviderContextFilter extends OncePerRequestFilter {
     } catch (final IllegalStateException invalidated) {
       return null;
     }
+  }
+
+  private static boolean isStaticAssetRequest(final HttpServletRequest request) {
+    String path = request.getRequestURI();
+    final String contextPath = request.getContextPath();
+    if (!contextPath.isEmpty() && path.startsWith(contextPath)) {
+      path = path.substring(contextPath.length());
+    }
+    return STATIC_PATH_MATCHER.match("/assets/**", path)
+        || STATIC_PATH_MATCHER.match("/ccms/**", path)
+        || STATIC_PATH_MATCHER.match("/govuk-dialect/**", path)
+        || STATIC_PATH_MATCHER.match("/favicon.ico", path);
   }
 
   private static UserDetail resolveSessionUser(final HttpSession session) {

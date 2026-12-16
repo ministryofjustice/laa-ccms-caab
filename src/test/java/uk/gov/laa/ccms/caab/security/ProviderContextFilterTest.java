@@ -144,6 +144,46 @@ class ProviderContextFilterTest {
   }
 
   @Test
+  void staticAssetRequestDoesNotWaitForSessionMutex() throws Exception {
+    final MockHttpSession session = new MockHttpSession();
+    session.setAttribute(
+        SessionConstants.USER_DETAILS, new UserDetail().provider(new BaseProvider().id(12345)));
+    CountDownLatch mutexHeld = new CountDownLatch(1);
+    CountDownLatch releaseMutex = new CountDownLatch(1);
+    AtomicInteger filterChainCalls = new AtomicInteger();
+
+    Thread holder =
+        new Thread(
+            () -> {
+              synchronized (WebUtils.getSessionMutex(session)) {
+                mutexHeld.countDown();
+                try {
+                  releaseMutex.await(5, TimeUnit.SECONDS);
+                } catch (InterruptedException e) {
+                  Thread.currentThread().interrupt();
+                }
+              }
+            });
+
+    holder.start();
+    assertTrue(mutexHeld.await(5, TimeUnit.SECONDS));
+    for (String path :
+        new String[] {
+          "/assets/application.css", "/ccms/widget.js", "/govuk-dialect/theme.css", "/favicon.ico"
+        }) {
+      final MockHttpServletRequest request = new MockHttpServletRequest("GET", path);
+      request.setSession(session);
+      filter.doFilter(
+          request, new MockHttpServletResponse(), (req, res) -> filterChainCalls.incrementAndGet());
+    }
+    releaseMutex.countDown();
+    holder.join(5_000);
+
+    assertEquals(4, filterChainCalls.get());
+    assertFalse(holder.isAlive());
+  }
+
+  @Test
   void rejectsAnAsyncDispatchFromAnEarlierProviderGeneration() throws Exception {
     final MockHttpSession session = new MockHttpSession();
     session.setAttribute(
