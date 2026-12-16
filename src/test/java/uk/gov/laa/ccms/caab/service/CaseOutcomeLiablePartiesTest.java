@@ -301,7 +301,7 @@ class CaseOutcomeLiablePartiesTest {
 
   @ParameterizedTest
   @CsvSource({
-    // Searched organisations are matched by party or shared EBS id only.
+    // Organisations from the search are matched by party or shared EBS id.
     "ORG-1,ORGANISATION,true,ORG-1,,Other,,true",
     "ORG-1,Organisation,true,,ORG-1,Other,,true",
     "ORG-1,Organisation,false,ORG-1,,Other,,false",
@@ -310,7 +310,9 @@ class CaseOutcomeLiablePartiesTest {
     "ORG-1,Individual,true,ORG-1,,Acme Ltd,,false",
     "ORG-1,Organisation,true,ORG-2,,Other,,false",
     "ORG-1,Organisation,true,ORG-2,ORG-2,Acme Ltd,,false",
-    // Organisations entered by the user are also matched by name.
+    "ORG-1,Organisation,true,ORG-2,,Acme Ltd,,false",
+    // Names are compared when either organisation was entered by the user.
+    "ORG-1,Organisation,false,AWARDLP1,,'  ACME   ltd ',,true",
     ",Organisation,false,AWARDLP1,,'  ACME   ltd ',,true",
     ",Organisation,true,ORG-2,ORG-2,Acme Ltd,,true",
     ",Organisation,false,AWARDLP1,,Acme Ltd,11,false",

@@ -388,9 +388,9 @@ public class CaseOutcomeService {
 
   /**
    * Checks whether another organisation linked to the award is the same organisation, by party id
-   * (or EBS id, which holds the party id for shared organisations). An organisation entered by the
-   * user has no party id, so it is also matched by name, ignoring case and extra whitespace;
-   * organisations from the search are not, as different organisations can share a name.
+   * (or EBS id, which holds the party id for shared organisations), or has the same name, ignoring
+   * case and extra whitespace. Names are not compared when both organisations come from the search,
+   * as different organisations, such as branches, can share a name.
    *
    * @param caseReference the case reference number
    * @param providerId the provider owning the case
@@ -418,9 +418,15 @@ public class CaseOutcomeService {
                         && (partyId.equals(opponent.getPartyId())
                             || (Boolean.TRUE.equals(opponent.getSharedInd())
                                 && partyId.equals(opponent.getEbsId()))))
-                    || (!StringUtils.hasText(partyId)
+                    || ((!StringUtils.hasText(partyId) || !isFromSearch(opponent))
                         && !name.isEmpty()
                         && name.equals(normaliseName(opponent.getOrganisationName()))));
+  }
+
+  /** Whether an organisation has an EBS party identity, rather than being entered by the user. */
+  private static boolean isFromSearch(final OpponentDetail opponent) {
+    return StringUtils.hasText(opponent.getPartyId())
+        || Boolean.TRUE.equals(opponent.getSharedInd());
   }
 
   /**
