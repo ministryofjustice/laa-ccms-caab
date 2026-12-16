@@ -13,6 +13,9 @@ public class ClientResultRowDisplay {
   private String surnameAtBirth;
   private String postalCode;
   private String clientReferenceNumber;
+  private String nationalInsuranceNumber;
+  private String homeOfficeReference;
+  private Boolean uniqueIdentifierMatched;
 
   /**
    * Retrieves the district portion of the client's postal code.

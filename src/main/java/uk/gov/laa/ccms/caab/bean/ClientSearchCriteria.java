@@ -1,5 +1,8 @@
 package uk.gov.laa.ccms.caab.bean;
 
+import static uk.gov.laa.ccms.caab.constants.UniqueIdentifierTypeConstants.UNIQUE_IDENTIFIER_HOME_OFFICE_REFERENCE;
+import static uk.gov.laa.ccms.caab.constants.UniqueIdentifierTypeConstants.UNIQUE_IDENTIFIER_NATIONAL_INSURANCE_NUMBER;
+
 import jakarta.validation.constraints.Size;
 import java.io.Serializable;
 import lombok.Data;
@@ -42,5 +45,40 @@ public class ClientSearchCriteria implements Serializable, Individual {
     } else {
       return null;
     }
+  }
+
+  /** The identifier type searched for, or null when no identifier value was entered. */
+  public Integer searchedUniqueIdentifierType() {
+    return normalise(uniqueIdentifierValue) == null ? null : uniqueIdentifierType;
+  }
+
+  /**
+   * Checks a client's identifiers against the NI number or Home Office reference searched for. As
+   * in old PUI, the identifier does not filter the search; it flags which results match it.
+   *
+   * @param nationalInsuranceNumber the client's national insurance number
+   * @param homeOfficeReference the client's Home Office reference
+   * @return whether the searched identifier matches, or null when neither was searched for
+   */
+  public Boolean matchesUniqueIdentifier(
+      String nationalInsuranceNumber, String homeOfficeReference) {
+    String searched = normalise(uniqueIdentifierValue);
+    if (searched == null) {
+      return null;
+    }
+    if (Integer.valueOf(UNIQUE_IDENTIFIER_NATIONAL_INSURANCE_NUMBER).equals(uniqueIdentifierType)) {
+      return searched.equals(normalise(nationalInsuranceNumber));
+    }
+    if (Integer.valueOf(UNIQUE_IDENTIFIER_HOME_OFFICE_REFERENCE).equals(uniqueIdentifierType)) {
+      return searched.equals(normalise(homeOfficeReference));
+    }
+    return null;
+  }
+
+  private static String normalise(String identifier) {
+    if (identifier == null || identifier.isBlank()) {
+      return null;
+    }
+    return identifier.replaceAll("\\s", "").toUpperCase();
   }
 }
