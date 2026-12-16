@@ -14,6 +14,7 @@ import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 import static uk.gov.laa.ccms.caab.constants.SessionConstants.ACTIVE_CASE;
 import static uk.gov.laa.ccms.caab.constants.SessionConstants.APPLICATION_ID;
+import static uk.gov.laa.ccms.caab.constants.SessionConstants.USER_DETAILS;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
@@ -274,7 +275,14 @@ class OidcPrincipalControllerAdviceTest {
       userDetails.setProvider(new BaseProvider().id(reloadedProvider));
       when(session.getAttribute("user")).thenReturn(sessionUser);
       when(session.getAttributeNames())
-          .thenReturn(Collections.enumeration(List.of(ACTIVE_CASE, APPLICATION_ID, "user")));
+          .thenReturn(
+              Collections.enumeration(
+                  List.of(
+                      ACTIVE_CASE,
+                      APPLICATION_ID,
+                      "notificationSearchCriteria",
+                      "org.springframework.web.servlet.FlashMapManager.FLASH_MAPS",
+                      USER_DETAILS)));
       HandlerMethod handler = mock(HandlerMethod.class);
       when(request.getAttribute(HandlerMapping.BEST_MATCHING_HANDLER_ATTRIBUTE))
           .thenReturn(handler);
@@ -285,6 +293,9 @@ class OidcPrincipalControllerAdviceTest {
 
         verify(session, times(cleared ? 1 : 0)).removeAttribute(ACTIVE_CASE);
         verify(session, times(cleared ? 1 : 0)).removeAttribute(APPLICATION_ID);
+        verify(session, times(cleared ? 1 : 0)).removeAttribute("notificationSearchCriteria");
+        verify(session, times(cleared ? 1 : 0))
+            .removeAttribute("org.springframework.web.servlet.FlashMapManager.FLASH_MAPS");
         verify(session, never()).removeAttribute("user");
       } finally {
         SecurityContextHolder.clearContext();

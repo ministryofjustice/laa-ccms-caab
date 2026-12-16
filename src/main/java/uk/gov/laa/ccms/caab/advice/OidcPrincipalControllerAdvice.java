@@ -88,7 +88,7 @@ public class OidcPrincipalControllerAdvice {
           // Switched elsewhere (legacy PUI or EBS): nothing open under the old provider carries
           // over.
           if (!Objects.equals(providerId(previous), providerId(user))) {
-            ApplicationEditorState.clearOpenApplication(session);
+            ApplicationEditorState.clearOnProviderChange(session);
           }
         }
       }
