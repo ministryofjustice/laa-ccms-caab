@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.SessionAttribute;
+import org.springframework.web.util.WebUtils;
 import uk.gov.laa.ccms.caab.bean.provider.ProviderFirmFormData;
 import uk.gov.laa.ccms.caab.bean.validators.provider.ProviderFirmValidator;
 import uk.gov.laa.ccms.caab.exception.CaabApplicationException;
@@ -112,12 +113,14 @@ public class ProviderController {
       return "redirect:/home";
     }
 
-    UserFunctionAuthorities.replace(authentication, user, reloadedUser, session);
-    securityEventLogger.privilegesReloaded(user.getFunctions(), reloadedUser.getFunctions());
-    ProviderContext.setFromUser(reloadedUser);
-    ApplicationEditorState.clearOnProviderChange(session);
-    notificationSearchOptionsCache.clear();
-    session.setAttribute(USER_DETAILS, reloadedUser);
+    synchronized (WebUtils.getSessionMutex(session)) {
+      UserFunctionAuthorities.replace(authentication, user, reloadedUser, session);
+      securityEventLogger.privilegesReloaded(user.getFunctions(), reloadedUser.getFunctions());
+      ProviderContext.setFromUser(reloadedUser);
+      ApplicationEditorState.clearOnProviderChange(session);
+      notificationSearchOptionsCache.clear();
+      session.setAttribute(USER_DETAILS, reloadedUser);
+    }
 
     return "redirect:/home";
   }

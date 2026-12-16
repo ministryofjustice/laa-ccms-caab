@@ -22,6 +22,8 @@ import static uk.gov.laa.ccms.caab.constants.SessionConstants.CASE_SEARCH_RESULT
 import jakarta.servlet.http.HttpSession;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -34,12 +36,15 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.client.authentication.OAuth2AuthenticationToken;
 import org.springframework.security.oauth2.core.oidc.user.OidcUser;
+import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.web.WebAppConfiguration;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.ui.Model;
 import org.springframework.validation.BindingResult;
 import org.springframework.validation.Errors;
 import org.springframework.web.context.WebApplicationContext;
@@ -257,6 +262,80 @@ public class ProviderControllerTest {
     } finally {
       SecurityContextHolder.clearContext();
     }
+  }
+
+  @Test
+  void providerAndAuthoritiesBecomeVisibleAtomically() throws Exception {
+    String loginId = "testLoginId";
+    BaseProvider providerA = new BaseProvider().id(12345).name("providerFirm1");
+    BaseProvider providerB = new BaseProvider().id(67890).name("providerFirm2");
+    UserDetail oldUser =
+        new UserDetail()
+            .userId(1)
+            .userType("testUserType")
+            .loginId(loginId)
+            .firms(List.of(providerA, providerB))
+            .provider(providerA)
+            .functions(List.of("CA", "NOT"));
+    UserDetail reloaded =
+        new UserDetail().loginId(loginId).provider(providerB).functions(List.of("NOT", "VC"));
+    ProviderFirmFormData form = new ProviderFirmFormData();
+    form.setProviderFirmId(providerB.getId());
+    CcmsOidcUser principal =
+        new CcmsOidcUser(
+            mock(OidcUser.class),
+            loginId,
+            List.of(
+                new SimpleGrantedAuthority("group1"),
+                new SimpleGrantedAuthority("CA"),
+                new SimpleGrantedAuthority("NOT")));
+    OAuth2AuthenticationToken authentication =
+        new OAuth2AuthenticationToken(principal, principal.getAuthorities(), "silas-identity");
+    MockHttpSession session = new MockHttpSession();
+    session.setAttribute("user", oldUser);
+    AtomicReference<List<String>> observedAuthorities = new AtomicReference<>();
+    AtomicReference<Integer> observedProvider = new AtomicReference<>();
+    CountDownLatch readerStarted = new CountDownLatch(1);
+    CountDownLatch readerFinished = new CountDownLatch(1);
+
+    when(userService.updateUserOptions(providerB.getId(), loginId, "testUserType"))
+        .thenReturn(Mono.just(new ClientTransactionResponse()));
+    when(userService.getUserByLoginId(loginId)).thenReturn(Mono.just(reloaded));
+    doAnswer(
+            invocation -> {
+              Thread reader =
+                  new Thread(
+                      () -> {
+                        readerStarted.countDown();
+                        synchronized (WebUtils.getSessionMutex(session)) {
+                          UserDetail current = (UserDetail) session.getAttribute("user");
+                          SecurityContext context =
+                              (SecurityContext)
+                                  session.getAttribute(
+                                      HttpSessionSecurityContextRepository
+                                          .SPRING_SECURITY_CONTEXT_KEY);
+                          observedProvider.set(current.getProvider().getId());
+                          observedAuthorities.set(
+                              context.getAuthentication().getAuthorities().stream()
+                                  .map(GrantedAuthority::getAuthority)
+                                  .sorted()
+                                  .toList());
+                        }
+                        readerFinished.countDown();
+                      });
+              reader.start();
+              assertThat(readerStarted.await(5, TimeUnit.SECONDS)).isTrue();
+              return null;
+            })
+        .when(notificationSearchOptionsCache)
+        .clear();
+
+    providerController.switchProvider(
+        oldUser, form, mock(BindingResult.class), mock(Model.class), session, authentication);
+    assertThat(readerFinished.await(5, TimeUnit.SECONDS)).isTrue();
+
+    assertThat(observedProvider.get()).isEqualTo(providerB.getId());
+    assertThat(observedAuthorities.get()).containsExactlyInAnyOrder("group1", "NOT", "VC");
   }
 
   @Test
