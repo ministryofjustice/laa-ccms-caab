@@ -31,8 +31,12 @@ import static uk.gov.laa.ccms.caab.util.EbsModelUtils.buildUserDetail;
 
 import jakarta.servlet.http.HttpSession;
 import java.io.InputStream;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -579,6 +583,42 @@ class ProviderRequestsControllerTest {
 
     verify(lookupService).getCommonValues("testLookupType");
     verify(model).addAttribute("testCode", commonValues);
+  }
+
+  @Test
+  @DisplayName("Should fetch each lookup dropdown once however many LOV items there are")
+  void testPopulateProviderRequestDetailsLookupDropdowns_subscribesEachLookupOnce() {
+    final List<String> lookupTypes = List.of("typeA", "typeB", "typeC");
+    final Map<String, AtomicInteger> subscriptions = new HashMap<>();
+
+    final List<ProviderRequestDataLookupValueDetail> dataItems = new ArrayList<>();
+    for (final String lookupType : lookupTypes) {
+      final ProviderRequestDataLookupValueDetail item = new ProviderRequestDataLookupValueDetail();
+      item.setCode(lookupType + "Code");
+      item.setLovLookupType(lookupType);
+      item.setType("LOV");
+      dataItems.add(item);
+
+      final AtomicInteger count = new AtomicInteger();
+      subscriptions.put(lookupType, count);
+      when(lookupService.getCommonValues(lookupType))
+          .thenReturn(
+              Mono.fromCallable(
+                  () -> {
+                    count.incrementAndGet();
+                    return new CommonLookupDetail().content(List.of());
+                  }));
+    }
+
+    final ProviderRequestTypeLookupValueDetail providerRequestType =
+        new ProviderRequestTypeLookupValueDetail();
+    providerRequestType.setDataItems(dataItems);
+
+    providerRequestsController.populateProviderRequestDetailsLookupDropdowns(
+        model, providerRequestType);
+
+    subscriptions.forEach(
+        (lookupType, count) -> assertEquals(1, count.get(), lookupType + " subscriptions"));
   }
 
   @ParameterizedTest
