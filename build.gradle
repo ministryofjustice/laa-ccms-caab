@@ -109,7 +109,7 @@ dependencies {
     implementation 'org.mapstruct:mapstruct:1.6.3'
     annotationProcessor 'org.mapstruct:mapstruct-processor:1.6.3'
 
-    implementation 'org.apache.tika:tika-core:4.2.0'
+    implementation 'org.apache.tika:tika-core:4.3.0'
 
     // These were previously pulled in transitively via the SAML/opensaml stack; declared
     // explicitly now that SAML has been replaced by OIDC (see EvidenceService, CspReportController,
