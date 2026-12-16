@@ -104,7 +104,7 @@ class LiablePartiesTemplateRenderTest {
         .contains("href=\"/case/outcome-and-awards/land/7/liable-parties/individual/11/edit\"")
         .contains("href=\"/case/outcome-and-awards/land/7/liable-parties/101/remove\"")
         .contains("href=\"/case/outcome-and-awards/land/7/liable-parties/102/remove\"")
-        .contains("<span>Acme &amp; Co</span>")
+        .contains("href=\"/case/outcome-and-awards/land/7/liable-parties/organisation/12/edit\"")
         .contains("<span>Imported party</span>")
         .contains("<span>Shared individual</span>")
         .contains("<span>Party details unavailable</span>")
@@ -343,7 +343,7 @@ class LiablePartiesTemplateRenderTest {
                       true,
                       false),
                   new LiablePartyDisplay(
-                      102, 12, "Acme & Co", "Organisation", "Owner", "", false, true),
+                      102, 12, "Acme & Co", "Organisation", "Owner", "", true, true),
                   new LiablePartyDisplay(
                       103,
                       13,
