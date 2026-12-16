@@ -65,6 +65,16 @@ class SubmissionInProgressTemplateRenderTest {
     assertThat(html).contains("href=\"/amendments/submit-case/undertaking\"");
   }
 
+  @Test
+  void pollsInTheBackgroundInsteadOfRefreshingThePage() {
+    final String html =
+        render(Map.of("caseContext", CaseContext.APPLICATION, "submissionType", "client-create"));
+
+    assertThat(html).doesNotContain("http-equiv=\"refresh\"");
+    assertThat(html).contains("redirect: 'manual'");
+    assertThat(html).contains("role=\"main\" data-submission-in-progress");
+  }
+
   private String render(final Map<String, Object> model) {
     final MockServletContext servletContext = new MockServletContext();
     final JakartaServletWebApplication application =
