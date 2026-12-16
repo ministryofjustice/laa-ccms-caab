@@ -301,18 +301,24 @@ class CaseOutcomeLiablePartiesTest {
 
   @ParameterizedTest
   @CsvSource({
-    "ORGANISATION,true,ORG-1,,Other,,true",
-    "Organisation,true,,ORG-1,Other,,true",
-    "Organisation,false,ORG-1,,Other,,false",
-    "Organisation,false,12345,ORG-1,Other,,true",
-    "Organisation,,12345,ORG-1,Other,,true",
-    "Individual,true,ORG-1,,Acme Ltd,,false",
-    "Organisation,true,ORG-2,,Other,,false",
-    "Organisation,false,AWARDLP1,,'  ACME   ltd ',,true",
-    "Organisation,false,AWARDLP1,,Acme Ltd,11,false",
-    "Organisation,false,AWARDLP1,,Acme,,false"
+    // Searched organisations are matched by party or shared EBS id only.
+    "ORG-1,ORGANISATION,true,ORG-1,,Other,,true",
+    "ORG-1,Organisation,true,,ORG-1,Other,,true",
+    "ORG-1,Organisation,false,ORG-1,,Other,,false",
+    "ORG-1,Organisation,false,12345,ORG-1,Other,,true",
+    "ORG-1,Organisation,,12345,ORG-1,Other,,true",
+    "ORG-1,Individual,true,ORG-1,,Acme Ltd,,false",
+    "ORG-1,Organisation,true,ORG-2,,Other,,false",
+    "ORG-1,Organisation,true,ORG-2,ORG-2,Acme Ltd,,false",
+    // Organisations entered by the user are also matched by name.
+    ",Organisation,false,AWARDLP1,,'  ACME   ltd ',,true",
+    ",Organisation,true,ORG-2,ORG-2,Acme Ltd,,true",
+    ",Organisation,false,AWARDLP1,,Acme Ltd,11,false",
+    ",Organisation,false,AWARDLP1,,Acme,,false",
+    ",Individual,false,AWARDLP1,,Acme Ltd,,false"
   })
   void detectsOrganisationsAlreadyLinkedToTheAwardByPartyIdOrName(
+      String submittedPartyId,
       String type,
       Boolean shared,
       String ebsId,
@@ -333,7 +339,7 @@ class CaseOutcomeLiablePartiesTest {
                         .partyId(partyId)
                         .organisationName(name))));
     final var organisation = new OrganisationOpponentFormData();
-    organisation.setPartyId("ORG-1");
+    organisation.setPartyId(submittedPartyId);
     organisation.setOrganisationName("Acme Ltd");
 
     assertThat(
