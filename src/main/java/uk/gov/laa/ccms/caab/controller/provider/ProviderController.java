@@ -21,6 +21,7 @@ import uk.gov.laa.ccms.caab.bean.provider.ProviderFirmFormData;
 import uk.gov.laa.ccms.caab.bean.validators.provider.ProviderFirmValidator;
 import uk.gov.laa.ccms.caab.exception.CaabApplicationException;
 import uk.gov.laa.ccms.caab.security.ProviderContext;
+import uk.gov.laa.ccms.caab.security.ProviderSessionGeneration;
 import uk.gov.laa.ccms.caab.security.SecurityEventLogger;
 import uk.gov.laa.ccms.caab.security.UserFunctionAuthorities;
 import uk.gov.laa.ccms.caab.service.NotificationSearchOptionsCache;
@@ -117,6 +118,7 @@ public class ProviderController {
       UserFunctionAuthorities.replace(authentication, user, reloadedUser, session);
       securityEventLogger.privilegesReloaded(user.getFunctions(), reloadedUser.getFunctions());
       ProviderContext.setFromUser(reloadedUser);
+      ProviderSessionGeneration.advance(session);
       ApplicationEditorState.clearOnProviderChange(session);
       notificationSearchOptionsCache.clear();
       session.setAttribute(USER_DETAILS, reloadedUser);
