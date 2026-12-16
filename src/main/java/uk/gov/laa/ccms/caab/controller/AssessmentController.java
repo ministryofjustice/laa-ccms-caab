@@ -35,6 +35,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.SessionAttribute;
+import org.springframework.web.util.WebUtils;
 import reactor.core.publisher.Mono;
 import reactor.util.function.Tuple3;
 import uk.gov.laa.ccms.caab.assessment.model.AssessmentDetail;
@@ -315,8 +316,10 @@ public class AssessmentController {
 
     // Required for the connector
     final String ezgovId = UUID.randomUUID().toString();
-    session.setAttribute(
-        assessmentLaunchKey(assessmentRulebase, application.getCaseReferenceNumber()), ezgovId);
+    synchronized (WebUtils.getSessionMutex(session)) {
+      session.setAttribute(
+          assessmentLaunchKey(assessmentRulebase, application.getCaseReferenceNumber()), ezgovId);
+    }
 
     // start opa assessment. The standalone means reassessment (CCMS_MNA05) reuses the prior
     // assessment data, so it must not have the "do not reuse" attributes stripped (old PUI's
@@ -761,8 +764,15 @@ public class AssessmentController {
             .orElseThrow(
                 () -> new CaabApplicationException("Failed to retrieve assessment details"));
 
-    assessmentService.clearCheckpointAfterIncompleteSubmit(
-        assessmentRulebase, assessment, user.getLoginId());
+    synchronized (WebUtils.getSessionMutex(session)) {
+      if (!isCurrentAssessmentLaunch(
+          session, assessmentRulebase, caseReferenceNumber, contextToken.getEzgovId())) {
+        throw new AccessDeniedException(
+            "Assessment token is no longer the current assessment launch");
+      }
+      assessmentService.clearCheckpointAfterIncompleteSubmit(
+          assessmentRulebase, assessment, user.getLoginId());
+    }
 
     final List<AssessmentSummaryEntityLookupValueDetail> parentSummaryLookups =
         assessmentDataMonos.getT2();
