@@ -74,8 +74,13 @@ public class ClientSearchResultsController {
       Model model) {
     final List<String> criteriaFields = SearchCriteriaFields.populated(clientSearchCriteria);
     ClientDetails clientSearchResults;
+    ClientResultsDisplay resultsDisplay = null;
     try {
       clientSearchResults = clientService.getClients(clientSearchCriteria, page, size).block();
+      if (hasResults(clientSearchResults) && !tooManyResults(clientSearchResults)) {
+        resultsDisplay = resultDisplayMapper.toClientResultsDisplay(clientSearchResults);
+        flagUniqueIdentifierMatches(clientSearchCriteria, resultsDisplay, user);
+      }
     } catch (RuntimeException e) {
       securityEventLogger.searched(
           "CLIENT", criteriaFields, null, page, false, e.getClass().getSimpleName());
@@ -88,24 +93,23 @@ public class ClientSearchResultsController {
           "CLIENT", criteriaFields, clientSearchResults.getTotalElements(), page, true, null);
     }
 
-    if (clientSearchResults != null
-        && clientSearchResults.getContent() != null
-        && clientSearchResults.getTotalElements() > 0) {
-      if (clientSearchResults.getTotalElements() > searchConstants.getMaxSearchResultsClients()) {
-        return "application/application-client-search-too-many-results";
-      }
-      String currentUrl = request.getRequestURL().toString();
-      model.addAttribute("currentUrl", currentUrl);
-
-      ClientResultsDisplay resultsDisplay =
-          resultDisplayMapper.toClientResultsDisplay(clientSearchResults);
-      flagUniqueIdentifierMatches(clientSearchCriteria, resultsDisplay, user);
-      model.addAttribute(CLIENT_SEARCH_RESULTS, resultsDisplay);
-
-      return "application/application-client-search-results";
-    } else {
+    if (!hasResults(clientSearchResults)) {
       return "application/application-client-search-no-results";
     }
+    if (tooManyResults(clientSearchResults)) {
+      return "application/application-client-search-too-many-results";
+    }
+    model.addAttribute("currentUrl", request.getRequestURL().toString());
+    model.addAttribute(CLIENT_SEARCH_RESULTS, resultsDisplay);
+    return "application/application-client-search-results";
+  }
+
+  private static boolean hasResults(final ClientDetails results) {
+    return results != null && results.getContent() != null && results.getTotalElements() > 0;
+  }
+
+  private boolean tooManyResults(final ClientDetails results) {
+    return results.getTotalElements() > searchConstants.getMaxSearchResultsClients();
   }
 
   private void flagUniqueIdentifierMatches(
