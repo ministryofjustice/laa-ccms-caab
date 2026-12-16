@@ -195,8 +195,7 @@ class EditGeneralDetailsSectionControllerTest {
       verify(addressService, times(1)).updateAddressFormData(addressFormData, selectedAddress);
       verify(applicationService, never()).getCorrespondenceAddressFormData(anyString());
       assertNull(
-          ((AddressLookupFlowData<AddressFormData>)
-                  session.getAttribute(CORRESPONDENCE_ADDRESS_FLOW))
+          ((AddressLookupFlowData<?>) session.getAttribute(CORRESPONDENCE_ADDRESS_FLOW))
               .getSelectedAddress());
     }
 
@@ -230,8 +229,7 @@ class EditGeneralDetailsSectionControllerTest {
 
       verify(addressService, never()).updateAddressFormData(any(), any());
       assertNull(
-          ((AddressLookupFlowData<AddressFormData>)
-                  session.getAttribute(CORRESPONDENCE_ADDRESS_FLOW))
+          ((AddressLookupFlowData<?>) session.getAttribute(CORRESPONDENCE_ADDRESS_FLOW))
               .getSelectedAddress());
     }
 
@@ -645,12 +643,10 @@ class EditGeneralDetailsSectionControllerTest {
       verify(addressService, never()).filterAndUpdateAddressFormData(any(), any(), any());
       assertSame(
           selectedAddress,
-          ((AddressLookupFlowData<AddressFormData>)
-                  session.getAttribute(CORRESPONDENCE_ADDRESS_FLOW))
+          ((AddressLookupFlowData<?>) session.getAttribute(CORRESPONDENCE_ADDRESS_FLOW))
               .getSelectedAddress());
       assertNull(
-          ((AddressLookupFlowData<AddressFormData>)
-                  session.getAttribute(CORRESPONDENCE_ADDRESS_FLOW))
+          ((AddressLookupFlowData<?>) session.getAttribute(CORRESPONDENCE_ADDRESS_FLOW))
               .getSearchResults());
     }
 

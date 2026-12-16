@@ -254,7 +254,7 @@ class EvidenceServiceTest {
   }
 
   @Test
-  void registerDocument_deprecatedOverload_callsApiClientWithNullCaseReferenceNumber() {
+  void registerDocument_withoutCaseReferenceNumber_callsApiClientWithNullCaseReferenceNumber() {
     final String docId = "123";
 
     ArgumentCaptor<Document> documentArgumentCaptor = ArgumentCaptor.forClass(Document.class);
@@ -268,7 +268,7 @@ class EvidenceServiceTest {
 
     final Mono<String> resultMono =
         evidenceService.registerDocument(
-            documentType, fileExtension, documentDescription, null, userId, userType);
+            documentType, fileExtension, documentDescription, null, null, userId, userType);
 
     StepVerifier.create(resultMono).expectNext(docId).verifyComplete();
 

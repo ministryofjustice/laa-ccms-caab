@@ -1,5 +1,7 @@
 package uk.gov.laa.ccms.caab.util;
 
+import static uk.gov.laa.ccms.caab.constants.ApplicationConstants.APP_TYPE_EMERGENCY;
+import static uk.gov.laa.ccms.caab.constants.ApplicationConstants.APP_TYPE_EMERGENCY_DEVOLVED_POWERS;
 import static uk.gov.laa.ccms.caab.constants.ApplicationConstants.PROCEEDING_STATUS_UNCHANGED_DISPLAY;
 
 import java.util.ArrayList;
@@ -8,6 +10,7 @@ import java.util.List;
 import java.util.Optional;
 import uk.gov.laa.ccms.caab.constants.QuickEditTypeConstants;
 import uk.gov.laa.ccms.caab.model.ApplicationDetail;
+import uk.gov.laa.ccms.caab.model.ApplicationType;
 import uk.gov.laa.ccms.caab.model.AuditDetail;
 import uk.gov.laa.ccms.caab.model.OpponentDetail;
 import uk.gov.laa.ccms.caab.model.ProceedingDetail;
@@ -86,10 +89,11 @@ public final class AmendmentUtil {
    * case. Old PUI allows an unchanged amendment to be submitted; the new PUI blocks it (see ticket
    * CCMSPUI-932, scenario 5). A change is detected from the deterministic markers the amendment
    * journey maintains - a changed cost limit, a means/merits reassessment, an added/updated/removed
-   * proceeding, or an added/removed opponent, prior authority or linked case - plus the application
-   * and opponent last-saved timestamps, which catch general-details and opponent edits that have no
-   * dedicated marker. When the original case is unavailable only the amendment-internal markers are
-   * used. Erring towards "changed" keeps the legacy permissive behaviour when in doubt.
+   * proceeding, a switch between emergency and substantive, or an added/removed opponent, prior
+   * authority or linked case - plus the application and opponent last-saved timestamps, which catch
+   * general-details and opponent edits that have no dedicated marker. When the original case is
+   * unavailable only the amendment-internal markers are used. Erring towards "changed" keeps the
+   * legacy permissive behaviour when in doubt.
    *
    * @param amendment the draft amendment being submitted
    * @param originalCase the current EBS case the amendment is based on (may be {@code null})
@@ -104,6 +108,10 @@ public final class AmendmentUtil {
     // Cost limit was explicitly changed during the amendment.
     if (amendment.getCostLimit() != null
         && Boolean.TRUE.equals(amendment.getCostLimit().getChanged())) {
+      return true;
+    }
+
+    if (originalCase != null && isEmergency(amendment) != isEmergency(originalCase)) {
       return true;
     }
 
@@ -154,6 +162,15 @@ public final class AmendmentUtil {
     }
 
     return false;
+  }
+
+  private static boolean isEmergency(final ApplicationDetail application) {
+    final String type =
+        Optional.ofNullable(application.getApplicationType())
+            .map(ApplicationType::getId)
+            .orElse(null);
+    return APP_TYPE_EMERGENCY.equalsIgnoreCase(type)
+        || APP_TYPE_EMERGENCY_DEVOLVED_POWERS.equalsIgnoreCase(type);
   }
 
   private static boolean savedAfterCreation(final Date created, final AuditDetail audit) {

@@ -11,6 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
@@ -1315,10 +1316,10 @@ class EditProceedingsAndCostsSectionControllerTest {
       final List<ProceedingDetail> proceedings = Collections.emptyList();
 
       when(applicationService.getProceedingCostLimitation(
-              anyString(), anyString(), anyString(), anyString(), anyString(), any(List.class)))
+              anyString(), anyString(), anyString(), anyString(), anyString(), anyList()))
           .thenReturn(new BigDecimal("1000"));
       when(applicationService.getProceedingStage(
-              anyString(), anyString(), anyString(), anyString(), any(List.class), anyBoolean()))
+              anyString(), anyString(), anyString(), anyString(), anyList(), anyBoolean()))
           .thenReturn(1);
 
       when(proceedingAndCostsMapper.toProceeding(any(), any(), any()))
@@ -1512,6 +1513,56 @@ class EditProceedingsAndCostsSectionControllerTest {
           .andExpect(view().name("application/proceedings-scope-limitations-details"))
           .andExpect(model().attributeExists(SCOPE_LIMITATION_FLOW_FORM_DATA))
           .andExpect(model().attribute(SCOPE_LIMITATION_FLOW_FORM_DATA, scopeLimitationFlow));
+    }
+
+    @ParameterizedTest
+    @DisplayName("Should list each scope limitation code once")
+    @ValueSource(strings = {"application", "amendments"})
+    void shouldListEachScopeLimitationCodeOnce(String caseContext) throws Exception {
+      final ApplicationDetail application =
+          new ApplicationDetail()
+              .categoryOfLaw(new StringDisplayValue().id("categoryOfLawId"))
+              .applicationType(new ApplicationType().id("applicationTypeId"));
+      final ProceedingFlowFormData proceedingFlow = new ProceedingFlowFormData("add");
+      proceedingFlow.getMatterTypeDetails().setMatterType("matterType");
+      proceedingFlow.getProceedingDetails().setProceedingType("proceedingType");
+      proceedingFlow.getFurtherDetails().setLevelOfService("levelOfService");
+
+      final uk.gov.laa.ccms.data.model.ScopeLimitationDetail finalHearing =
+          new uk.gov.laa.ccms.data.model.ScopeLimitationDetail()
+              .scopeLimitations("FM019")
+              .description("Final Hearing")
+              .emergency(false);
+      final uk.gov.laa.ccms.data.model.ScopeLimitationDetail finalHearingEmergencyRow =
+          new uk.gov.laa.ccms.data.model.ScopeLimitationDetail()
+              .scopeLimitations("FM019")
+              .description("Final Hearing")
+              .emergency(true);
+      final uk.gov.laa.ccms.data.model.ScopeLimitationDetail generalReport =
+          new uk.gov.laa.ccms.data.model.ScopeLimitationDetail()
+              .scopeLimitations("CV027")
+              .description("General Report");
+
+      when(lookupService.getScopeLimitationDetails(
+              any(uk.gov.laa.ccms.data.model.ScopeLimitationDetail.class)))
+          .thenReturn(
+              Mono.just(
+                  new ScopeLimitationDetails()
+                      .addContentItem(finalHearing)
+                      .addContentItem(generalReport)
+                      .addContentItem(finalHearingEmergencyRow)));
+
+      final MockHttpSession session = new MockHttpSession();
+      session.setAttribute(APPLICATION, application);
+      session.setAttribute(PROCEEDING_FLOW_FORM_DATA, proceedingFlow);
+
+      mockMvc
+          .perform(
+              get("/{caseContext}/proceedings/scope-limitations/add/details", caseContext)
+                  .session(session))
+          .andExpect(status().isOk())
+          .andExpect(
+              model().attribute("scopeLimitationTypes", List.of(finalHearing, generalReport)));
     }
   }
 

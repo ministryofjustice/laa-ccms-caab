@@ -74,6 +74,7 @@ import uk.gov.laa.ccms.caab.model.ReferenceDataItemDetail;
 import uk.gov.laa.ccms.caab.model.ScopeLimitationDetail;
 import uk.gov.laa.ccms.caab.model.StringDisplayValue;
 import uk.gov.laa.ccms.caab.model.TimeRecoveryDetail;
+import uk.gov.laa.ccms.caab.util.ProceedingUtil;
 import uk.gov.laa.ccms.data.model.AssessmentScreen;
 import uk.gov.laa.ccms.data.model.Award;
 import uk.gov.laa.ccms.data.model.BaseClient;
@@ -905,7 +906,7 @@ public interface EbsApplicationMapper {
   @Mapping(target = "state", ignore = true)
   uk.gov.laa.ccms.data.model.AddressDetail toEbsAddressDetail(AddressDetail addressDetail);
 
-  @Mapping(target = "proceedingCaseId", source = "id", qualifiedByName = "mapProceedingId")
+  @Mapping(target = "proceedingCaseId", source = ".", qualifiedByName = "mapProceedingId")
   @Mapping(target = "status", source = "status.id")
   @Mapping(target = "leadProceedingIndicator", source = "leadProceedingInd")
   @Mapping(target = "proceedingType", source = "proceedingType.id")
@@ -1169,16 +1170,12 @@ public interface EbsApplicationMapper {
         : null;
   }
 
-  /**
-   * Maps and returns the proceeding ID by formatting the provided ID. If the ID is not null, it is
-   * prefixed with "P_".
-   *
-   * @param id the proceeding ID to be formatted
-   * @return the formatted proceeding ID, or {@code null} if the input ID is {@code null}
-   */
+  /** Existing EBS proceedings keep their EBS id, as old PUI sends; EBS matches on it. */
   @Named("mapProceedingId")
-  default String proceedingId(final Integer id) {
-    return id != null ? "P_%s".formatted(id) : null;
+  default String proceedingId(final ProceedingDetail proceeding) {
+    return proceeding.getId() == null && proceeding.getEbsId() == null
+        ? null
+        : ProceedingUtil.getAssessmentMappingId(proceeding);
   }
 
   /**

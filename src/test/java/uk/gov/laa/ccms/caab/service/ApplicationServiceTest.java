@@ -2203,7 +2203,8 @@ class ApplicationServiceTest {
 
     when(lookupService.getScopeLimitationDetails(
             any(uk.gov.laa.ccms.data.model.ScopeLimitationDetail.class)))
-        .thenReturn(Mono.just(mockScopeLimitationDetails1), Mono.just(mockScopeLimitationDetails2));
+        .thenReturn(Mono.just(mockScopeLimitationDetails1))
+        .thenReturn(Mono.just(mockScopeLimitationDetails2));
 
     BigDecimal result =
         applicationService.getProceedingCostLimitation(
@@ -2242,7 +2243,8 @@ class ApplicationServiceTest {
 
     when(lookupService.getScopeLimitationDetails(
             any(uk.gov.laa.ccms.data.model.ScopeLimitationDetail.class)))
-        .thenReturn(Mono.just(mockScopeLimitationDetails1), Mono.just(mockScopeLimitationDetails2));
+        .thenReturn(Mono.just(mockScopeLimitationDetails1))
+        .thenReturn(Mono.just(mockScopeLimitationDetails2));
 
     BigDecimal result =
         applicationService.getProceedingCostLimitation(
@@ -2331,7 +2333,8 @@ class ApplicationServiceTest {
 
     when(lookupService.getScopeLimitationDetails(
             any(uk.gov.laa.ccms.data.model.ScopeLimitationDetail.class)))
-        .thenReturn(Mono.just(mockScopeLimitationDetails1), Mono.just(mockScopeLimitationDetails2));
+        .thenReturn(Mono.just(mockScopeLimitationDetails1))
+        .thenReturn(Mono.just(mockScopeLimitationDetails2));
 
     Integer result =
         applicationService.getProceedingStage(
@@ -2368,7 +2371,8 @@ class ApplicationServiceTest {
 
     when(lookupService.getScopeLimitationDetails(
             any(uk.gov.laa.ccms.data.model.ScopeLimitationDetail.class)))
-        .thenReturn(Mono.just(mockScopeLimitationDetails1), Mono.just(mockScopeLimitationDetails2));
+        .thenReturn(Mono.just(mockScopeLimitationDetails1))
+        .thenReturn(Mono.just(mockScopeLimitationDetails2));
 
     Integer result =
         applicationService.getProceedingStage(
@@ -2443,7 +2447,8 @@ class ApplicationServiceTest {
         .thenReturn(Mono.just(caabScopeLimitations));
     when(lookupService.getScopeLimitationDetails(
             any(uk.gov.laa.ccms.data.model.ScopeLimitationDetail.class)))
-        .thenReturn(Mono.just(ebsEditableScopeLimitation), Mono.just(ebsReadOnlyScopeLimitation));
+        .thenReturn(Mono.just(ebsEditableScopeLimitation))
+        .thenReturn(Mono.just(ebsReadOnlyScopeLimitation));
 
     final List<ScopeLimitationDetail> result =
         applicationService.getScopeLimitations(application, proceeding);

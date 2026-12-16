@@ -13,9 +13,11 @@ import static uk.gov.laa.ccms.caab.constants.SessionConstants.USER_DETAILS;
 import jakarta.servlet.http.HttpSession;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.IntStream;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.AccessDeniedException;
@@ -432,12 +434,15 @@ public class ScopeLimitationController {
     final uk.gov.laa.ccms.data.model.ScopeLimitationDetail criteria =
         createScopeLimitationCriteria(application, proceedingFlow);
 
+    // XXCCMS_SCOPELIMITATIONS_V can hold several rows per code; old PUI selects DISTINCT codes.
+    final Set<String> seenCodes = new HashSet<>();
     final List<uk.gov.laa.ccms.data.model.ScopeLimitationDetail> scopeLimitationTypes =
         Optional.ofNullable(lookupService.getScopeLimitationDetails(criteria).block())
             .map(
                 result ->
                     result.getContent() != null
                         ? result.getContent().stream()
+                            .filter(detail -> seenCodes.add(detail.getScopeLimitations()))
                             .sorted(
                                 Comparator.comparing(
                                     uk.gov.laa.ccms.data.model.ScopeLimitationDetail
