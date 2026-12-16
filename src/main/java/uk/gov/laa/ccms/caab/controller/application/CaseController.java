@@ -436,21 +436,15 @@ public class CaseController {
     submissionService.requireSubmissionPermission(currentCase, user);
     try {
       final CaseOutcomeDetail draft = submissionService.prepareSubmission(currentCase, user);
-      final List<String> errors = new ArrayList<>();
-      submissionService
-          .awardErrors(draft)
-          .forEach(code -> errors.add(messageSource.getMessage(code, null, locale)));
-      final boolean dischargeAllowed = submissionService.canDischarge(currentCase, user, draft);
-      if (errors.isEmpty()
-          && !dischargeAllowed
-          && !submissionService.hasChanges(currentCase, draft)) {
-        errors.add(messageSource.getMessage("case.outcomeSubmission.noChanges", null, locale));
-      }
+      final List<String> errors =
+          submissionService.submissionErrors(currentCase, user, draft).stream()
+              .map(code -> messageSource.getMessage(code, null, locale))
+              .toList();
       if (!errors.isEmpty()) {
         redirect.addFlashAttribute("outcomeSubmissionErrors", errors);
         return "redirect:/case/outcome-and-awards";
       }
-      if (!dischargeAllowed) {
+      if (!submissionService.canDischarge(currentCase, user, draft)) {
         submissionService.clearDischarge(draft, user.getLoginId());
         return "redirect:/case/outcome-and-awards/summary";
       }

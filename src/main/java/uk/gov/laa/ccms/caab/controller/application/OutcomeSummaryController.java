@@ -6,7 +6,6 @@ import static uk.gov.laa.ccms.caab.constants.SessionConstants.OUTCOME_SUBMISSION
 import static uk.gov.laa.ccms.caab.constants.SessionConstants.OUTCOME_SUMMARY;
 import static uk.gov.laa.ccms.caab.constants.SessionConstants.SUBMISSION_POLL_COUNT;
 import static uk.gov.laa.ccms.caab.constants.SessionConstants.SUBMISSION_RESULT;
-import static uk.gov.laa.ccms.caab.constants.SessionConstants.SUBMISSION_TRANSACTION_ID;
 import static uk.gov.laa.ccms.caab.constants.SessionConstants.USER_DETAILS;
 import static uk.gov.laa.ccms.caab.constants.SubmissionConstants.SUBMISSION_CONTEXT_OUTCOME;
 import static uk.gov.laa.ccms.caab.constants.SubmissionConstants.SUBMISSION_SUBMIT_CASE;
@@ -33,6 +32,7 @@ import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import org.springframework.web.util.WebUtils;
 import uk.gov.laa.ccms.caab.advice.ActiveCaseModelAdvice;
+import uk.gov.laa.ccms.caab.bean.OutcomeSubmissionState;
 import uk.gov.laa.ccms.caab.bean.SummarySubmissionFormData;
 import uk.gov.laa.ccms.caab.bean.declaration.DynamicCheckbox;
 import uk.gov.laa.ccms.caab.bean.validators.declaration.PoaDeclarationSubmissionValidator;
@@ -67,7 +67,7 @@ public class OutcomeSummaryController {
       "application/sections/application-submit-declaration";
   private static final String DECLARATION_FORM = "summarySubmissionFormData";
   private static final String OUTCOME_DECLARATION_TYPE = "OUTCOME";
-  private static final String OUTCOME_AND_AWARDS = "redirect:/case/outcome-and-awards";
+  private static final String OUTCOME_SUMMARY_PAGE = "redirect:/case/outcome-and-awards/summary";
   private static final String SUBMISSION_PROGRESS =
       "redirect:/%s/%s/%s"
           .formatted(
@@ -128,10 +128,27 @@ public class OutcomeSummaryController {
       final HttpSession session,
       final RedirectAttributes redirect,
       final Locale locale) {
-    requireOutcomeSummarySnapshot(currentCase, user, session);
+    final OutcomeSummaryDisplay reviewed =
+        requireOutcomeSummarySnapshot(currentCase, user, session);
+    try {
+      final CaseOutcomeDetail draft =
+          caseOutcomeService.requireCaseOutcome(
+              currentCase.getCaseReferenceNumber(), user.getProvider().getId().intValue());
+      final List<String> errors = draftErrors(currentCase, user, reviewed, draft, locale);
+      if (!errors.isEmpty()) {
+        redirect.addFlashAttribute("outcomeSubmissionErrors", errors);
+        return OUTCOME_SUMMARY_PAGE;
+      }
+    } catch (CaabApiClientException | IllegalStateException ex) {
+      log.warn("Failed to check outcome for case {}", currentCase.getCaseReferenceNumber(), ex);
+      redirect.addFlashAttribute(
+          "outcomeSubmissionErrors",
+          List.of(messageSource.getMessage("case.outcomeSubmission.failed", null, locale)));
+      return OUTCOME_SUMMARY_PAGE;
+    }
     if (declarationOptions().isEmpty()) {
       // As in legacy PUI, there is nothing to sign, so the outcome is submitted straight away.
-      return submitOutcome(currentCase, user, session, redirect, locale);
+      return submitOutcome(currentCase, user, reviewed, session, redirect, locale);
     }
     return DECLARATION;
   }
@@ -165,7 +182,8 @@ public class OutcomeSummaryController {
       final RedirectAttributes redirect,
       final Model model,
       final Locale locale) {
-    requireOutcomeSummarySnapshot(currentCase, user, session);
+    final OutcomeSummaryDisplay reviewed =
+        requireOutcomeSummarySnapshot(currentCase, user, session);
     final List<DynamicCheckbox> options = declarationOptions();
     final List<DynamicCheckbox> submitted =
         Objects.requireNonNullElse(declarationForm.getDeclarationOptions(), List.of());
@@ -178,7 +196,7 @@ public class OutcomeSummaryController {
     if (bindingResult.hasErrors()) {
       return declarationView(model, locale);
     }
-    return submitOutcome(currentCase, user, session, redirect, locale);
+    return submitOutcome(currentCase, user, reviewed, session, redirect, locale);
   }
 
   /**
@@ -204,40 +222,40 @@ public class OutcomeSummaryController {
 
   /**
    * Sends the outcome to EBS and hands over to the shared submission progress page. All of the
-   * draft's proceeding outcomes and awards go in the one update.
+   * draft's proceeding outcomes and awards go in the one update, and only as the user reviewed
+   * them.
    */
   private String submitOutcome(
       final ApplicationDetail currentCase,
       final UserDetail user,
+      final OutcomeSummaryDisplay reviewed,
       final HttpSession session,
       final RedirectAttributes redirect,
       final Locale locale) {
     final String caseReference = currentCase.getCaseReferenceNumber();
-    if (!claimSubmission(session, caseReference)) {
-      // A repeated Continue (e.g. a double click): the first request is already submitting this
-      // outcome, so follow its progress rather than sending the draft to EBS a second time.
+    final int providerId = user.getProvider().getId().intValue();
+    if (!claimSubmission(session, caseReference, providerId)) {
+      // A repeated Continue (e.g. a double click), or an outcome still being processed: follow its
+      // progress rather than sending an outcome to EBS a second time.
       return SUBMISSION_PROGRESS;
     }
 
     try {
       final CaseOutcomeDetail draft =
-          caseOutcomeService.requireCaseOutcome(
-              caseReference, user.getProvider().getId().intValue());
-      // Re-checked here as the draft may have been edited (e.g. in another tab) since Submit.
-      final List<String> errors =
-          submissionService.awardErrors(draft).stream()
-              .map(code -> messageSource.getMessage(code, null, locale))
-              .toList();
+          caseOutcomeService.requireCaseOutcome(caseReference, providerId);
+      // Re-checked here as the draft may have been edited (e.g. in another tab) since review.
+      final List<String> errors = draftErrors(currentCase, user, reviewed, draft, locale);
       if (!errors.isEmpty()) {
         releaseSubmission(session);
         redirect.addFlashAttribute("outcomeSubmissionErrors", errors);
-        return OUTCOME_AND_AWARDS;
+        return OUTCOME_SUMMARY_PAGE;
       }
 
-      final String transactionId = submissionService.submitOutcome(currentCase, draft, user);
+      final OutcomeSubmissionState submitted =
+          submissionService.submitOutcome(currentCase, draft, user);
       session.removeAttribute(SUBMISSION_RESULT);
       session.removeAttribute(SUBMISSION_POLL_COUNT);
-      session.setAttribute(SUBMISSION_TRANSACTION_ID, transactionId);
+      session.setAttribute(OUTCOME_SUBMISSION_SENT, submitted);
       return SUBMISSION_PROGRESS;
     } catch (CaabApiClientException | SoaApiClientException | IllegalStateException ex) {
       log.warn("Failed to submit outcome for case {}", caseReference, ex);
@@ -245,11 +263,30 @@ public class OutcomeSummaryController {
       redirect.addFlashAttribute(
           "outcomeSubmissionErrors",
           List.of(messageSource.getMessage("case.outcomeSubmission.submitFailed", null, locale)));
-      return OUTCOME_AND_AWARDS;
+      return OUTCOME_SUMMARY_PAGE;
     } catch (RuntimeException ex) {
       releaseSubmission(session);
       throw ex;
     }
+  }
+
+  /**
+   * The reasons the saved draft cannot be submitted: it no longer matches the summary the user
+   * reviewed, or it fails legacy's Submit checks.
+   */
+  private List<String> draftErrors(
+      final ApplicationDetail currentCase,
+      final UserDetail user,
+      final OutcomeSummaryDisplay reviewed,
+      final CaseOutcomeDetail draft,
+      final Locale locale) {
+    final int providerId = user.getProvider().getId().intValue();
+    if (!reviewed.equals(summaryService.buildSummary(currentCase, draft, providerId))) {
+      return List.of(messageSource.getMessage("case.outcomeSubmission.changed", null, locale));
+    }
+    return submissionService.submissionErrors(currentCase, user, draft).stream()
+        .map(code -> messageSource.getMessage(code, null, locale))
+        .toList();
   }
 
   private String declarationView(final Model model, final Locale locale) {
@@ -266,12 +303,19 @@ public class OutcomeSummaryController {
     return DECLARATION_VIEW;
   }
 
-  private boolean claimSubmission(final HttpSession session, final String caseReference) {
+  /**
+   * Claims the outcome submission. Only one outcome is followed at a time, so one still being sent
+   * or processed (including after the progress page timed out) blocks another until EBS confirms it
+   * or it fails.
+   */
+  private boolean claimSubmission(
+      final HttpSession session, final String caseReference, final int providerId) {
     synchronized (WebUtils.getSessionMutex(session)) {
-      if (caseReference.equals(session.getAttribute(OUTCOME_SUBMISSION_SENT))) {
+      if (session.getAttribute(OUTCOME_SUBMISSION_SENT) instanceof OutcomeSubmissionState) {
         return false;
       }
-      session.setAttribute(OUTCOME_SUBMISSION_SENT, caseReference);
+      session.setAttribute(
+          OUTCOME_SUBMISSION_SENT, OutcomeSubmissionState.claimed(caseReference, providerId));
       return true;
     }
   }

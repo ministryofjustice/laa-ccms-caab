@@ -23,8 +23,10 @@ import static uk.gov.laa.ccms.caab.util.SubmissionUtil.requireSessionAttribute;
 import static uk.gov.laa.ccms.caab.util.SubmissionUtil.resolveSubmissionContextReturnUrl;
 
 import jakarta.servlet.http.HttpSession;
+import java.util.Objects;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.util.StringUtils;
@@ -32,7 +34,9 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.SessionAttribute;
+import org.springframework.web.server.ResponseStatusException;
 import uk.gov.laa.ccms.caab.bean.ActiveCase;
+import uk.gov.laa.ccms.caab.bean.OutcomeSubmissionState;
 import uk.gov.laa.ccms.caab.constants.CaseContext;
 import uk.gov.laa.ccms.caab.constants.SubmissionConstants;
 import uk.gov.laa.ccms.caab.logging.ChangesData;
@@ -87,6 +91,10 @@ public class CaseSubmissionController {
     model.addAttribute("caseContext", caseContext);
     model.addAttribute("submissionStatusUrl", submissionStatusUrl(caseContext, submissionContext));
 
+    if (SUBMISSION_CONTEXT_OUTCOME.equals(submissionContext)) {
+      return outcomeSubmissionProgress(caseContext, user, session, model);
+    }
+
     if (!StringUtils.hasText(transactionId)) {
       final String submissionResult = (String) session.getAttribute(SUBMISSION_RESULT);
       if (StringUtils.hasText(submissionResult)) {
@@ -136,31 +144,109 @@ public class CaseSubmissionController {
     return viewIncludingPollCount(session, caseContext, submissionContext, model);
   }
 
+  /**
+   * Follows the outcome submission recorded by the outcome journey, which is held apart from the
+   * transaction shared by the other submission journeys. Only a transaction confirmed for the
+   * outcome's own case removes what was sent; until EBS confirms the outcome or reports a failure,
+   * the submission stays claimed, so it cannot be sent twice.
+   */
+  private String outcomeSubmissionProgress(
+      final CaseContext caseContext,
+      final UserDetail user,
+      final HttpSession session,
+      final Model model) {
+    requireSessionAttribute(user, USER_DETAILS);
+    final OutcomeSubmissionState submission =
+        session.getAttribute(OUTCOME_SUBMISSION_SENT) instanceof OutcomeSubmissionState state
+                && Objects.equals(state.providerId(), user.getProvider().getId().intValue())
+            ? state
+            : null;
+
+    if (submission == null) {
+      final String submissionResult = (String) session.getAttribute(SUBMISSION_RESULT);
+      if (StringUtils.hasText(submissionResult)) {
+        return "redirect:"
+            + submissionStatusUrl(caseContext, SUBMISSION_CONTEXT_OUTCOME)
+            + "/"
+            + (SUBMISSION_CONFIRMED.equals(submissionResult)
+                ? SUBMISSION_CONFIRMED
+                : SUBMISSION_FAILED);
+      }
+      throw new ResponseStatusException(HttpStatus.CONFLICT, "No outcome submission to follow");
+    }
+
+    if (submission.isSent()) {
+      final TransactionStatus status =
+          applicationService.getCaseStatus(submission.transactionId()).block();
+      if (status != null && "ERROR".equalsIgnoreCase(status.getSubmissionStatus())) {
+        log.warn("Outcome submission transaction {} failed in EBS", submission.transactionId());
+        session.removeAttribute(OUTCOME_SUBMISSION_SENT);
+        return handleFailedSubmission(session, caseContext, SUBMISSION_CONTEXT_OUTCOME);
+      }
+      if (status != null && "SUCCESS".equalsIgnoreCase(status.getSubmissionStatus())) {
+        if (!submission.caseReference().equals(status.getReferenceNumber())) {
+          log.error(
+              "Outcome submission transaction {} for case {} was confirmed for case {}",
+              submission.transactionId(),
+              submission.caseReference(),
+              status.getReferenceNumber());
+          session.removeAttribute(OUTCOME_SUBMISSION_SENT);
+          return handleFailedSubmission(session, caseContext, SUBMISSION_CONTEXT_OUTCOME);
+        }
+        return handleConfirmedOutcome(caseContext, user, session, submission);
+      }
+    }
+
+    if (pollCountExceeded(session)) {
+      // EBS may still apply the outcome, so it stays claimed and its progress can be followed
+      // again, rather than being released for a retry that could send it twice.
+      log.warn("Outcome submission for case {} is still processing", submission.caseReference());
+      session.removeAttribute(SUBMISSION_POLL_COUNT);
+      session.setAttribute(SUBMISSION_RESULT, SUBMISSION_FAILED);
+      return "redirect:" + submissionStatusUrl(caseContext, SUBMISSION_CONTEXT_OUTCOME) + "/failed";
+    }
+    return viewIncludingPollCount(session, caseContext, SUBMISSION_CONTEXT_OUTCOME, model);
+  }
+
+  private String handleConfirmedOutcome(
+      final CaseContext caseContext,
+      final UserDetail user,
+      final HttpSession session,
+      final OutcomeSubmissionState submission) {
+    final String caseReferenceNumber = submission.caseReference();
+    // The outcome is now held in EBS, so remove the spent local outcome draft. The refreshed case
+    // then shows the proceedings' Outcome status and no longer offers Record Outcome.
+    try {
+      outcomeSubmissionService.removeSubmittedOutcome(submission, user);
+    } catch (RuntimeException ex) {
+      // EBS has accepted the outcome, so the user must still see it confirmed.
+      log.error("Failed to remove submitted outcome draft for case {}", caseReferenceNumber, ex);
+    }
+    session.removeAttribute(OUTCOME_SUMMARY);
+    session.removeAttribute(OUTCOME_SUBMISSION_SENT);
+    try {
+      refreshCaseSession(caseReferenceNumber, user, session);
+    } catch (RuntimeException ex) {
+      log.warn("Failed to refresh case {} after outcome submission", caseReferenceNumber, ex);
+      session.setAttribute(CASE_REFERENCE_NUMBER, caseReferenceNumber);
+      session.removeAttribute(CASE);
+      session.removeAttribute(ACTIVE_CASE);
+    }
+    session.removeAttribute(SUBMISSION_POLL_COUNT);
+    session.setAttribute(SUBMISSION_RESULT, SUBMISSION_CONFIRMED);
+    return "redirect:"
+        + submissionStatusUrl(caseContext, SUBMISSION_CONTEXT_OUTCOME)
+        + "/"
+        + SUBMISSION_CONFIRMED;
+  }
+
   private String handleConfirmedSubmission(
       final CaseContext caseContext,
       final UserDetail user,
       final HttpSession session,
       final String caseReferenceNumber,
       final String submissionContext) {
-    if (SUBMISSION_CONTEXT_OUTCOME.equals(submissionContext)) {
-      // The outcome is now held in EBS, so remove the spent local outcome draft. The refreshed case
-      // then shows the proceedings' Outcome status and no longer offers Record Outcome.
-      try {
-        outcomeSubmissionService.removeSubmittedOutcome(caseReferenceNumber, user);
-      } catch (RuntimeException ex) {
-        // EBS has accepted the outcome, so the user must still see it confirmed.
-        log.error("Failed to remove submitted outcome draft for case {}", caseReferenceNumber, ex);
-      }
-      session.removeAttribute(OUTCOME_SUMMARY);
-      try {
-        refreshCaseSession(caseReferenceNumber, user, session);
-      } catch (RuntimeException ex) {
-        log.warn("Failed to refresh case {} after outcome submission", caseReferenceNumber, ex);
-        session.setAttribute(CASE_REFERENCE_NUMBER, caseReferenceNumber);
-        session.removeAttribute(CASE);
-        session.removeAttribute(ACTIVE_CASE);
-      }
-    } else if (caseContext.isAmendment()) {
+    if (caseContext.isAmendment()) {
       // The amendment is now confirmed in EBS, so remove the spent TDS draft (mirrors old PUI's
       // post-submission cleanup) - otherwise a subsequent amendment would reuse the stale draft.
       // The submitting journey records its quick edit type in the session: it is not persisted
@@ -185,7 +271,6 @@ public class CaseSubmissionController {
     session.removeAttribute(SUBMISSION_POLL_COUNT);
     session.removeAttribute(SUBMISSION_TRANSACTION_ID);
     session.removeAttribute(SUBMISSION_QUICK_EDIT_TYPE);
-    session.removeAttribute(OUTCOME_SUBMISSION_SENT);
     session.setAttribute(SUBMISSION_RESULT, SUBMISSION_CONFIRMED);
     return "redirect:" + submissionStatusUrl(caseContext, submissionContext) + "/confirmed";
   }
@@ -309,8 +394,6 @@ public class CaseSubmissionController {
     session.removeAttribute(SUBMISSION_POLL_COUNT);
     session.removeAttribute(SUBMISSION_TRANSACTION_ID);
     session.removeAttribute(SUBMISSION_QUICK_EDIT_TYPE);
-    // A failed outcome keeps its local draft, so it can be corrected and submitted again.
-    session.removeAttribute(OUTCOME_SUBMISSION_SENT);
     session.setAttribute(SUBMISSION_RESULT, SUBMISSION_FAILED);
     return "redirect:" + submissionStatusUrl(caseContext, submissionContext) + "/failed";
   }

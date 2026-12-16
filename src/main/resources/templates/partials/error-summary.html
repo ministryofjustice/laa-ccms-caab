@@ -12,7 +12,9 @@
                 or !#lists.contains({'disputedAmount', 'awardedAmount', 'recoveredAmount'}, error.fieldName)
                 or summaryErrors.?[fieldName == #strings.replace(#vars.error.fieldName, 'Amount', 'Percentage')
                     and message == #vars.error.message].isEmpty()}">
-          <a th:href="${'#' + error.fieldName}" th:text="${error.message}" />
+          <!--/* A page can name the control a global error links to, which has no field of its own. */-->
+          <a th:href="${error.global and globalErrorTarget != null} ? ${'#' + globalErrorTarget} : ${'#' + error.fieldName}"
+             th:text="${error.message}" />
         </li>
       </ul>
     </div>

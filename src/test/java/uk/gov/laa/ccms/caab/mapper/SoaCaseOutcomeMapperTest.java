@@ -21,6 +21,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import uk.gov.laa.ccms.caab.model.AddressDetail;
 import uk.gov.laa.ccms.caab.model.ApplicationDetail;
 import uk.gov.laa.ccms.caab.model.BaseEvidenceDocumentDetail;
 import uk.gov.laa.ccms.caab.model.CaseOutcomeDetail;
@@ -39,6 +40,8 @@ import uk.gov.laa.ccms.soa.gateway.model.CaseDetail;
 import uk.gov.laa.ccms.soa.gateway.model.CaseDoc;
 import uk.gov.laa.ccms.soa.gateway.model.CostAward;
 import uk.gov.laa.ccms.soa.gateway.model.OtherParty;
+import uk.gov.laa.ccms.soa.gateway.model.OtherPartyOrganisation;
+import uk.gov.laa.ccms.soa.gateway.model.OtherPartyPerson;
 import uk.gov.laa.ccms.soa.gateway.model.ProceedingDetail;
 import uk.gov.laa.ccms.soa.gateway.model.Recovery;
 
@@ -241,6 +244,59 @@ class SoaCaseOutcomeMapperTest {
   }
 
   @Test
+  @DisplayName("New award parties are sent with their addresses and contact details, as in legacy")
+  void newAwardPartiesKeepAddressAndContactDetails() {
+    final SoaCaseOutcomeMapper realMapper =
+        new SoaCaseOutcomeMapper(new SoaApplicationMapperImpl());
+    final AddressDetail address =
+        new AddressDetail().houseNameOrNumber("1").addressLine1("High Street").postcode("AB1 2CD");
+    final OpponentDetail person =
+        new OpponentDetail()
+            .ebsId("OPP1")
+            .type("Individual")
+            .surname("Smith")
+            .address(address)
+            .emailAddress("person@example.com")
+            .telephoneHome("01")
+            .telephoneWork("02")
+            .telephoneMobile("03")
+            .faxNumber("04");
+    final OpponentDetail organisation =
+        new OpponentDetail()
+            .ebsId("OPP2")
+            .type("Organisation")
+            .organisationName("Acme")
+            .address(address)
+            .emailAddress("org@example.com")
+            .telephoneWork("05");
+
+    final List<OtherParty> result =
+        realMapper
+            .toCaseDetail(
+                new ApplicationDetail(),
+                new CaseOutcomeDetail(),
+                Map.of(1, List.of(person, organisation)),
+                List.of(),
+                USER)
+            .getApplicationDetails()
+            .getOtherParties();
+
+    final OtherPartyPerson sentPerson = result.getFirst().getPerson();
+    assertThat(sentPerson.getAddress().getHouse()).isEqualTo("1");
+    assertThat(sentPerson.getAddress().getAddressLine1()).isEqualTo("High Street");
+    assertThat(sentPerson.getAddress().getPostalCode()).isEqualTo("AB1 2CD");
+    assertThat(sentPerson.getContactDetails().getEmailAddress()).isEqualTo("person@example.com");
+    assertThat(sentPerson.getContactDetails().getTelephoneHome()).isEqualTo("01");
+    assertThat(sentPerson.getContactDetails().getTelephoneWork()).isEqualTo("02");
+    assertThat(sentPerson.getContactDetails().getMobileNumber()).isEqualTo("03");
+    assertThat(sentPerson.getContactDetails().getFax()).isEqualTo("04");
+    final OtherPartyOrganisation sentOrganisation = result.get(1).getOrganisation();
+    assertThat(sentOrganisation.getAddress().getAddressLine1()).isEqualTo("High Street");
+    assertThat(sentOrganisation.getContactDetails().getEmailAddress()).isEqualTo("org@example.com");
+    assertThat(sentOrganisation.getContactDetails().getTelephoneWork()).isEqualTo("05");
+  }
+
+  @Test
   @DisplayName("Registered outcome documents are attached to the update")
   void registeredDocumentsAreAttached() {
     final BaseEvidenceDocumentDetail document = new BaseEvidenceDocumentDetail();
@@ -271,7 +327,7 @@ class SoaCaseOutcomeMapperTest {
                 .preCertificateLscCost(new BigDecimal("4"))
                 .preCertificateOtherCost(new BigDecimal("5"))
                 .addressLine1("1 Street")
-                .recovery(new RecoveryDetail().awardAmount(new BigDecimal("6")))
+                .recovery(new RecoveryDetail().awardAmount(new BigDecimal("999")))
                 .ebsId("AWD1")
                 .awardCode("COST");
 
@@ -289,7 +345,8 @@ class SoaCaseOutcomeMapperTest {
     assertThat(result.getCostAward().getPreCertificateAwardOth()).isEqualByComparingTo("5");
     assertThat(result.getCostAward().getServiceAddress().getAddressLine1()).isEqualTo("1 Street");
     assertThat(result.getCostAward().getLiableParties()).containsExactly("OPP1");
-    assertThat(result.getCostAward().getRecovery().getAwardValue()).isEqualByComparingTo("6");
+    // The recovery's award value is the total costs awarded, not the amount stored on it.
+    assertThat(result.getCostAward().getRecovery().getAwardValue()).isEqualByComparingTo("12");
   }
 
   @Test
@@ -335,20 +392,25 @@ class SoaCaseOutcomeMapperTest {
     final LandAwardDetail award =
         (LandAwardDetail)
             new LandAwardDetail()
-                .equity(new BigDecimal("150000.00"))
+                .equity(new BigDecimal("1"))
                 .titleNumber("TN1")
+                .description("House")
                 .valuationAmount(new BigDecimal("200000"))
+                .mortgageAmountDue(new BigDecimal("50000"))
                 .recoveryOfAwardTimeRelated(true)
                 .timeRecovery(
                     new TimeRecoveryDetail()
                         .awardAmount(new BigDecimal("10"))
+                        .description("stale")
                         .effectiveDate(ORDER_DATE)
-                        .triggeringEvent("EVENT"))
+                        .triggeringEvent("EVENT")
+                        .timeRelatedRecoveryDetails("details"))
                 .awardCode("LAND");
 
     final Award result = mapper.toLandAward(award, List.of("OPP1"));
 
-    assertThat(result.getLandAward().getEquity()).isEqualTo("150000.00");
+    // Equity is derived from the valuation and mortgage, as the summary shows it.
+    assertThat(result.getLandAward().getEquity()).isEqualTo("150000");
     assertThat(result.getLandAward().getTitleNo()).isEqualTo("TN1");
     assertThat(result.getLandAward().getValuation().getAmount()).isEqualByComparingTo("200000");
     assertThat(result.getLandAward().getOtherProprietors()).containsExactly("OPP1");
@@ -356,6 +418,20 @@ class SoaCaseOutcomeMapperTest {
     assertThat(result.getLandAward().getTimeRelatedAward().getAwardDate()).isEqualTo(ORDER_DATE);
     assertThat(result.getLandAward().getTimeRelatedAward().getAwardTriggeringEvent())
         .isEqualTo("EVENT");
+    assertThat(result.getLandAward().getTimeRelatedAward().getOtherDetails()).isEqualTo("details");
+    // The amount and description are the parent land award's, as the summary shows them.
+    assertThat(result.getLandAward().getTimeRelatedAward().getAmount())
+        .isEqualByComparingTo("200000");
+    assertThat(result.getLandAward().getTimeRelatedAward().getDescription()).isEqualTo("House");
+  }
+
+  @Test
+  @DisplayName("A land award with no valuation or mortgage sends zero equity")
+  void unsetLandAwardAmountsGiveZeroEquity() {
+    final Award result =
+        mapper.toLandAward((LandAwardDetail) new LandAwardDetail().awardCode("LAND"), List.of());
+
+    assertThat(new BigDecimal(result.getLandAward().getEquity())).isEqualByComparingTo("0");
   }
 
   @Test
@@ -389,8 +465,10 @@ class SoaCaseOutcomeMapperTest {
                 .awardedAmount(new BigDecimal("1000"))
                 .recoveredAmount(new BigDecimal("500"))
                 .description("Car")
+                .valuationAmount(new BigDecimal("2000"))
                 .recoveryOfAwardTimeRelated(true)
-                .timeRecovery(new TimeRecoveryDetail().description("monthly"))
+                .timeRecovery(
+                    new TimeRecoveryDetail().description("stale").awardAmount(new BigDecimal("1")))
                 .awardCode("OA");
 
     final Award result = mapper.toOtherAssetAward(award, List.of("OPP1"));
@@ -399,7 +477,10 @@ class SoaCaseOutcomeMapperTest {
     assertThat(result.getOtherAsset().getRecoveredAmount()).isEqualByComparingTo("500");
     assertThat(result.getOtherAsset().getDescription()).isEqualTo("Car");
     assertThat(result.getOtherAsset().getHeldBy()).containsExactly("OPP1");
-    assertThat(result.getOtherAsset().getTimeRelatedAward().getDescription()).isEqualTo("monthly");
+    assertThat(result.getOtherAsset().getTimeRelatedAward().getDescription()).isEqualTo("Car");
+    assertThat(result.getOtherAsset().getTimeRelatedAward().getAmount())
+        .isEqualByComparingTo("2000");
+    assertThat(result.getOtherAsset().getTimeRelatedAward().getAwardType()).isEqualTo("OA");
   }
 
   @Test
@@ -408,14 +489,15 @@ class SoaCaseOutcomeMapperTest {
     final Recovery result =
         mapper.toRecovery(
             new RecoveryDetail()
-                .awardAmount(new BigDecimal("100"))
+                .awardAmount(new BigDecimal("7"))
                 .leaveOfCourtRequiredInd(true)
                 .solicitorRecoveryAmount(new BigDecimal("1"))
                 .courtAmountPaidToLsc(new BigDecimal("2"))
                 .clientRecoveryDate(ORDER_DATE)
                 .offeredAmount(new BigDecimal("3"))
                 .conditionsOfOffer("conditions")
-                .unrecoveredAmount(new BigDecimal("4")));
+                .unrecoveredAmount(new BigDecimal("4")),
+            new BigDecimal("100"));
 
     assertThat(result.getAwardValue()).isEqualByComparingTo("100");
     assertThat(result.isLeaveOfCourtReqdInd()).isTrue();
@@ -430,7 +512,8 @@ class SoaCaseOutcomeMapperTest {
   @Test
   @DisplayName("Unset recovery amounts are sent as 0.00, as in legacy")
   void unsetRecoveryAmountsAreZero() {
-    final Recovery result = mapper.toRecovery(new RecoveryDetail());
+    final Recovery result =
+        mapper.toRecovery(new RecoveryDetail().awardAmount(new BigDecimal("5")), null);
 
     assertThat(result.getAwardValue()).isEqualByComparingTo("0");
     assertThat(result.getRecoveredAmount().getSolicitor().getAmount()).isEqualByComparingTo("0");
@@ -457,9 +540,9 @@ class SoaCaseOutcomeMapperTest {
   void offerDetailsTakePrecedence() {
     final Recovery result =
         mapper.toRecovery(
-            new RecoveryDetail().offerDetails("details").conditionsOfOffer("conditions"));
+            new RecoveryDetail().offerDetails("details").conditionsOfOffer("conditions"), null);
 
     assertThat(result.getOfferedAmount().getConditionsOfOffer()).isEqualTo("details");
-    assertThat(mapper.toRecovery(null)).isNull();
+    assertThat(mapper.toRecovery(null, BigDecimal.ONE)).isNull();
   }
 }

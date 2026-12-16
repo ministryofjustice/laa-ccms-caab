@@ -27,9 +27,11 @@ import uk.gov.laa.ccms.caab.model.ProceedingOutcomeDetail;
 import uk.gov.laa.ccms.caab.model.RecoveryDetail;
 import uk.gov.laa.ccms.caab.model.StringDisplayValue;
 import uk.gov.laa.ccms.caab.model.TimeRecoveryDetail;
+import uk.gov.laa.ccms.caab.util.AwardUtil;
 import uk.gov.laa.ccms.data.model.UserDetail;
 import uk.gov.laa.ccms.soa.gateway.model.Award;
 import uk.gov.laa.ccms.soa.gateway.model.CaseDetail;
+import uk.gov.laa.ccms.soa.gateway.model.ContactDetail;
 import uk.gov.laa.ccms.soa.gateway.model.CostAward;
 import uk.gov.laa.ccms.soa.gateway.model.Discharge;
 import uk.gov.laa.ccms.soa.gateway.model.FinancialAward;
@@ -37,6 +39,8 @@ import uk.gov.laa.ccms.soa.gateway.model.LandAward;
 import uk.gov.laa.ccms.soa.gateway.model.LarDetails;
 import uk.gov.laa.ccms.soa.gateway.model.OfferedAmount;
 import uk.gov.laa.ccms.soa.gateway.model.OtherAsset;
+import uk.gov.laa.ccms.soa.gateway.model.OtherParty;
+import uk.gov.laa.ccms.soa.gateway.model.OtherPartyOrganisation;
 import uk.gov.laa.ccms.soa.gateway.model.OutcomeDetail;
 import uk.gov.laa.ccms.soa.gateway.model.ProceedingDetail;
 import uk.gov.laa.ccms.soa.gateway.model.RecordHistory;
@@ -97,7 +101,7 @@ public class SoaCaseOutcomeMapper {
                 list(draft.getProceedingOutcomes()).stream().map(this::toProceeding).toList())
             .otherParties(
                 newAwardParties(currentCase, awardParties).stream()
-                    .map(soaApplicationMapper::toSoaOtherParty)
+                    .map(this::toOtherParty)
                     .toList())
             .larDetails(
                 new LarDetails()
@@ -139,6 +143,40 @@ public class SoaCaseOutcomeMapper {
         .filter(party -> !caseOpponentIds.contains(party.getEbsId()))
         .forEach(party -> distinct.putIfAbsent(party.getEbsId(), party));
     return new ArrayList<>(distinct.values());
+  }
+
+  /**
+   * As legacy's {@code convertToEBSOtherParty}, a new award party is sent with its address and
+   * contact details, which the shared application mapping leaves out.
+   */
+  OtherParty toOtherParty(final OpponentDetail opponent) {
+    final OtherParty otherParty = soaApplicationMapper.toSoaOtherParty(opponent);
+    if (otherParty == null) {
+      return null;
+    }
+    if (otherParty.getPerson() != null) {
+      otherParty
+          .getPerson()
+          .address(soaApplicationMapper.toSoaAddressDetail(opponent.getAddress()))
+          .contactDetails(toContactDetail(opponent));
+    }
+    if (otherParty.getOrganisation() != null) {
+      final OtherPartyOrganisation organisation = otherParty.getOrganisation();
+      if (organisation.getAddress() == null) {
+        organisation.address(soaApplicationMapper.toSoaAddressDetail(opponent.getAddress()));
+      }
+      organisation.contactDetails(toContactDetail(opponent));
+    }
+    return otherParty;
+  }
+
+  private ContactDetail toContactDetail(final OpponentDetail opponent) {
+    return new ContactDetail()
+        .emailAddress(opponent.getEmailAddress())
+        .mobileNumber(opponent.getTelephoneMobile())
+        .telephoneHome(opponent.getTelephoneHome())
+        .telephoneWork(opponent.getTelephoneWork())
+        .fax(opponent.getFaxNumber());
   }
 
   /** As in legacy, the submitting user is recorded as the last updater of the case. */
@@ -194,7 +232,7 @@ public class SoaCaseOutcomeMapper {
                 .preCertificateAwardLsc(zeroIfNull(award.getPreCertificateLscCost()))
                 .preCertificateAwardOth(zeroIfNull(award.getPreCertificateOtherCost()))
                 .liableParties(liableParties)
-                .recovery(toRecovery(award.getRecovery()))
+                .recovery(toRecovery(award.getRecovery(), AwardUtil.awardAmount(award)))
                 .serviceAddress(
                     address(
                         award.getAddressLine1(),
@@ -214,7 +252,7 @@ public class SoaCaseOutcomeMapper {
                 .orderDateServed(award.getOrderServedDate())
                 .statutoryChangeReason(award.getStatutoryChargeExemptReason())
                 .liableParties(liableParties)
-                .recovery(toRecovery(award.getRecovery()))
+                .recovery(toRecovery(award.getRecovery(), AwardUtil.awardAmount(award)))
                 .serviceAddress(
                     address(
                         award.getAddressLine1(), award.getAddressLine2(), award.getAddressLine3()))
@@ -229,7 +267,8 @@ public class SoaCaseOutcomeMapper {
                 .awardedPercentage(award.getAwardedPercentage())
                 .description(award.getDescription())
                 .disputedPercentage(award.getDisputedPercentage())
-                .equity(award.getEquity() == null ? null : award.getEquity().toPlainString())
+                // As in legacy, equity is derived rather than taken as stored.
+                .equity(AwardUtil.equity(award).toPlainString())
                 .landChargeRegistration(award.getLandChargeRegistration())
                 .mortgageAmountDue(award.getMortgageAmountDue())
                 .noRecoveryDetails(award.getNoRecoveryDetails())
@@ -249,7 +288,7 @@ public class SoaCaseOutcomeMapper {
                         .date(award.getValuationDate()))
                 .timeRelatedAward(
                     Boolean.TRUE.equals(award.getRecoveryOfAwardTimeRelated())
-                        ? toTimeRelatedAward(award.getTimeRecovery(), award.getAwardCode())
+                        ? toTimeRelatedAward(award, award.getTimeRecovery())
                         : null));
   }
 
@@ -277,15 +316,19 @@ public class SoaCaseOutcomeMapper {
                         .date(award.getValuationDate()))
                 .timeRelatedAward(
                     Boolean.TRUE.equals(award.getRecoveryOfAwardTimeRelated())
-                        ? toTimeRelatedAward(award.getTimeRecovery(), award.getAwardCode())
+                        ? toTimeRelatedAward(award, award.getTimeRecovery())
                         : null));
   }
 
-  Recovery toRecovery(final RecoveryDetail recovery) {
+  /**
+   * The award value is the parent award's, which legacy copies onto the recovery and the summary
+   * shows, rather than the amount stored against the recovery.
+   */
+  Recovery toRecovery(final RecoveryDetail recovery, final BigDecimal parentAwardAmount) {
     if (recovery == null) {
       return null;
     }
-    final BigDecimal awardValue = zeroIfNull(recovery.getAwardAmount());
+    final BigDecimal awardValue = zeroIfNull(parentAwardAmount);
     return new Recovery()
         .awardValue(awardValue)
         .leaveOfCourtReqdInd(recovery.getLeaveOfCourtRequiredInd())
@@ -321,17 +364,21 @@ public class SoaCaseOutcomeMapper {
                 .subtract(zeroIfNull(recovery.getClientRecoveryAmount())));
   }
 
-  /** The award type is the award's own code, as in legacy, rather than the time recovery's. */
-  TimeRelatedAward toTimeRelatedAward(final TimeRecoveryDetail recovery, final String awardCode) {
+  /**
+   * As in legacy, the amount, description and award type come from the parent land or other asset
+   * award, as shown on the summary; the trigger, date and details are the time recovery's own.
+   */
+  TimeRelatedAward toTimeRelatedAward(
+      final BaseAwardDetail award, final TimeRecoveryDetail recovery) {
     if (recovery == null) {
       return null;
     }
     return new TimeRelatedAward()
-        .amount(recovery.getAwardAmount())
+        .amount(AwardUtil.awardAmount(award))
         .awardDate(recovery.getEffectiveDate())
         .awardTriggeringEvent(recovery.getTriggeringEvent())
-        .awardType(awardCode)
-        .description(recovery.getDescription())
+        .awardType(award.getAwardCode())
+        .description(award.getDescription())
         .otherDetails(recovery.getTimeRelatedRecoveryDetails());
   }
 

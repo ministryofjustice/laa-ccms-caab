@@ -15,7 +15,6 @@ import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -30,6 +29,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 import reactor.core.publisher.Mono;
 import uk.gov.laa.ccms.caab.bean.CaseDischargeFormData;
+import uk.gov.laa.ccms.caab.bean.OutcomeSubmissionState;
 import uk.gov.laa.ccms.caab.client.CaabApiClient;
 import uk.gov.laa.ccms.caab.client.SoaApiClient;
 import uk.gov.laa.ccms.caab.constants.CcmsModule;
@@ -620,7 +620,11 @@ class OutcomeSubmissionServiceTest {
     when(evidenceService.uploadAndUpdateDocuments(pending, "case", null, user))
         .thenReturn(Mono.empty());
     final List<BaseEvidenceDocumentDetail> registered =
-        List.of(new BaseEvidenceDocumentDetail().registeredDocumentId("doc"));
+        List.of(
+            new BaseEvidenceDocumentDetail()
+                .id(7)
+                .registeredDocumentId("doc")
+                .transferStatus("SUCCESS"));
     when(evidenceService.getRegisteredDocumentsForSubmission("case", "case", CcmsModule.OUTCOME))
         .thenReturn(Mono.just(registered));
 
@@ -631,7 +635,11 @@ class OutcomeSubmissionServiceTest {
     when(soaApiClient.updateCase(user.getLoginId(), user.getUserType(), caseDetail, "Outcome"))
         .thenReturn(Mono.just(new CaseTransactionResponse().transactionId("tx-1")));
 
-    assertThat(service.submitOutcome(currentCase, draft, user)).isEqualTo("tx-1");
+    // What was sent is recorded, so only that is removed once EBS confirms it.
+    assertThat(service.submitOutcome(currentCase, draft, user))
+        .isEqualTo(
+            new OutcomeSubmissionState(
+                "case", user.getProvider().getId().intValue(), "tx-1", 42, List.of(7)));
 
     verify(evidenceService).registerPreviouslyUploadedDocuments(pending, user);
     // The land award has no parties, so none are looked up for it.
@@ -653,7 +661,7 @@ class OutcomeSubmissionServiceTest {
     when(soaApiClient.updateCase(user.getLoginId(), user.getUserType(), caseDetail, "Outcome"))
         .thenReturn(Mono.just(new CaseTransactionResponse().transactionId("tx-1")));
 
-    assertThat(service.submitOutcome(currentCase, draft, user)).isEqualTo("tx-1");
+    assertThat(service.submitOutcome(currentCase, draft, user).transactionId()).isEqualTo("tx-1");
     verify(evidenceService, never()).registerPreviouslyUploadedDocuments(any(), any());
     verify(evidenceService, never()).uploadAndUpdateDocuments(any(), any(), any(), any());
   }
@@ -685,33 +693,66 @@ class OutcomeSubmissionServiceTest {
     verifyNoInteractions(soaApiClient, evidenceService, soaCaseOutcomeMapper);
   }
 
-  @Test
-  void confirmedOutcomeRemovesTheLocalDraftAndItsDocuments() {
-    when(outcomes.getCaseOutcome("case", user.getProvider().getId().intValue()))
-        .thenReturn(Optional.of(draft));
-    when(client.deleteCaseOutcome(42, user.getLoginId())).thenReturn(Mono.empty());
-    when(client.deleteEvidenceDocuments(
-            "case", "case", null, null, CcmsModule.OUTCOME.getCode(), null, user.getLoginId()))
+  @ParameterizedTest
+  @ValueSource(strings = {"FAILED", ""})
+  void outcomeIsNotSentWhenAnAttachmentWasNotTransferred(final String transferStatus) {
+    currentCase.setAvailableFunctions(List.of("PO"));
+    final var pending =
+        new EvidenceDocumentDetails()
+            .content(List.of(new BaseEvidenceDocumentDetail().registeredDocumentId("doc")));
+    when(evidenceService.getEvidenceDocumentsForCase("case", CcmsModule.OUTCOME))
+        .thenReturn(Mono.just(pending));
+    when(evidenceService.uploadAndUpdateDocuments(pending, "case", null, user))
         .thenReturn(Mono.empty());
+    when(evidenceService.getRegisteredDocumentsForSubmission("case", "case", CcmsModule.OUTCOME))
+        .thenReturn(
+            Mono.just(
+                List.of(
+                    new BaseEvidenceDocumentDetail()
+                        .id(7)
+                        .registeredDocumentId("doc")
+                        .transferStatus(transferStatus.isEmpty() ? null : transferStatus))));
 
-    service.removeSubmittedOutcome("case", user);
-
-    verify(client).deleteCaseOutcome(42, user.getLoginId());
-    verify(client)
-        .deleteEvidenceDocuments(
-            "case", "case", null, null, CcmsModule.OUTCOME.getCode(), null, user.getLoginId());
+    assertThatThrownBy(() -> service.submitOutcome(currentCase, draft, user))
+        .isInstanceOf(IllegalStateException.class);
+    verifyNoInteractions(soaApiClient, soaCaseOutcomeMapper);
   }
 
   @Test
-  void confirmedOutcomeWithoutLocalDraftOnlyRemovesDocuments() {
-    when(outcomes.getCaseOutcome("case", user.getProvider().getId().intValue()))
-        .thenReturn(Optional.empty());
-    when(client.deleteEvidenceDocuments(any(), any(), any(), any(), any(), any(), any()))
-        .thenReturn(Mono.empty());
+  void submissionErrorsIncludeTheNoChangesCheckOnlyWithoutOtherErrorsOrADischarge() {
+    currentCase.setAvailableFunctions(List.of("PO"));
+    assertThat(service.submissionErrors(currentCase, user, draft))
+        .containsExactly("case.outcomeSubmission.noChanges");
 
-    service.removeSubmittedOutcome("case", user);
+    draft.financialAwards(List.of(new FinancialAwardDetail().interimAward("N")));
+    assertThat(service.submissionErrors(currentCase, user, draft))
+        .containsExactly("case.outcomeSubmission.financialParties");
+  }
 
-    verify(client, never()).deleteCaseOutcome(any(), any());
+  @Test
+  void confirmedOutcomeRemovesOnlyTheDraftAndDocumentsSent() {
+    when(client.deleteCaseOutcome(42, user.getLoginId())).thenReturn(Mono.empty());
+    when(client.deleteEvidenceDocument(any(), eq(user.getLoginId()))).thenReturn(Mono.empty());
+
+    service.removeSubmittedOutcome(
+        new OutcomeSubmissionState("case", 1, "tx-1", 42, List.of(7, 8)), user);
+
+    verify(client).deleteCaseOutcome(42, user.getLoginId());
+    verify(client).deleteEvidenceDocument(7, user.getLoginId());
+    verify(client).deleteEvidenceDocument(8, user.getLoginId());
+    verify(client, never())
+        .deleteEvidenceDocuments(any(), any(), any(), any(), any(), any(), any());
+    verifyNoInteractions(outcomes);
+  }
+
+  @Test
+  void confirmedOutcomeWithoutDocumentsOnlyRemovesTheDraft() {
+    when(client.deleteCaseOutcome(42, user.getLoginId())).thenReturn(Mono.empty());
+
+    service.removeSubmittedOutcome(new OutcomeSubmissionState("case", 1, "tx-1", 42, null), user);
+
+    verify(client).deleteCaseOutcome(42, user.getLoginId());
+    verify(client, never()).deleteEvidenceDocument(any(), any());
   }
 
   private void setAwards(CaseOutcomeDetail outcome, BaseAwardDetail award) {

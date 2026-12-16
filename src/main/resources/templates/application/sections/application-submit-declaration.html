@@ -14,7 +14,9 @@
   </div>
   <div id="main-content" th:with="backUrl=${declarationBackUrl} ?: '/application/submit/summary'">
     <form action="#" th:action="@{${declarationAction} ?: '/application/declaration'}" th:object="${summarySubmissionFormData}" method="post">
-      <div th:replace="~{partials/error-summary :: error-summary}"></div>
+      <th:block th:with="globalErrorTarget='declaration_0'">
+        <div th:replace="~{partials/error-summary :: error-summary}"></div>
+      </th:block>
       <span class="govuk-caption-l" th:text="${declarationCaption} ?: 'Application summary'"></span>
       <h1 class="govuk-heading-l">
         Sign declaration
@@ -29,13 +31,14 @@
       <div class="govuk-grid-row">
         <div class="govuk-grid-column-full">
           <div class="govuk-form-group" th:classappend="${#fields.hasGlobalErrors()} ? 'govuk-form-group--error'">
-            <fieldset class="govuk-fieldset">
+            <fieldset class="govuk-fieldset"
+                      th:attr="aria-describedby=${#fields.hasGlobalErrors()} ? 'declaration-error' : null">
               <legend class="govuk-fieldset__legend govuk-fieldset__legend--m">
           <span class="govuk-fieldset__heading">
             Declarations
           </span>
               </legend>
-              <p class="govuk-error-message" th:if="${#fields.hasGlobalErrors()}">
+              <p class="govuk-error-message" id="declaration-error" th:if="${#fields.hasGlobalErrors()}">
                 <span class="govuk-visually-hidden">Error:</span>
                 <span th:each="error : ${#fields.globalErrors()}" th:text="${error}"></span>
               </p>

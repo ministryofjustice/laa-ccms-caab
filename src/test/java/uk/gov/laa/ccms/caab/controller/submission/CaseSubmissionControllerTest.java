@@ -39,6 +39,7 @@ import static uk.gov.laa.ccms.caab.util.ConversionServiceUtils.getConversionServ
 import static uk.gov.laa.ccms.caab.util.EbsModelUtils.buildUserDetail;
 
 import jakarta.servlet.http.HttpSession;
+import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -54,6 +55,7 @@ import org.springframework.ui.Model;
 import reactor.core.publisher.Mono;
 import uk.gov.laa.ccms.caab.advice.ActiveCaseModelAdvice;
 import uk.gov.laa.ccms.caab.bean.ActiveCase;
+import uk.gov.laa.ccms.caab.bean.OutcomeSubmissionState;
 import uk.gov.laa.ccms.caab.constants.CaseContext;
 import uk.gov.laa.ccms.caab.constants.QuickEditTypeConstants;
 import uk.gov.laa.ccms.caab.constants.SubmissionConstants;
@@ -550,8 +552,11 @@ class CaseSubmissionControllerTest {
         .andExpect(request().sessionAttribute(ACTIVE_CASE, activeCase));
   }
 
+  private static final OutcomeSubmissionState SENT_OUTCOME =
+      new OutcomeSubmissionState("ref123", 123, "transaction123", 42, List.of(7));
+
   @Test
-  @DisplayName("Confirmed outcome removes its draft and refreshes the case for the overview")
+  @DisplayName("Confirmed outcome removes what was sent and refreshes the case for the overview")
   void confirmedOutcomeRemovesItsDraftAndRefreshesTheCase() throws Exception {
     final TransactionStatus status =
         new TransactionStatus().submissionStatus("SUCCESS").referenceNumber("ref123");
@@ -562,8 +567,7 @@ class CaseSubmissionControllerTest {
     mockMvc
         .perform(
             get("/amendments/submit-case/outcome")
-                .sessionAttr(SUBMISSION_TRANSACTION_ID, "transaction123")
-                .sessionAttr(OUTCOME_SUBMISSION_SENT, "ref123")
+                .sessionAttr(OUTCOME_SUBMISSION_SENT, SENT_OUTCOME)
                 .sessionAttr(OUTCOME_SUMMARY, new Object())
                 .sessionAttr(USER_DETAILS, userDetail))
         .andExpect(status().is3xxRedirection())
@@ -571,13 +575,82 @@ class CaseSubmissionControllerTest {
         .andExpect(request().sessionAttribute(SUBMISSION_RESULT, "confirmed"))
         .andExpect(request().sessionAttribute(CASE, refreshedCase))
         .andExpect(
-            request()
-                .sessionAttributeDoesNotExist(
-                    SUBMISSION_TRANSACTION_ID, OUTCOME_SUBMISSION_SENT, OUTCOME_SUMMARY));
+            request().sessionAttributeDoesNotExist(OUTCOME_SUBMISSION_SENT, OUTCOME_SUMMARY));
 
-    verify(outcomeSubmissionService).removeSubmittedOutcome("ref123", userDetail);
+    verify(outcomeSubmissionService).removeSubmittedOutcome(SENT_OUTCOME, userDetail);
     // An outcome is not an amendment draft, so the amendment cleanup must not run.
     verify(applicationService, never()).removeSubmittedAmendment(any(), any(), any());
+  }
+
+  @Test
+  @DisplayName("Outcome progress ignores the transaction of another submission journey")
+  void outcomeProgressIgnoresTheSharedSubmissionTransaction() throws Exception {
+    mockMvc
+        .perform(
+            get("/amendments/submit-case/outcome")
+                .sessionAttr(SUBMISSION_TRANSACTION_ID, "amendment-transaction")
+                .sessionAttr(OUTCOME_SUBMISSION_SENT, OutcomeSubmissionState.claimed("ref123", 123))
+                .sessionAttr(USER_DETAILS, userDetail))
+        .andExpect(view().name("submissions/submissionInProgress"))
+        .andExpect(request().sessionAttribute(SUBMISSION_TRANSACTION_ID, "amendment-transaction"));
+
+    verify(applicationService, never()).getCaseStatus(any());
+    verify(outcomeSubmissionService, never()).removeSubmittedOutcome(any(), any());
+  }
+
+  @Test
+  @DisplayName("Another journey's confirmed amendment leaves an outcome in progress untouched")
+  void confirmedAmendmentLeavesTheOutcomeSubmission() throws Exception {
+    when(applicationService.getCaseStatus("transaction123"))
+        .thenReturn(
+            Mono.just(
+                new TransactionStatus().submissionStatus("SUCCESS").referenceNumber("ref123")));
+    when(applicationService.getCase(anyString(), anyLong(), anyString()))
+        .thenReturn(new ApplicationDetail().caseReferenceNumber("ref123"));
+
+    mockMvc
+        .perform(
+            get("/amendments/submit-case")
+                .sessionAttr(SUBMISSION_TRANSACTION_ID, "transaction123")
+                .sessionAttr(OUTCOME_SUBMISSION_SENT, SENT_OUTCOME)
+                .sessionAttr(USER_DETAILS, userDetail))
+        .andExpect(redirectedUrl("/amendments/submit-case/confirmed"))
+        .andExpect(request().sessionAttribute(OUTCOME_SUBMISSION_SENT, SENT_OUTCOME));
+
+    verify(outcomeSubmissionService, never()).removeSubmittedOutcome(any(), any());
+  }
+
+  @Test
+  @DisplayName("Outcome confirmed for another case is not cleaned up")
+  void outcomeConfirmedForAnotherCaseIsNotCleanedUp() throws Exception {
+    when(applicationService.getCaseStatus("transaction123"))
+        .thenReturn(
+            Mono.just(
+                new TransactionStatus().submissionStatus("SUCCESS").referenceNumber("other")));
+
+    mockMvc
+        .perform(
+            get("/amendments/submit-case/outcome")
+                .sessionAttr(OUTCOME_SUBMISSION_SENT, SENT_OUTCOME)
+                .sessionAttr(USER_DETAILS, userDetail))
+        .andExpect(redirectedUrl("/amendments/submit-case/outcome/failed"));
+
+    verify(outcomeSubmissionService, never()).removeSubmittedOutcome(any(), any());
+  }
+
+  @Test
+  @DisplayName("Another provider's outcome submission is not followed")
+  void anotherProvidersOutcomeSubmissionIsNotFollowed() throws Exception {
+    mockMvc
+        .perform(
+            get("/amendments/submit-case/outcome")
+                .sessionAttr(
+                    OUTCOME_SUBMISSION_SENT,
+                    new OutcomeSubmissionState("ref123", 999, "transaction123", 42, List.of()))
+                .sessionAttr(USER_DETAILS, userDetail))
+        .andExpect(status().isConflict());
+
+    verify(applicationService, never()).getCaseStatus(any());
   }
 
   @Test
@@ -591,18 +664,18 @@ class CaseSubmissionControllerTest {
         .thenReturn(new ApplicationDetail().caseReferenceNumber("ref123"));
     doThrow(new IllegalStateException("down"))
         .when(outcomeSubmissionService)
-        .removeSubmittedOutcome("ref123", userDetail);
+        .removeSubmittedOutcome(SENT_OUTCOME, userDetail);
 
     mockMvc
         .perform(
             get("/amendments/submit-case/outcome")
-                .sessionAttr(SUBMISSION_TRANSACTION_ID, "transaction123")
+                .sessionAttr(OUTCOME_SUBMISSION_SENT, SENT_OUTCOME)
                 .sessionAttr(USER_DETAILS, userDetail))
         .andExpect(redirectedUrl("/amendments/submit-case/outcome/confirmed"));
   }
 
   @Test
-  @DisplayName("Failed outcome keeps its draft so it can be submitted again")
+  @DisplayName("Failed outcome keeps its draft and is released so it can be submitted again")
   void failedOutcomeKeepsItsDraft() throws Exception {
     when(applicationService.getCaseStatus("transaction123"))
         .thenReturn(Mono.just(new TransactionStatus().submissionStatus("ERROR")));
@@ -610,8 +683,7 @@ class CaseSubmissionControllerTest {
     mockMvc
         .perform(
             get("/amendments/submit-case/outcome")
-                .sessionAttr(SUBMISSION_TRANSACTION_ID, "transaction123")
-                .sessionAttr(OUTCOME_SUBMISSION_SENT, "ref123")
+                .sessionAttr(OUTCOME_SUBMISSION_SENT, SENT_OUTCOME)
                 .sessionAttr(USER_DETAILS, userDetail))
         .andExpect(redirectedUrl("/amendments/submit-case/outcome/failed"))
         .andExpect(request().sessionAttribute(SUBMISSION_RESULT, "failed"))
@@ -621,10 +693,33 @@ class CaseSubmissionControllerTest {
   }
 
   @Test
+  @DisplayName("Timed out outcome stays claimed so its progress can be followed again")
+  void timedOutOutcomeStaysClaimed() throws Exception {
+    when(submissionConstants.getMaxPollCount()).thenReturn(5);
+    when(applicationService.getCaseStatus("transaction123"))
+        .thenReturn(Mono.just(new TransactionStatus().submissionStatus("PENDING")));
+
+    mockMvc
+        .perform(
+            get("/amendments/submit-case/outcome")
+                .sessionAttr(OUTCOME_SUBMISSION_SENT, SENT_OUTCOME)
+                .sessionAttr(SUBMISSION_POLL_COUNT, 5)
+                .sessionAttr(USER_DETAILS, userDetail))
+        .andExpect(redirectedUrl("/amendments/submit-case/outcome/failed"))
+        .andExpect(request().sessionAttribute(OUTCOME_SUBMISSION_SENT, SENT_OUTCOME))
+        .andExpect(request().sessionAttributeDoesNotExist(SUBMISSION_POLL_COUNT));
+  }
+
+  @Test
   @DisplayName("Outcome submission in progress keeps polling its own status url")
   void outcomeSubmissionInProgressPollsItsOwnStatusUrl() throws Exception {
+    when(applicationService.getCaseStatus("transaction123"))
+        .thenReturn(Mono.just(new TransactionStatus().submissionStatus("PENDING")));
     mockMvc
-        .perform(get("/amendments/submit-case/outcome").sessionAttr(USER_DETAILS, userDetail))
+        .perform(
+            get("/amendments/submit-case/outcome")
+                .sessionAttr(OUTCOME_SUBMISSION_SENT, SENT_OUTCOME)
+                .sessionAttr(USER_DETAILS, userDetail))
         .andExpect(status().isOk())
         .andExpect(view().name("submissions/submissionInProgress"))
         .andExpect(model().attribute("submissionStatusUrl", "/amendments/submit-case/outcome"));

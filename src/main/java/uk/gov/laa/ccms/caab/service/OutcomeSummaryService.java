@@ -46,6 +46,7 @@ import uk.gov.laa.ccms.caab.model.TimeRecoveryDetail;
 import uk.gov.laa.ccms.caab.model.summary.OutcomeSummaryDisplay;
 import uk.gov.laa.ccms.caab.model.summary.OutcomeSummaryDisplay.Row;
 import uk.gov.laa.ccms.caab.model.summary.OutcomeSummaryDisplay.Section;
+import uk.gov.laa.ccms.caab.util.AwardUtil;
 import uk.gov.laa.ccms.caab.util.DateUtils;
 import uk.gov.laa.ccms.caab.util.DisplayUtil;
 import uk.gov.laa.ccms.caab.util.OpponentUtil;
@@ -264,9 +265,7 @@ public class OutcomeSummaryService {
           buildPercentageRow("disputedPercentage", a.getDisputedPercentage()),
           buildPercentageRow("awardedPercentage", a.getAwardedPercentage()),
           buildCurrencyRow("mortgageAmountDue", a.getMortgageAmountDue()),
-          buildCurrencyRow(
-              "equity",
-              sumAmounts(a.getValuationAmount()).subtract(sumAmounts(a.getMortgageAmountDue()))),
+          buildCurrencyRow("equity", AwardUtil.equity(a)),
           buildRow(
               "awardedBy", resolveLookupDescription(COMMON_VALUE_AWARDED_BY, a.getAwardedBy())),
           buildRow(
