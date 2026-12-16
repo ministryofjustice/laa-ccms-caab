@@ -5,13 +5,16 @@ import static uk.gov.laa.ccms.caab.constants.ApplicationConstants.AWARD_TYPE_FIN
 import static uk.gov.laa.ccms.caab.constants.ApplicationConstants.AWARD_TYPE_LAND;
 import static uk.gov.laa.ccms.caab.constants.ApplicationConstants.AWARD_TYPE_OTHER_ASSET;
 import static uk.gov.laa.ccms.caab.constants.ApplicationConstants.OPPONENT_TYPE_ORGANISATION;
+import static uk.gov.laa.ccms.caab.constants.CommonValueConstants.COMMON_VALUE_ORGANISATION_TYPES;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Function;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
@@ -32,6 +35,7 @@ import uk.gov.laa.ccms.caab.exception.CaabApplicationException;
 import uk.gov.laa.ccms.caab.mapper.CostAwardMapper;
 import uk.gov.laa.ccms.caab.mapper.LiablePartiesDisplayMapper;
 import uk.gov.laa.ccms.caab.mapper.OpponentMapper;
+import uk.gov.laa.ccms.caab.model.AddressDetail;
 import uk.gov.laa.ccms.caab.model.BaseAwardDetail;
 import uk.gov.laa.ccms.caab.model.CaseOutcomeCostsRequest;
 import uk.gov.laa.ccms.caab.model.CaseOutcomeDetail;
@@ -47,6 +51,8 @@ import uk.gov.laa.ccms.caab.model.ProceedingOutcomeDetail;
 import uk.gov.laa.ccms.caab.model.RecoveryRequest;
 import uk.gov.laa.ccms.caab.model.TimeRecoveryRequest;
 import uk.gov.laa.ccms.caab.model.sections.LiablePartiesDisplay;
+import uk.gov.laa.ccms.caab.util.OpponentUtil;
+import uk.gov.laa.ccms.data.model.CommonLookupValueDetail;
 
 /** Service class to handle Case Outcomes. */
 @Service
@@ -118,7 +124,7 @@ public class CaseOutcomeService {
     final var updated = opponentMapper.toIndividualOpponent(contact);
     opponentMapper.updateIndividualOtherDetails(
         opponentMapper.toIndividualOpponentOtherDetailsFormData(party.opponent()), updated);
-    updateIndividualLiableParty(party, loginId, updated);
+    updateAwardLiableParty(party, loginId, updated);
   }
 
   /** Saves Other Details while retaining the latest persisted contact details. */
@@ -133,7 +139,7 @@ public class CaseOutcomeService {
     final var party =
         requireIndividualLiableParty(caseReference, providerId, awardPath, awardId, opponentId);
     opponentMapper.updateIndividualOtherDetails(other, party.opponent());
-    updateIndividualLiableParty(party, loginId, party.opponent());
+    updateAwardLiableParty(party, loginId, party.opponent());
   }
 
   /**
@@ -164,6 +170,41 @@ public class CaseOutcomeService {
       final String awardPath,
       final Integer awardId,
       final Integer opponentId) {
+    final var party =
+        requireAwardLiableParty(caseReference, providerId, awardPath, awardId, opponentId);
+    if (!"Individual".equals(party.opponent().getType())
+        || !isAwardCreatedUnshared(party.opponent())) {
+      throw new CaabApplicationException("This individual party cannot be edited");
+    }
+    return party;
+  }
+
+  /**
+   * Loads an award-linked organisation, which may be award-created, shared or a case opponent.
+   *
+   * @throws CaabApplicationException if the award or organisation is unavailable
+   */
+  private AwardParty requireOrganisationLiableParty(
+      final String caseReference,
+      final Integer providerId,
+      final String awardPath,
+      final Integer awardId,
+      final Integer opponentId) {
+    final var party =
+        requireAwardLiableParty(caseReference, providerId, awardPath, awardId, opponentId);
+    if (!OpponentUtil.isOrganisation(party.opponent())) {
+      throw new CaabApplicationException("This organisation party cannot be edited");
+    }
+    return party;
+  }
+
+  /** Loads an opponent linked to the requested award within the case's outcome. */
+  private AwardParty requireAwardLiableParty(
+      final String caseReference,
+      final Integer providerId,
+      final String awardPath,
+      final Integer awardId,
+      final Integer opponentId) {
     final var outcome = requireCaseOutcome(caseReference, providerId);
     final var award = requireAward(outcome, awardTypeForPath(awardPath), awardId);
     final var opponents =
@@ -177,12 +218,97 @@ public class CaseOutcomeService {
             .findFirst()
             .orElseThrow(
                 () -> new CaabApplicationException("Opponent is not linked to the selected award"));
-    if (!"Individual".equals(opponent.getType())
-        || !StringUtils.startsWithIgnoreCase(opponent.getEbsId(), "AWARD")
-        || Boolean.TRUE.equals(opponent.getSharedInd())) {
-      throw new CaabApplicationException("This individual party cannot be edited");
-    }
     return new AwardParty(outcome, award, opponent);
+  }
+
+  /**
+   * Checks whether a party was created within an award and is not shared, so all of its details may
+   * be edited. Other organisations may only have their relationships edited.
+   *
+   * @param opponent the party to check
+   * @return true for non-shared parties with an AWARD-prefixed EBS id
+   */
+  private static boolean isAwardCreatedUnshared(final OpponentDetail opponent) {
+    return StringUtils.startsWithIgnoreCase(opponent.getEbsId(), "AWARD")
+        && !Boolean.TRUE.equals(opponent.getSharedInd());
+  }
+
+  /**
+   * Loads an award-linked organisation for editing. Award-created organisations are marked
+   * editable; shared organisations and case opponents are not, so only their relationships may be
+   * changed.
+   *
+   * @param caseReference the case reference number
+   * @param providerId the provider owning the case
+   * @param awardPath the award type's URL path segment
+   * @param awardId the award containing the party
+   * @param opponentId the organisation to load
+   * @return the organisation's form data, with display values for its read-only summary
+   */
+  public OrganisationOpponentFormData getOrganisationLiableParty(
+      final String caseReference,
+      final Integer providerId,
+      final String awardPath,
+      final Integer awardId,
+      final Integer opponentId) {
+    final var opponent =
+        requireOrganisationLiableParty(caseReference, providerId, awardPath, awardId, opponentId)
+            .opponent();
+    final String countryCode =
+        Optional.ofNullable(opponent.getAddress()).map(AddressDetail::getCountry).orElse(null);
+    final String organisationType =
+        describeCode(
+            opponent.getOrganisationType(),
+            code -> lookupService.getCommonValue(COMMON_VALUE_ORGANISATION_TYPES, code));
+    final String country = describeCode(countryCode, lookupService::getCountry);
+    return opponentMapper.toOrganisationOpponentFormData(
+        opponent, null, organisationType, null, null, country, isAwardCreatedUnshared(opponent));
+  }
+
+  private static String describeCode(
+      final String code, final Function<String, Mono<Optional<CommonLookupValueDetail>>> lookup) {
+    if (!StringUtils.hasText(code)) {
+      return null;
+    }
+    return lookup
+        .apply(code)
+        .blockOptional()
+        .flatMap(Function.identity())
+        .map(CommonLookupValueDetail::getDescription)
+        .orElse(code);
+  }
+
+  /**
+   * Saves an award-linked organisation. All details of an award-created organisation are updated;
+   * only the relationships and other information of any other organisation are updated.
+   *
+   * @param caseReference the case reference number
+   * @param providerId the provider owning the case
+   * @param awardPath the award type's URL path segment
+   * @param awardId the award containing the party
+   * @param opponentId the organisation to update
+   * @param loginId the user performing the update
+   * @param organisation the validated organisation details
+   */
+  public void updateOrganisationLiableParty(
+      final String caseReference,
+      final Integer providerId,
+      final String awardPath,
+      final Integer awardId,
+      final Integer opponentId,
+      final String loginId,
+      final OrganisationOpponentFormData organisation) {
+    final var party =
+        requireOrganisationLiableParty(caseReference, providerId, awardPath, awardId, opponentId);
+    final var opponent = party.opponent();
+    if (isAwardCreatedUnshared(opponent)) {
+      opponentMapper.updateOrganisationDetails(organisation, opponent);
+    } else {
+      opponent.setRelationshipToCase(organisation.getRelationshipToCase());
+      opponent.setRelationshipToClient(organisation.getRelationshipToClient());
+      opponent.setOtherInformation(organisation.getOtherInformation());
+    }
+    updateAwardLiableParty(party, loginId, opponent);
   }
 
   /**
@@ -192,7 +318,7 @@ public class CaseOutcomeService {
    * @param loginId the user performing the update
    * @param opponent the updated opponent payload
    */
-  private void updateIndividualLiableParty(
+  private void updateAwardLiableParty(
       final AwardParty party, final String loginId, final OpponentDetail opponent) {
     caabApiClient
         .updateAwardLiableParty(
@@ -261,30 +387,56 @@ public class CaseOutcomeService {
   }
 
   /**
-   * Checks whether a shared organisation is already linked to the award.
+   * Checks whether another organisation linked to the award is the same organisation, by party id
+   * (or EBS id, which holds the party id for shared organisations), or has the same name, ignoring
+   * case and extra whitespace. Names are not compared when both organisations come from the search,
+   * as different organisations, such as branches, can share a name.
    *
    * @param caseReference the case reference number
    * @param providerId the provider owning the case
    * @param awardPath the award type's URL path segment
    * @param awardId the award to check
-   * @param partyId the shared organisation's EBS party id
-   * @return true when a shared organisation with the party id is already linked to the award
+   * @param organisation the organisation being added or edited
+   * @param excludeOpponentId the organisation being edited, or null when adding
+   * @return true when a matching organisation is already linked to the award
    */
-  public boolean hasSharedOrganisationLiableParty(
+  public boolean hasDuplicateOrganisationLiableParty(
       final String caseReference,
       final Integer providerId,
       final String awardPath,
       final Integer awardId,
-      final String partyId) {
-    if (!StringUtils.hasText(partyId)) {
-      return false;
-    }
+      final OrganisationOpponentFormData organisation,
+      @Nullable final Integer excludeOpponentId) {
+    final String partyId = organisation.getPartyId();
+    final String name = normaliseName(organisation.getOrganisationName());
     return getAwardLiableParties(caseReference, providerId, awardPath, awardId).stream()
-        .filter(opponent -> OPPONENT_TYPE_ORGANISATION.equalsIgnoreCase(opponent.getType()))
-        .filter(opponent -> Boolean.TRUE.equals(opponent.getSharedInd()))
+        .filter(OpponentUtil::isOrganisation)
+        .filter(opponent -> !Objects.equals(opponent.getId(), excludeOpponentId))
         .anyMatch(
             opponent ->
-                partyId.equals(opponent.getPartyId()) || partyId.equals(opponent.getEbsId()));
+                (StringUtils.hasText(partyId)
+                        && (partyId.equals(opponent.getPartyId())
+                            || (Boolean.TRUE.equals(opponent.getSharedInd())
+                                && partyId.equals(opponent.getEbsId()))))
+                    || ((!StringUtils.hasText(partyId) || !isFromSearch(opponent))
+                        && !name.isEmpty()
+                        && name.equals(normaliseName(opponent.getOrganisationName()))));
+  }
+
+  /** Whether an organisation has an EBS party identity, rather than being entered by the user. */
+  private static boolean isFromSearch(final OpponentDetail opponent) {
+    return StringUtils.hasText(opponent.getPartyId())
+        || Boolean.TRUE.equals(opponent.getSharedInd());
+  }
+
+  /**
+   * Normalises an organisation name for duplicate comparison.
+   *
+   * @param name the organisation name
+   * @return the trimmed, lower-case name with internal whitespace collapsed, or empty if blank
+   */
+  public static String normaliseName(@Nullable final String name) {
+    return name == null ? "" : name.trim().replaceAll("\\s+", " ").toLowerCase(Locale.ROOT);
   }
 
   /** Deletes only the selected award, without replacing the case outcome aggregate. */

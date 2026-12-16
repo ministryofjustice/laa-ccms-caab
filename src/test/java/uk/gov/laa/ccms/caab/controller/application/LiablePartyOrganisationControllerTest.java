@@ -374,8 +374,13 @@ class LiablePartyOrganisationControllerTest {
   @Test
   void aSharedOrganisationAlreadyOnTheAwardIsNotAddedAgain() throws Exception {
     draft().setSelectedOrganisation(sharedOrganisation());
-    when(caseOutcomeService.hasSharedOrganisationLiableParty(
-            "300000001", 123, "cost-award", 7, "ORG-1"))
+    when(caseOutcomeService.hasDuplicateOrganisationLiableParty(
+            eq("300000001"),
+            eq(123),
+            eq("cost-award"),
+            eq(7),
+            org.mockito.ArgumentMatchers.argThat(o -> "ORG-1".equals(o.getPartyId())),
+            org.mockito.ArgumentMatchers.isNull()))
         .thenReturn(true);
 
     mvc.perform(validSharedConfirm())
@@ -401,7 +406,8 @@ class LiablePartyOrganisationControllerTest {
   @Test
   void duplicateCheckFailureRedisplaysTheEnteredValuesWithoutSaving() throws Exception {
     draft().setSelectedOrganisation(sharedOrganisation());
-    when(caseOutcomeService.hasSharedOrganisationLiableParty(any(), any(), any(), any(), any()))
+    when(caseOutcomeService.hasDuplicateOrganisationLiableParty(
+            any(), any(), any(), any(), any(), any()))
         .thenThrow(
             new CaabApiClientException("down", org.springframework.http.HttpStatus.BAD_GATEWAY));
 
@@ -506,6 +512,188 @@ class LiablePartyOrganisationControllerTest {
   }
 
   @Test
+  void createRejectsAnOrganisationWithTheSameNameAsOneOnTheAward() throws Exception {
+    draft();
+    when(caseOutcomeService.hasDuplicateOrganisationLiableParty(
+            any(), any(), any(), any(), any(), any()))
+        .thenReturn(true);
+
+    mvc.perform(validCreate())
+        .andExpect(view().name(ORGANISATION_CREATE_VIEW))
+        .andExpect(model().attributeHasErrors("liablePartyOrganisation"));
+    verifyNotSaved();
+    assertThat(flow()).isNotNull();
+  }
+
+  @Test
+  void editingAnAwardCreatedOrganisationShowsTheFullForm() throws Exception {
+    when(caseOutcomeService.getOrganisationLiableParty("300000001", 123, "cost-award", 7, 55))
+        .thenReturn(storedOrganisation(true));
+
+    mvc.perform(get(ORG + "/55/edit").session(session))
+        .andExpect(view().name(ORGANISATION_CREATE_VIEW))
+        .andExpect(model().attribute("organisationEditUrl", ORG + "/55/edit"))
+        .andExpect(model().attribute("partyListUrl", BASE))
+        .andExpect(
+            model()
+                .attribute(
+                    "liablePartyOrganisation",
+                    org.hamcrest.Matchers.hasProperty(
+                        "organisationName", org.hamcrest.Matchers.is("Acme Ltd"))));
+  }
+
+  @Test
+  void editingAnotherOrganisationShowsOnlyItsRelationships() throws Exception {
+    when(caseOutcomeService.getOrganisationLiableParty("300000001", 123, "cost-award", 7, 55))
+        .thenReturn(storedOrganisation(false));
+
+    mvc.perform(get(ORG + "/55/edit").session(session))
+        .andExpect(view().name(ORGANISATION_SHARED_VIEW))
+        .andExpect(model().attribute("organisationEditUrl", ORG + "/55/edit/relationships"))
+        .andExpect(model().attributeExists("liablePartySharedOrganisation"));
+  }
+
+  @Test
+  void readOnlyCasesCannotEditAnOrganisation() {
+    session.setAttribute(
+        CASE,
+        new ApplicationDetail().caseReferenceNumber("300000001").availableFunctions(List.of()));
+
+    assertThatThrownBy(() -> mvc.perform(get(ORG + "/55/edit").session(session)))
+        .hasRootCauseMessage("The case outcome is read-only");
+    verify(caseOutcomeService, never())
+        .getOrganisationLiableParty(any(), any(), any(), any(), any());
+  }
+
+  @Test
+  void fullEditSavesTheSubmittedDetailsIgnoringIdentityFields() throws Exception {
+    when(caseOutcomeService.getOrganisationLiableParty("300000001", 123, "cost-award", 7, 55))
+        .thenReturn(storedOrganisation(true));
+
+    mvc.perform(validEdit().param("shared", "true").param("partyId", "ORG-999").param("id", "99"))
+        .andExpect(redirectedUrl(BASE));
+
+    final var captor = ArgumentCaptor.forClass(OrganisationOpponentFormData.class);
+    verify(caseOutcomeService)
+        .updateOrganisationLiableParty(
+            eq("300000001"),
+            eq(123),
+            eq("cost-award"),
+            eq(7),
+            eq(55),
+            eq("testLoginId"),
+            captor.capture());
+    final var saved = captor.getValue();
+    assertThat(saved.getOrganisationName()).isEqualTo("Acme Ltd");
+    assertThat(saved.getShared()).isFalse();
+    assertThat(saved.getPartyId()).isNull();
+    assertThat(saved.getId()).isNull();
+    verify(caseOutcomeService, never())
+        .hasDuplicateOrganisationLiableParty(any(), any(), any(), any(), any(), any());
+  }
+
+  @Test
+  void fullEditRejectsARenameToAnotherOrganisationOnTheAward() throws Exception {
+    when(caseOutcomeService.getOrganisationLiableParty("300000001", 123, "cost-award", 7, 55))
+        .thenReturn(storedOrganisation(true));
+    when(caseOutcomeService.hasDuplicateOrganisationLiableParty(
+            eq("300000001"), eq(123), eq("cost-award"), eq(7), any(), eq(55)))
+        .thenReturn(true);
+
+    mvc.perform(validEdit().param("organisationName", "Other Ltd"))
+        .andExpect(view().name(ORGANISATION_CREATE_VIEW))
+        .andExpect(model().attribute("organisationEditUrl", ORG + "/55/edit"))
+        .andExpect(model().attributeHasErrors("liablePartyOrganisation"));
+    verifyNotUpdated();
+  }
+
+  @Test
+  void fullEditRedisplaysTheFormWhenSavingFails() throws Exception {
+    when(caseOutcomeService.getOrganisationLiableParty("300000001", 123, "cost-award", 7, 55))
+        .thenReturn(storedOrganisation(true));
+    doThrow(new CaabApiClientException("down", org.springframework.http.HttpStatus.BAD_GATEWAY))
+        .when(caseOutcomeService)
+        .updateOrganisationLiableParty(any(), any(), any(), any(), any(), any(), any());
+
+    mvc.perform(validEdit())
+        .andExpect(view().name(ORGANISATION_CREATE_VIEW))
+        .andExpect(model().attributeHasErrors("liablePartyOrganisation"));
+  }
+
+  @Test
+  void fullEditIsRejectedForAnOrganisationWithReadOnlyDetails() {
+    when(caseOutcomeService.getOrganisationLiableParty("300000001", 123, "cost-award", 7, 55))
+        .thenReturn(storedOrganisation(false));
+
+    assertThatThrownBy(() -> mvc.perform(validEdit()))
+        .hasRootCauseMessage("Only this organisation's relationships can be edited");
+    verifyNotUpdated();
+  }
+
+  @Test
+  void relationshipEditSavesOnlyTheRelationshipsOntoTheStoredOrganisation() throws Exception {
+    when(caseOutcomeService.getOrganisationLiableParty("300000001", 123, "cost-award", 7, 55))
+        .thenReturn(storedOrganisation(false));
+
+    mvc.perform(
+            post(ORG + "/55/edit/relationships")
+                .session(session)
+                .param("relationshipToCase", "OPP")
+                .param("relationshipToClient", "OTHER")
+                .param("otherInformation", "Updated")
+                .param("organisationName", "Tampered"))
+        .andExpect(redirectedUrl(BASE));
+
+    final var captor = ArgumentCaptor.forClass(OrganisationOpponentFormData.class);
+    verify(caseOutcomeService)
+        .updateOrganisationLiableParty(
+            eq("300000001"),
+            eq(123),
+            eq("cost-award"),
+            eq(7),
+            eq(55),
+            eq("testLoginId"),
+            captor.capture());
+    final var saved = captor.getValue();
+    assertThat(saved.getOrganisationName()).isEqualTo("Acme Ltd");
+    assertThat(saved.getRelationshipToCase()).isEqualTo("OPP");
+    assertThat(saved.getOtherInformation()).isEqualTo("Updated");
+    verify(caseOutcomeService, never())
+        .hasDuplicateOrganisationLiableParty(any(), any(), any(), any(), any(), any());
+  }
+
+  @Test
+  void relationshipEditRequiresTheRelationships() throws Exception {
+    when(caseOutcomeService.getOrganisationLiableParty("300000001", 123, "cost-award", 7, 55))
+        .thenReturn(storedOrganisation(false));
+
+    mvc.perform(post(ORG + "/55/edit/relationships").session(session))
+        .andExpect(view().name(ORGANISATION_SHARED_VIEW))
+        .andExpect(model().attribute("organisationEditUrl", ORG + "/55/edit/relationships"))
+        .andExpect(
+            model()
+                .attributeHasFieldErrors(
+                    "liablePartySharedOrganisation", "relationshipToCase", "relationshipToClient"));
+    verifyNotUpdated();
+  }
+
+  @Test
+  void relationshipEditIsRejectedForAFullyEditableOrganisation() {
+    when(caseOutcomeService.getOrganisationLiableParty("300000001", 123, "cost-award", 7, 55))
+        .thenReturn(storedOrganisation(true));
+
+    assertThatThrownBy(
+            () ->
+                mvc.perform(
+                    post(ORG + "/55/edit/relationships")
+                        .session(session)
+                        .param("relationshipToCase", "OPP")
+                        .param("relationshipToClient", "OTHER")))
+        .hasRootCauseMessage("This organisation must be edited in full");
+    verifyNotUpdated();
+  }
+
+  @Test
   void aConfirmationFormForAPreviouslySelectedOrganisationIsRejected() throws Exception {
     draft().setSelectedOrganisation(sharedOrganisation());
 
@@ -531,6 +719,42 @@ class LiablePartyOrganisationControllerTest {
         .param("selectedPartyId", "ORG-1")
         .param("relationshipToCase", "OPP")
         .param("relationshipToClient", "OTHER");
+  }
+
+  private org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder validCreate() {
+    return post(ORG + "/create")
+        .session(session)
+        .param("journeyToken", token())
+        .param("organisationName", "Test")
+        .param("organisationType", "LA")
+        .param("relationshipToCase", "OPP")
+        .param("relationshipToClient", "OTHER");
+  }
+
+  private org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder validEdit() {
+    return post(ORG + "/55/edit")
+        .session(session)
+        .param("organisationName", "Acme Ltd")
+        .param("organisationType", "LA")
+        .param("relationshipToCase", "OPP")
+        .param("relationshipToClient", "OTHER");
+  }
+
+  private static OrganisationOpponentFormData storedOrganisation(final boolean editable) {
+    final var organisation = new OrganisationOpponentFormData();
+    organisation.setId(55);
+    organisation.setOrganisationName("Acme Ltd");
+    organisation.setOrganisationType("LA");
+    organisation.setRelationshipToCase("OLD");
+    organisation.setRelationshipToClient("OLD");
+    organisation.setShared(!editable);
+    organisation.setEditable(editable);
+    return organisation;
+  }
+
+  private void verifyNotUpdated() {
+    verify(caseOutcomeService, never())
+        .updateOrganisationLiableParty(any(), any(), any(), any(), any(), any(), any());
   }
 
   private OrganisationLiablePartyFlow draft() {
