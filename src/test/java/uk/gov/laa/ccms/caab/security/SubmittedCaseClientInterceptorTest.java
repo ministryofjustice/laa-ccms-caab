@@ -14,6 +14,7 @@ import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.mock.web.MockHttpSession;
 import uk.gov.laa.ccms.caab.bean.ActiveCase;
+import uk.gov.laa.ccms.caab.logging.HandledException;
 import uk.gov.laa.ccms.caab.model.ApplicationDetail;
 
 @DisplayName("Submitted case client interceptor")
@@ -72,6 +73,7 @@ class SubmittedCaseClientInterceptorTest {
     assertThat(interceptor.preHandle(request, response, new Object())).isFalse();
     assertThat(response.getRedirectedUrl()).isEqualTo("/home");
     assertThat(RefusedActionSession.consumeNotAuthorised(session)).isTrue();
+    assertThat(HandledException.isMarked(request)).isTrue();
     verify(securityEventLogger).authorisationDenied(request);
   }
 

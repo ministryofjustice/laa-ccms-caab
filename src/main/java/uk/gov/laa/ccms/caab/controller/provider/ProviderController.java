@@ -3,7 +3,6 @@ package uk.gov.laa.ccms.caab.controller.provider;
 import static uk.gov.laa.ccms.caab.constants.SessionConstants.USER_DETAILS;
 
 import jakarta.servlet.http.HttpSession;
-import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
@@ -17,19 +16,15 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.SessionAttribute;
-import org.springframework.web.util.WebUtils;
 import uk.gov.laa.ccms.caab.bean.provider.ProviderFirmFormData;
 import uk.gov.laa.ccms.caab.bean.validators.provider.ProviderFirmValidator;
 import uk.gov.laa.ccms.caab.exception.CaabApplicationException;
-import uk.gov.laa.ccms.caab.logging.SessionCorrelationFilter;
-import uk.gov.laa.ccms.caab.security.AbsoluteSessionTimeoutFilter;
 import uk.gov.laa.ccms.caab.security.ProviderContext;
 import uk.gov.laa.ccms.caab.security.SecurityEventLogger;
 import uk.gov.laa.ccms.caab.security.UserFunctionAuthorities;
 import uk.gov.laa.ccms.caab.service.NotificationSearchOptionsCache;
 import uk.gov.laa.ccms.caab.service.UserService;
 import uk.gov.laa.ccms.caab.util.ApplicationEditorState;
-import uk.gov.laa.ccms.caab.util.SentApplications;
 import uk.gov.laa.ccms.data.model.BaseProvider;
 import uk.gov.laa.ccms.data.model.UserDetail;
 
@@ -120,29 +115,11 @@ public class ProviderController {
     UserFunctionAuthorities.replace(authentication, user, reloadedUser, session);
     securityEventLogger.privilegesReloaded(user.getFunctions(), reloadedUser.getFunctions());
     ProviderContext.setFromUser(reloadedUser);
-    clearProviderSessionState(session);
+    ApplicationEditorState.clearOnProviderChange(session);
     notificationSearchOptionsCache.clear();
-    ApplicationEditorState.clearOpenApplication(session);
-
     session.setAttribute(USER_DETAILS, reloadedUser);
 
     return "redirect:/home";
-  }
-
-  private static void clearProviderSessionState(HttpSession session) {
-    Collections.list(session.getAttributeNames()).stream()
-        .filter(name -> !isSessionInfrastructureAttribute(name))
-        .forEach(session::removeAttribute);
-  }
-
-  private static boolean isSessionInfrastructureAttribute(String name) {
-    return USER_DETAILS.equals(name)
-        || SentApplications.class.getName().equals(name)
-        || WebUtils.SESSION_MUTEX_ATTRIBUTE.equals(name)
-        || AbsoluteSessionTimeoutFilter.AUTHENTICATED_AT.equals(name)
-        || name.startsWith(SessionCorrelationFilter.class.getName() + ".")
-        || name.startsWith("SPRING_SECURITY_")
-        || name.startsWith("org.springframework.security.");
   }
 
   private UserDetail reloadUser(String loginId) {

@@ -103,8 +103,11 @@ class ApplicationEditorStateTest {
     session.setAttribute("SPRING_SECURITY_CONTEXT", new Object());
     session.setAttribute("authenticatedAt", new Object());
     session.setAttribute("org.springframework.security.web.csrf.CSRF_TOKEN", new Object());
+    session.setAttribute(
+        "org.springframework.web.servlet.FlashMapManager.FLASH_MAPS", new Object());
+    session.setAttribute("notificationSearchCriteria", new Object());
 
-    ApplicationEditorState.clearOpenApplication(session);
+    ApplicationEditorState.clearOnProviderChange(session);
 
     assertThat(Collections.list(session.getAttributeNames()))
         .containsExactlyInAnyOrder(
@@ -119,7 +122,7 @@ class ApplicationEditorStateTest {
     MockHttpSession session = sessionEditing(1);
     SentApplications.record(session, 1, "transaction1");
 
-    ApplicationEditorState.clearOpenApplication(session);
+    ApplicationEditorState.clearOnProviderChange(session);
 
     assertThat(SentApplications.transactionFor(session, 1)).contains("transaction1");
   }

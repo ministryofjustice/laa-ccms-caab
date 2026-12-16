@@ -10,6 +10,7 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.web.access.AccessDeniedHandler;
 import org.springframework.web.servlet.HandlerInterceptor;
 import uk.gov.laa.ccms.caab.bean.ActiveCase;
+import uk.gov.laa.ccms.caab.logging.HandledException;
 import uk.gov.laa.ccms.caab.model.ApplicationDetail;
 
 /**
@@ -42,11 +43,11 @@ public class SubmittedCaseClientInterceptor implements HandlerInterceptor {
     if (securityEventLogger != null) {
       securityEventLogger.authorisationDenied(request);
     }
-    refusal.handle(
-        request,
-        response,
+    final AccessDeniedException refusalReason =
         new AccessDeniedException(
-            "A submitted case's client is amended through the amendment pages"));
+            "A submitted case's client is amended through the amendment pages");
+    HandledException.mark(request, refusalReason);
+    refusal.handle(request, response, refusalReason);
     return false;
   }
 
