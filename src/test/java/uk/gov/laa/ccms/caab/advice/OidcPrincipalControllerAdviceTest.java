@@ -32,10 +32,13 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.MutablePropertyValues;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpSession;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -55,6 +58,7 @@ import uk.gov.laa.ccms.caab.controller.HomeController;
 import uk.gov.laa.ccms.caab.exception.CaabApplicationException;
 import uk.gov.laa.ccms.caab.security.CcmsOidcUser;
 import uk.gov.laa.ccms.caab.security.ProviderContext;
+import uk.gov.laa.ccms.caab.security.ProviderSessionGeneration;
 import uk.gov.laa.ccms.caab.security.SecurityEventLogger;
 import uk.gov.laa.ccms.caab.service.UserService;
 import uk.gov.laa.ccms.data.model.BaseProvider;
@@ -165,9 +169,11 @@ class OidcPrincipalControllerAdviceTest {
       assertThat(realSession.getAttribute(USER_DETAILS)).isSameAs(providerB);
     }
 
-    @Test
+    @ParameterizedTest
+    @ValueSource(strings = {"test", "TEST", "Test"})
     @DisplayName("User details are added to model from session when matching user in session")
-    public void whenPrincipalNotNullAndSessionContainsUser() {
+    public void whenPrincipalNotNullAndSessionContainsUser(String sessionLoginId) {
+      userDetails.setLoginId(sessionLoginId);
       when(session.getAttribute("user")).thenReturn(userDetails);
 
       advice.addOidcPrincipalToModel(authentication, model, session, request);
@@ -187,10 +193,15 @@ class OidcPrincipalControllerAdviceTest {
       UserDetail sessionUser = new UserDetail();
       sessionUser.setLoginId("different");
       when(session.getAttribute("user")).thenReturn(sessionUser);
+      when(session.getAttributeNames())
+          .thenReturn(Collections.enumeration(List.of("user", ACTIVE_CASE)));
 
       advice.addOidcPrincipalToModel(authentication, model, session, request);
 
-      verify(userService).getUser(any());
+      verify(userService).getUserByLoginId("test");
+      verify(userService, never()).getUser(any());
+      verify(session).removeAttribute(ACTIVE_CASE);
+      verify(model).asMap();
       verify(model).addAttribute("user", userDetails);
       verify(model).addAttribute("userAttributes", claims);
       verify(session).setAttribute("user", userDetails);
@@ -198,9 +209,109 @@ class OidcPrincipalControllerAdviceTest {
     }
 
     @Test
+    void changedPrincipalReplacesProfileFunctionsAndAllPreviousUserJourneysEvenAtTheSameFirm() {
+      UserDetail previous =
+          new UserDetail()
+              .userId(91)
+              .loginId("old-user")
+              .provider(new BaseProvider().id(10))
+              .functions(List.of("CA"));
+      userDetails.userId(92).provider(new BaseProvider().id(10)).functions(List.of("NOT"));
+      MockHttpSession realSession = new MockHttpSession();
+      realSession.setAttribute("user", previous);
+      realSession.setAttribute(ACTIVE_CASE, new Object());
+      realSession.setAttribute("assessmentLaunch.MEANS.case-1", "old-launch");
+      realSession.setAttribute("uk.gov.laa.ccms.caab.retainedUploads", new Object());
+      MockHttpServletRequest staleRequest = new MockHttpServletRequest();
+      long previousGeneration = ProviderSessionGeneration.capture(staleRequest, realSession);
+      CcmsOidcUser principal =
+          new CcmsOidcUser(
+              oidcUser,
+              "test",
+              List.of(new SimpleGrantedAuthority("group1"), new SimpleGrantedAuthority("CA")));
+      OAuth2AuthenticationToken token =
+          new OAuth2AuthenticationToken(principal, principal.getAuthorities(), "silas-identity");
+      ProviderContext.setProviderId(10);
+      AtomicReference<String> providerDuringLookup = new AtomicReference<>("unexpected");
+      when(userService.getUserByLoginId("test"))
+          .thenAnswer(
+              invocation -> {
+                providerDuringLookup.set(ProviderContext.getProviderId());
+                return Mono.just(userDetails);
+              });
+
+      try {
+        advice.addOidcPrincipalToModel(token, model, realSession, request);
+
+        assertThat(providerDuringLookup.get()).isNull();
+        assertThat(realSession.getAttribute("user")).isSameAs(userDetails);
+        assertThat(realSession.getAttribute(ACTIVE_CASE)).isNull();
+        assertThat(realSession.getAttribute("assessmentLaunch.MEANS.case-1")).isNull();
+        assertThat(realSession.getAttribute("uk.gov.laa.ccms.caab.retainedUploads")).isNull();
+        assertThat(ProviderContext.getProviderId()).isEqualTo("10");
+        assertThat(SecurityContextHolder.getContext().getAuthentication().getName())
+            .isEqualTo("test");
+        assertThat(SecurityContextHolder.getContext().getAuthentication().getAuthorities())
+            .extracting(GrantedAuthority::getAuthority)
+            .containsExactlyInAnyOrder("group1", "NOT");
+        assertThrows(
+            AccessDeniedException.class,
+            () ->
+                ProviderSessionGeneration.runIfCurrent(
+                    realSession,
+                    previousGeneration,
+                    () -> realSession.setAttribute(ACTIVE_CASE, "stale-case")));
+        assertThat(realSession.getAttribute(ACTIVE_CASE)).isNull();
+        verify(userService).getUserByLoginId("test");
+        verify(userService, never()).getUser(any());
+        verify(securityEventLogger).privilegesReloaded(List.of("CA"), List.of("NOT"));
+      } finally {
+        SecurityContextHolder.clearContext();
+      }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"empty", "error", "wrong-login", "missing-login"})
+    void changedPrincipalFailsClosedWhenItsProfileCannotBeResolved(String failure) {
+      UserDetail previous = new UserDetail().userId(91).loginId("old-user");
+      when(session.getAttribute("user")).thenReturn(previous);
+      when(session.getAttributeNames())
+          .thenReturn(Collections.enumeration(List.of("user", ACTIVE_CASE)));
+      Mono<UserDetail> lookup =
+          switch (failure) {
+            case "empty" -> Mono.empty();
+            case "error" -> Mono.error(new IllegalStateException("Profile lookup failed"));
+            case "wrong-login" -> Mono.just(previous);
+            case "missing-login" -> Mono.just(new UserDetail());
+            default -> throw new IllegalArgumentException(failure);
+          };
+      when(userService.getUserByLoginId("test")).thenReturn(lookup);
+      ProviderContext.setProviderId(10);
+      SecurityContextHolder.getContext().setAuthentication(authentication);
+
+      try {
+        assertThrows(
+            CaabApplicationException.class,
+            () -> advice.addOidcPrincipalToModel(authentication, model, session, request));
+
+        assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
+        assertThat(ProviderContext.getProviderId()).isNull();
+        verify(session).invalidate();
+        verify(userService, never()).getUser(any());
+        verify(model).asMap();
+        verifyNoMoreInteractions(model);
+      } finally {
+        SecurityContextHolder.clearContext();
+      }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"test", "TEST", "Test"})
     @DisplayName(
         "User details are retrieved from database and added to model when session missing user")
-    public void userDetailsRetrievedAndAddedWhenPrincipalNotNullAndSessionDoesNotContainUser() {
+    public void userDetailsRetrievedAndAddedWhenPrincipalNotNullAndSessionDoesNotContainUser(
+        String loadedLoginId) {
+      userDetails.setLoginId(loadedLoginId);
       when(session.getAttribute("user")).thenReturn(null);
 
       advice.addOidcPrincipalToModel(authentication, model, session, request);
@@ -235,12 +346,15 @@ class OidcPrincipalControllerAdviceTest {
       verifyNoInteractions(session);
     }
 
-    @Test
+    @ParameterizedTest
+    @CsvSource({"test, test", "TEST, test", "test, TEST", "Test, TEST"})
     @DisplayName(
         "User details are always retrieved from database when home page is requested, "
             + "even with matching user in session")
-    public void userDetailsRetrievedWhenHomePageRequested() {
-      when(session.getAttribute("user")).thenReturn(userDetails);
+    public void userDetailsRetrievedWhenHomePageRequested(
+        String sessionLoginId, String loadedLoginId) {
+      userDetails.setLoginId(loadedLoginId);
+      when(session.getAttribute("user")).thenReturn(new UserDetail().loginId(sessionLoginId));
 
       HandlerMethod handler = mock(HandlerMethod.class);
       when(request.getAttribute(HandlerMapping.BEST_MATCHING_HANDLER_ATTRIBUTE))

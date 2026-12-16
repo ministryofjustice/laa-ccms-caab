@@ -1030,6 +1030,12 @@ class ActionsAndNotificationsControllerTest {
     @Test
     @DisplayName("Should redirect to provide documents or evidence page")
     void shouldRedirectToProvideDocumentOrEvidencePage() {
+      when(notificationService.getDraftNotificationAttachments(
+              "234", userDetails.getProvider().getId()))
+          .thenReturn(
+              Mono.just(
+                  new NotificationAttachmentDetails()
+                      .content(List.of(new BaseNotificationAttachmentDetail().id(567)))));
       NotificationSearchCriteria criteria = buildNotificationSearchCritieria();
       Notifications notificationsMock = getNotificationsMock();
       Map<String, Object> flashMap = new HashMap<>();
@@ -1043,6 +1049,21 @@ class ActionsAndNotificationsControllerTest {
                       .flashAttrs(flashMap)))
           .hasStatus3xxRedirection()
           .hasRedirectedUrl("/notifications/234/provide-documents-or-evidence");
+    }
+
+    @Test
+    void anotherFirmsDraftIsNotLoadedIntoTheDocumentCache() {
+      when(notificationService.getDraftNotificationAttachments(
+              "234", userDetails.getProvider().getId()))
+          .thenReturn(Mono.just(new NotificationAttachmentDetails().content(List.of())));
+
+      assertThrows(
+          CaabApplicationException.class,
+          () ->
+              actionsAndNotificationsController.retrieveDraftNotificationAttachment(
+                  userDetails, "234", 567));
+
+      verify(notificationService, never()).retrieveDraftNotificationAttachment(any(), any(), any());
     }
   }
 
@@ -1415,15 +1436,21 @@ class ActionsAndNotificationsControllerTest {
       attachmentUploadFormData.setDocumentId(123);
       attachmentUploadFormData.setProviderId(999999);
       attachmentUploadFormData.setNotificationReference("tampered-notification");
+      attachmentUploadFormData.setNumber(99L);
+      attachmentUploadFormData.setStatus("tampered");
 
       NotificationAttachmentDetail notificationAttachment = new NotificationAttachmentDetail();
       notificationAttachment.setId(123);
       notificationAttachment.setSendBy("P");
+      notificationAttachment.setNumber(99L);
+      notificationAttachment.setStatus("tampered");
 
       BaseNotificationAttachmentDetail baseNotificationAttachment =
           new BaseNotificationAttachmentDetail();
       baseNotificationAttachment.setId(123);
       baseNotificationAttachment.setSendBy("P");
+      baseNotificationAttachment.setNumber(7L);
+      baseNotificationAttachment.setStatus("Ready to Submit");
 
       NotificationAttachmentDetails notificationAttachmentDetails =
           new NotificationAttachmentDetails();
@@ -1452,6 +1479,8 @@ class ActionsAndNotificationsControllerTest {
       assertThat(notificationAttachment.getProviderId())
           .isEqualTo(String.valueOf(userDetails.getProvider().getId()));
       assertThat(notificationAttachment.getNotificationReference()).isEqualTo("234");
+      assertThat(notificationAttachment.getNumber()).isEqualTo(7L);
+      assertThat(notificationAttachment.getStatus()).isEqualTo("Ready to Submit");
       verify(notificationService)
           .updateDraftNotificationAttachment(notificationAttachment, userDetails.getLoginId());
     }

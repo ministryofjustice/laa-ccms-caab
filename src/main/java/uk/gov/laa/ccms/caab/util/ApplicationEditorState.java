@@ -95,6 +95,13 @@ public final class ApplicationEditorState {
         .forEach(session::removeAttribute);
   }
 
+  /** Clears the previous user's journeys and submission locks, retaining session infrastructure. */
+  public static void clearForUserChange(HttpSession session) {
+    clearOnProviderChange(session);
+    session.removeAttribute(USER_DETAILS);
+    session.removeAttribute(SentApplications.class.getName());
+  }
+
   private static boolean isSessionInfrastructureAttribute(String name) {
     return USER_DETAILS.equals(name)
         || SentApplications.class.getName().equals(name)

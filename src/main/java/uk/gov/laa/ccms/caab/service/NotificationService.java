@@ -12,6 +12,7 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.util.CollectionUtils;
 import reactor.core.publisher.Flux;
@@ -332,6 +333,10 @@ public class NotificationService {
    */
   public Mono<NotificationAttachmentDetails> getDraftNotificationAttachments(
       final String notificationId, final Integer providerId) {
+    if (providerId == null) {
+      return Mono.error(
+          new AccessDeniedException("An active provider is required for notification drafts"));
+    }
     return caabApiClient.getNotificationAttachments(notificationId, providerId, null, null);
   }
 

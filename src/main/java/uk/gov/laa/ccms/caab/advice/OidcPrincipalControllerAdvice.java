@@ -8,6 +8,8 @@ import java.util.Objects;
 import java.util.function.Supplier;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.core.Ordered;
+import org.springframework.core.annotation.Order;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.core.oidc.user.OidcUser;
@@ -17,6 +19,7 @@ import org.springframework.web.bind.annotation.ControllerAdvice;
 import org.springframework.web.bind.annotation.InitBinder;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.method.HandlerMethod;
+import org.springframework.web.servlet.DispatcherServlet;
 import org.springframework.web.servlet.HandlerMapping;
 import org.springframework.web.util.WebUtils;
 import uk.gov.laa.ccms.caab.controller.HomeController;
@@ -34,6 +37,7 @@ import uk.gov.laa.ccms.data.model.UserDetail;
  * to the model.
  */
 @ControllerAdvice
+@Order(Ordered.HIGHEST_PRECEDENCE)
 @RequiredArgsConstructor
 @Slf4j
 public class OidcPrincipalControllerAdvice {
@@ -76,30 +80,38 @@ public class OidcPrincipalControllerAdvice {
       HttpServletRequest request) {
     String loginId = authentication.getName();
 
-    UserDetail user = new UserDetail();
-    user.setLoginId(loginId);
     UserDetail previous = (UserDetail) session.getAttribute("user");
+    final boolean userChanged =
+        previous != null && (loginId == null || !loginId.equalsIgnoreCase(previous.getLoginId()));
+    UserDetail user;
 
     // When the home page is requested, user details must be retrieved from the database to
     // ensure the correct provider is displayed, as it can be updated outside the control of
     // this service (via legacy PUI or EBS). See https://dsdmoj.atlassian.net/browse/CCMSPUI-949.
-    if (session.getAttribute("user") != null
+    if (previous != null
+        && !userChanged
         && !requestIsForController(request, HomeController.class)) {
-      user = (UserDetail) session.getAttribute("user");
-
-      if (!user.getLoginId().equals(loginId)) {
-        final Integer userId = user.getUserId();
-        user = loadUser(() -> userService.getUser(userId).block(), loginId);
-      }
-
+      user = previous;
     } else {
+      if (userChanged) {
+        ProviderContext.clear();
+        ProviderSessionGeneration.advance(request, session);
+        ApplicationEditorState.clearForUserChange(session);
+        // MVC has already copied session and incoming flash attributes into this model.
+        model.asMap().clear();
+        request.removeAttribute(DispatcherServlet.INPUT_FLASH_MAP_ATTRIBUTE);
+      }
       user = loadUser(() -> userService.getUserByLoginId(loginId).block(), loginId);
+      if (user != null && (loginId == null || !loginId.equalsIgnoreCase(user.getLoginId()))) {
+        endLogin(session);
+        throw new CaabApplicationException("Retrieved user does not match the authenticated login");
+      }
       if (previous != null && user != null) {
         UserFunctionAuthorities.replace(authentication, previous, user, session);
         securityEventLogger.privilegesReloaded(previous.getFunctions(), user.getFunctions());
         // Switched elsewhere (legacy PUI or EBS): nothing open under the old provider carries
         // over.
-        if (!Objects.equals(providerId(previous), providerId(user))) {
+        if (!userChanged && !Objects.equals(providerId(previous), providerId(user))) {
           ProviderSessionGeneration.advance(request, session);
           ApplicationEditorState.clearOnProviderChange(session);
         }

@@ -521,6 +521,7 @@ public class ActionsAndNotificationsController {
       @PathVariable(NOTIFICATION_ID) String notificationId,
       @PathVariable(ATTACHMENT_ID) Integer attachmentId) {
 
+    validateDraftNotificationAttachment(notificationId, user, attachmentId);
     notificationService.retrieveDraftNotificationAttachment(
         String.valueOf(attachmentId), user.getLoginId(), user.getUserType());
 
@@ -713,20 +714,20 @@ public class ActionsAndNotificationsController {
     return "notifications/upload-notification-attachment";
   }
 
-  private void validateDraftNotificationAttachment(
+  private BaseNotificationAttachmentDetail validateDraftNotificationAttachment(
       String notificationId, UserDetail user, Integer attachmentId) {
-    boolean belongsToNotification =
-        notificationService
-            .getDraftNotificationAttachments(notificationId, user.getProvider().getId())
-            .map(NotificationAttachmentDetails::getContent)
-            .blockOptional()
-            .orElseThrow(() -> new CaabApplicationException("Failed to retrieve draft attachments"))
-            .stream()
-            .anyMatch(attachment -> attachmentId.equals(attachment.getId()));
-    if (!belongsToNotification) {
-      throw new CaabApplicationException(
-          "Invalid notification attachment id: %s".formatted(attachmentId));
-    }
+    return notificationService
+        .getDraftNotificationAttachments(notificationId, user.getProvider().getId())
+        .map(NotificationAttachmentDetails::getContent)
+        .blockOptional()
+        .orElseThrow(() -> new CaabApplicationException("Failed to retrieve draft attachments"))
+        .stream()
+        .filter(attachment -> attachmentId.equals(attachment.getId()))
+        .findFirst()
+        .orElseThrow(
+            () ->
+                new CaabApplicationException(
+                    "Invalid notification attachment id: %s".formatted(attachmentId)));
   }
 
   private Integer attachmentIdFromQuery(HttpServletRequest request) {
@@ -781,11 +782,12 @@ public class ActionsAndNotificationsController {
 
     Integer attachmentId = attachmentIdFromQuery(request);
     Integer documentId = attachmentUploadFormData.getDocumentId();
+    BaseNotificationAttachmentDetail existingAttachment = null;
     if (attachmentId != null || documentId != null) {
       if (attachmentId == null || !attachmentId.equals(documentId)) {
         throw new CaabApplicationException("Mismatched notification attachment id");
       }
-      validateDraftNotificationAttachment(notificationId, user, attachmentId);
+      existingAttachment = validateDraftNotificationAttachment(notificationId, user, attachmentId);
     }
 
     RetainedUploads.restore(request, attachmentUploadFormData);
@@ -827,6 +829,8 @@ public class ActionsAndNotificationsController {
       if (!attachmentId.equals(notificationAttachmentDetail.getId())) {
         throw new CaabApplicationException("Mismatched notification attachment id");
       }
+      notificationAttachmentDetail.setNumber(existingAttachment.getNumber());
+      notificationAttachmentDetail.setStatus(existingAttachment.getStatus());
       notificationService.updateDraftNotificationAttachment(
           notificationAttachmentDetail, user.getLoginId());
     } else {

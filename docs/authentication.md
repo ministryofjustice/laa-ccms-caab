@@ -33,6 +33,11 @@ functions from EBS and is wrapped up as a `CcmsOidcUser` - an authenticated prin
 unchanged as a result: `OidcPrincipalControllerAdvice` and the route rules still see the CCMS user
 they always saw.
 
+Session profiles are matched to the authenticated CCMS login case-insensitively. A case-only
+difference preserves the current journey; a different user clears inherited session, model and
+flash data before loading their profile. A refreshed profile with a different or missing login ID
+ends the session.
+
 If the identity cannot be resolved, or the CCMS user cannot be loaded from EBS, login fails with a
 `CcmsUserResolutionException`. The user is redirected to `/authentication-error`, is told they
 cannot sign in, and is left unauthenticated - they are never partially admitted.
