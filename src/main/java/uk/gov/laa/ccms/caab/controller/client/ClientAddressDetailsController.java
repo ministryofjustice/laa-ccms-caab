@@ -185,6 +185,7 @@ public class ClientAddressDetailsController {
         } else {
           addressService.updateClientFormDataAddressDetails(
               addressDetails, addressFlow.getSelectedAddress());
+          clientAddressDetailsValidator.validateForAddressComponent(addressDetails, bindingResult);
           // @Validated runs before the disabled address fields are restored from the lookup.
           new SpringValidatorAdapter(beanValidator).validate(addressDetails, bindingResult);
         }
