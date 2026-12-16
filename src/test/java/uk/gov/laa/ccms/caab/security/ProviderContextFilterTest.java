@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
@@ -18,6 +19,7 @@ import jakarta.servlet.http.HttpSession;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -159,6 +161,97 @@ class ProviderContextFilterTest {
 
     assertEquals(403, response.getStatus());
     assertFalse(resumed.get());
+  }
+
+  @Test
+  void queuedRequestRedirectsWhenTheSessionWasInvalidatedWhileWaiting() throws Exception {
+    final HttpSession session = mock(HttpSession.class);
+    final Object sessionMutex = new Object();
+    AtomicBoolean invalidated = new AtomicBoolean();
+    AtomicInteger mutexReads = new AtomicInteger();
+    CountDownLatch firstRequestStarted = new CountDownLatch(1);
+    CountDownLatch invalidateSession = new CountDownLatch(1);
+    CountDownLatch queuedRequestCapturedMutex = new CountDownLatch(1);
+    AtomicInteger filterChainCalls = new AtomicInteger();
+    AtomicReference<Throwable> requestFailure = new AtomicReference<>();
+    when(session.getAttribute(anyString()))
+        .thenAnswer(
+            invocation -> {
+              String attribute = invocation.getArgument(0);
+              if (WebUtils.SESSION_MUTEX_ATTRIBUTE.equals(attribute)) {
+                if (mutexReads.incrementAndGet() == 2) {
+                  queuedRequestCapturedMutex.countDown();
+                }
+                return sessionMutex;
+              }
+              if (invalidated.get()) {
+                throw new IllegalStateException("invalidated");
+              }
+              return SessionConstants.USER_DETAILS.equals(attribute)
+                  ? new UserDetail().provider(new BaseProvider().id(12345))
+                  : null;
+            });
+    doAnswer(
+            invocation -> {
+              invalidated.set(true);
+              return null;
+            })
+        .when(session)
+        .invalidate();
+
+    MockHttpServletRequest firstRequest = new MockHttpServletRequest();
+    firstRequest.setSession(session);
+    MockHttpServletRequest queuedRequest = new MockHttpServletRequest();
+    queuedRequest.setSession(session);
+    MockHttpServletResponse queuedResponse = new MockHttpServletResponse();
+    Thread first =
+        new Thread(
+            () -> {
+              try {
+                filter.doFilter(
+                    firstRequest,
+                    new MockHttpServletResponse(),
+                    (req, res) -> {
+                      filterChainCalls.incrementAndGet();
+                      firstRequestStarted.countDown();
+                      try {
+                        invalidateSession.await();
+                      } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        throw new ServletException(e);
+                      }
+                      session.invalidate();
+                    });
+              } catch (Throwable e) {
+                requestFailure.set(e);
+              }
+            });
+    Thread queued =
+        new Thread(
+            () -> {
+              try {
+                filter.doFilter(
+                    queuedRequest,
+                    queuedResponse,
+                    (req, res) -> filterChainCalls.incrementAndGet());
+              } catch (Throwable e) {
+                requestFailure.compareAndSet(null, e);
+              }
+            });
+
+    first.start();
+    assertTrue(firstRequestStarted.await(5, TimeUnit.SECONDS));
+    queued.start();
+    assertTrue(queuedRequestCapturedMutex.await(5, TimeUnit.SECONDS));
+    invalidateSession.countDown();
+    first.join(5_000);
+    queued.join(5_000);
+
+    assertFalse(first.isAlive());
+    assertFalse(queued.isAlive());
+    assertNull(requestFailure.get());
+    assertEquals(1, filterChainCalls.get());
+    assertEquals("/home", queuedResponse.getRedirectedUrl());
   }
 
   @Test
