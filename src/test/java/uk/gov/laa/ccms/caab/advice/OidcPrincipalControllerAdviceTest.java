@@ -21,6 +21,8 @@ import jakarta.servlet.http.HttpSession;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -33,6 +35,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.MutablePropertyValues;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.mock.web.MockHttpSession;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -110,6 +113,57 @@ class OidcPrincipalControllerAdviceTest {
 
   @Nested
   class AddOidcPrincipalToModelTests {
+
+    @Test
+    @DisplayName("A stale advice request cannot write provider A back after provider B")
+    void staleAdviceCannotRestorePreviousUser() throws Exception {
+      UserDetail providerA =
+          new UserDetail().loginId("test").provider(new BaseProvider().id(1)).functions(List.of());
+      UserDetail providerB =
+          new UserDetail().loginId("test").provider(new BaseProvider().id(2)).functions(List.of());
+      MockHttpSession realSession = new MockHttpSession();
+      realSession.setAttribute(USER_DETAILS, providerA);
+      CountDownLatch loadStarted = new CountDownLatch(1);
+      CountDownLatch releaseLoad = new CountDownLatch(1);
+      CountDownLatch switchAttempted = new CountDownLatch(1);
+      when(userService.getUserByLoginId("test"))
+          .thenAnswer(
+              invocation -> {
+                loadStarted.countDown();
+                releaseLoad.await();
+                return Mono.just(providerA);
+              });
+      HandlerMethod handler = mock(HandlerMethod.class);
+      when(request.getAttribute(HandlerMapping.BEST_MATCHING_HANDLER_ATTRIBUTE))
+          .thenReturn(handler);
+      doReturn(HomeController.class).when(handler).getBeanType();
+
+      Thread advice =
+          new Thread(
+              () ->
+                  OidcPrincipalControllerAdviceTest.this.advice.addOidcPrincipalToModel(
+                      authentication, model, realSession, request));
+      Thread providerSwitch =
+          new Thread(
+              () -> {
+                switchAttempted.countDown();
+                synchronized (org.springframework.web.util.WebUtils.getSessionMutex(realSession)) {
+                  realSession.setAttribute(USER_DETAILS, providerB);
+                }
+              });
+
+      advice.start();
+      assertThat(loadStarted.await(5, TimeUnit.SECONDS)).isTrue();
+      providerSwitch.start();
+      assertThat(switchAttempted.await(5, TimeUnit.SECONDS)).isTrue();
+      Thread.sleep(100);
+      assertThat(providerSwitch.isAlive()).isTrue();
+      releaseLoad.countDown();
+      advice.join();
+      providerSwitch.join();
+
+      assertThat(realSession.getAttribute(USER_DETAILS)).isSameAs(providerB);
+    }
 
     @Test
     @DisplayName("User details are added to model from session when matching user in session")
