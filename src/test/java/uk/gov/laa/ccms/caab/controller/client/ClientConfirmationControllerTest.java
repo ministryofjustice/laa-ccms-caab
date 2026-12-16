@@ -39,11 +39,14 @@ import org.springframework.test.context.web.WebAppConfiguration;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.web.context.WebApplicationContext;
+import org.springframework.web.util.WebUtils;
 import reactor.core.publisher.Mono;
 import uk.gov.laa.ccms.caab.bean.ApplicationFormData;
 import uk.gov.laa.ccms.caab.mapper.ResultDisplayMapper;
+import uk.gov.laa.ccms.caab.security.ProviderContextFilter;
 import uk.gov.laa.ccms.caab.service.ApplicationService;
 import uk.gov.laa.ccms.caab.service.ClientService;
+import uk.gov.laa.ccms.caab.util.ApplicationEditorState;
 import uk.gov.laa.ccms.data.model.BaseOffice;
 import uk.gov.laa.ccms.data.model.BaseProvider;
 import uk.gov.laa.ccms.data.model.ClientDetail;
@@ -71,7 +74,10 @@ class ClientConfirmationControllerTest {
 
   @BeforeEach
   public void setup() {
-    mockMvc = standaloneSetup(clientConfirmationController).build();
+    mockMvc =
+        standaloneSetup(clientConfirmationController)
+            .addFilters(new ProviderContextFilter())
+            .build();
   }
 
   @Test
@@ -108,8 +114,11 @@ class ClientConfirmationControllerTest {
     ClientDetail clientInformation = new ClientDetail();
     MockHttpSession session = new MockHttpSession();
     session.setAttribute(USER_DETAILS, providerA);
+    session.setAttribute(APPLICATION_FORM_DATA, buildApplicationDetails());
     CountDownLatch clientLoadStarted = new CountDownLatch(1);
     CountDownLatch releaseClientLoad = new CountDownLatch(1);
+    CountDownLatch providerSwitchAttempted = new CountDownLatch(1);
+    CountDownLatch providerSwitchFinished = new CountDownLatch(1);
     AtomicReference<Throwable> requestFailure = new AtomicReference<>();
     when(clientService.getClient(clientReferenceNumber))
         .thenAnswer(
@@ -132,16 +141,32 @@ class ClientConfirmationControllerTest {
                 requestFailure.set(e);
               }
             });
+    Thread providerSwitch =
+        new Thread(
+            () -> {
+              providerSwitchAttempted.countDown();
+              synchronized (WebUtils.getSessionMutex(session)) {
+                ApplicationEditorState.clearOnProviderChange(session);
+                session.setAttribute(USER_DETAILS, providerB);
+                providerSwitchFinished.countDown();
+              }
+            });
 
     request.start();
     assertTrue(clientLoadStarted.await(5, TimeUnit.SECONDS));
-    session.setAttribute(USER_DETAILS, providerB);
+    providerSwitch.start();
+    assertTrue(providerSwitchAttempted.await(5, TimeUnit.SECONDS));
+    assertFalse(providerSwitchFinished.await(100, TimeUnit.MILLISECONDS));
     releaseClientLoad.countDown();
     request.join(5_000);
+    providerSwitch.join(5_000);
 
     assertFalse(request.isAlive());
+    assertFalse(providerSwitch.isAlive());
     assertNull(requestFailure.get());
     assertSame(providerB, session.getAttribute(USER_DETAILS));
+    assertNull(session.getAttribute(APPLICATION_FORM_DATA));
+    assertNull(session.getAttribute("clientInformation"));
   }
 
   @Test

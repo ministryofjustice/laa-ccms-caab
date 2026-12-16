@@ -47,12 +47,15 @@ import org.springframework.test.context.web.WebAppConfiguration;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.web.bind.WebDataBinder;
 import org.springframework.web.context.WebApplicationContext;
+import org.springframework.web.util.WebUtils;
 import reactor.core.publisher.Mono;
 import uk.gov.laa.ccms.caab.advice.NotificationsActiveCaseModelAdvice;
 import uk.gov.laa.ccms.caab.bean.ActiveCase;
 import uk.gov.laa.ccms.caab.bean.NotificationSearchCriteria;
 import uk.gov.laa.ccms.caab.exception.CaabApplicationException;
+import uk.gov.laa.ccms.caab.security.ProviderContextFilter;
 import uk.gov.laa.ccms.caab.service.NotificationService;
+import uk.gov.laa.ccms.caab.util.ApplicationEditorState;
 import uk.gov.laa.ccms.data.model.BaseProvider;
 import uk.gov.laa.ccms.data.model.NotificationInfo;
 import uk.gov.laa.ccms.data.model.Notifications;
@@ -72,7 +75,10 @@ class NotificationsSearchResultsControllerTest {
 
   @BeforeEach
   void setUp() {
-    mockMvc = standaloneSetup(notificationsSearchResultsController).build();
+    mockMvc =
+        standaloneSetup(notificationsSearchResultsController)
+            .addFilters(new ProviderContextFilter())
+            .build();
   }
 
   @Test
@@ -266,8 +272,11 @@ class NotificationsSearchResultsControllerTest {
     MockHttpSession session = new MockHttpSession();
     session.setAttribute(USER_DETAILS, providerA);
     session.setAttribute(NOTIFICATION_SEARCH_CRITERIA, buildNotificationSearchCriteria());
+    session.setAttribute(NOTIFICATIONS_SEARCH_RESULTS, getNotificationsMock());
     CountDownLatch searchStarted = new CountDownLatch(1);
     CountDownLatch releaseSearch = new CountDownLatch(1);
+    CountDownLatch providerSwitchAttempted = new CountDownLatch(1);
+    CountDownLatch providerSwitchFinished = new CountDownLatch(1);
     AtomicReference<Throwable> requestFailure = new AtomicReference<>();
     when(notificationService.getNotifications(any(), anyInt(), any(), any()))
         .thenAnswer(
@@ -293,16 +302,32 @@ class NotificationsSearchResultsControllerTest {
                 requestFailure.set(e);
               }
             });
+    Thread providerSwitch =
+        new Thread(
+            () -> {
+              providerSwitchAttempted.countDown();
+              synchronized (WebUtils.getSessionMutex(session)) {
+                ApplicationEditorState.clearOnProviderChange(session);
+                session.setAttribute(USER_DETAILS, providerB);
+                providerSwitchFinished.countDown();
+              }
+            });
 
     request.start();
     assertTrue(searchStarted.await(5, TimeUnit.SECONDS));
-    session.setAttribute(USER_DETAILS, providerB);
+    providerSwitch.start();
+    assertTrue(providerSwitchAttempted.await(5, TimeUnit.SECONDS));
+    assertFalse(providerSwitchFinished.await(100, TimeUnit.MILLISECONDS));
     releaseSearch.countDown();
     request.join(5_000);
+    providerSwitch.join(5_000);
 
     assertFalse(request.isAlive());
+    assertFalse(providerSwitch.isAlive());
     assertNull(requestFailure.get());
     assertSame(providerB, session.getAttribute(USER_DETAILS));
+    assertNull(session.getAttribute(NOTIFICATION_SEARCH_CRITERIA));
+    assertNull(session.getAttribute(NOTIFICATIONS_SEARCH_RESULTS));
   }
 
   @Test

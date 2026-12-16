@@ -10,12 +10,14 @@ import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
+import org.springframework.web.util.WebUtils;
 import uk.gov.laa.ccms.caab.constants.SessionConstants;
 import uk.gov.laa.ccms.data.model.UserDetail;
 
 /**
  * Seeds {@link ProviderContext} from an existing HTTP session without creating sessions for
- * unauthenticated requests, and guarantees thread cleanup when the dispatch completes.
+ * unauthenticated requests, serializes the security and MVC request lifecycle with provider
+ * changes, and guarantees thread cleanup when the dispatch completes.
  */
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE + 3)
@@ -39,8 +41,17 @@ public class ProviderContextFilter extends OncePerRequestFilter {
       throws ServletException, IOException {
     final String previous = ProviderContext.getProviderId();
     try {
-      ProviderContext.setFromUser(resolveSessionUser(request));
-      filterChain.doFilter(request, response);
+      final HttpSession session = request.getSession(false);
+      final Object sessionMutex = getSessionMutex(session);
+      if (sessionMutex == null) {
+        ProviderContext.setFromUser(resolveSessionUser(session));
+        filterChain.doFilter(request, response);
+      } else {
+        synchronized (sessionMutex) {
+          ProviderContext.setFromUser(resolveSessionUser(session));
+          filterChain.doFilter(request, response);
+        }
+      }
     } finally {
       if (previous == null) {
         ProviderContext.clear();
@@ -50,9 +61,19 @@ public class ProviderContextFilter extends OncePerRequestFilter {
     }
   }
 
-  private static UserDetail resolveSessionUser(final HttpServletRequest request) {
+  private static Object getSessionMutex(final HttpSession session) {
+    if (session == null) {
+      return null;
+    }
     try {
-      final HttpSession session = request.getSession(false);
+      return WebUtils.getSessionMutex(session);
+    } catch (final IllegalStateException invalidated) {
+      return null;
+    }
+  }
+
+  private static UserDetail resolveSessionUser(final HttpSession session) {
+    try {
       if (session != null
           && session.getAttribute(SessionConstants.USER_DETAILS) instanceof UserDetail user) {
         return user;
