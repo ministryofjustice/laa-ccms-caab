@@ -289,10 +289,11 @@ public class OutcomeSummaryController {
             .blockOptional()
             .orElseThrow(
                 () -> new IllegalStateException("Outcome declarations could not be retrieved"));
+    if (declarations.getContent() == null) {
+      return List.of();
+    }
     return new ArrayList<>(
-        Objects.requireNonNullElse(
-            submissionSummaryDisplayMapper.toDeclarationFormDataDynamicOptionList(declarations),
-            List.of()));
+        submissionSummaryDisplayMapper.toDeclarationFormDataDynamicOptionList(declarations));
   }
 
   private OutcomeSummaryDisplay requireOutcomeSummarySnapshot(
