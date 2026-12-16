@@ -20,6 +20,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.SessionAttribute;
 import org.springframework.web.bind.annotation.SessionAttributes;
 import reactor.core.publisher.Mono;
+import reactor.core.scheduler.Schedulers;
 import uk.gov.laa.ccms.caab.bean.ApplicationFormData;
 import uk.gov.laa.ccms.caab.mapper.ResultDisplayMapper;
 import uk.gov.laa.ccms.caab.security.ProviderSessionGeneration;
@@ -106,6 +107,7 @@ public class ClientConfirmationController {
     final long providerGeneration = ProviderSessionGeneration.capture(request, session);
     return applicationService
         .createApplication(applicationFormData, clientInformation, user)
+        .publishOn(Schedulers.boundedElastic())
         .doOnSuccess(
             applicationId ->
                 ProviderSessionGeneration.runIfCurrent(
