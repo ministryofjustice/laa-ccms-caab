@@ -1749,6 +1749,18 @@ class SoaApplicationMapperTest {
   }
 
   @Test
+  @DisplayName("Amended proceeding already in EBS keeps its EBS proceeding id")
+  void testToSoaProceedingDetail_ExistingEbsProceeding() {
+    final ProceedingDetail proceedingDetail =
+        new ProceedingDetail().id(123).ebsId("2342589").leadProceedingInd(false);
+
+    final uk.gov.laa.ccms.soa.gateway.model.ProceedingDetail result =
+        applicationMapper.toSoaProceedingDetail(proceedingDetail);
+
+    assertEquals("2342589", result.getProceedingCaseId());
+  }
+
+  @Test
   @DisplayName("Test toSoaProceedingDetail with null ProceedingDetail")
   void testToSoaProceedingDetail_Null() {
     assertNull(applicationMapper.toSoaProceedingDetail(null));

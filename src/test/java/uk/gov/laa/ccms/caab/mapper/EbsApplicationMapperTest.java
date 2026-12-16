@@ -1622,6 +1622,17 @@ class EbsApplicationMapperTest {
   }
 
   @Test
+  @DisplayName("Proceeding already in EBS keeps its EBS proceeding id")
+  void testToEbsProceedingDetail_ExistingEbsProceeding() {
+    final ProceedingDetail proceedingDetail =
+        new ProceedingDetail().id(123).ebsId("2342589").leadProceedingInd(false);
+
+    final Proceeding result = applicationMapper.toEbsProceedingDetail(proceedingDetail);
+
+    assertEquals("2342589", result.getProceedingCaseId());
+  }
+
+  @Test
   @DisplayName("Test toEbsProceedingDetail with null ProceedingDetail")
   void testToEbsProceedingDetail_Null() {
     assertNull(applicationMapper.toEbsProceedingDetail(null));

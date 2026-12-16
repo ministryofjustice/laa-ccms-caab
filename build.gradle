@@ -69,6 +69,16 @@ configurations.configureEach {
             details.useVersion '9.11.1'
             details.because 'Snyk override (SNYK-JAVA-ORGOW2ASM-21715439 and five related); 9.11 still carries an infinite-loop issue'
         }
+        if (details.requested.group == 'com.fasterxml.jackson.core'
+                && details.requested.name == 'jackson-core') {
+            details.useVersion '2.21.10'
+            details.because 'Snyk override (SNYK-JAVA-COMFASTERXMLJACKSONCORE-24426273); the Boot BOM pins 2.21.8'
+        }
+        if (details.requested.group == 'tools.jackson.core'
+                && details.requested.name in ['jackson-core', 'jackson-databind']) {
+            details.useVersion '3.1.10'
+            details.because 'Snyk override (SNYK-JAVA-TOOLSJACKSONCORE-24426172 and three related); the Boot BOM pins 3.1.8'
+        }
     }
 }
 
@@ -109,14 +119,14 @@ dependencies {
     implementation 'org.mapstruct:mapstruct:1.6.3'
     annotationProcessor 'org.mapstruct:mapstruct-processor:1.6.3'
 
-    implementation 'org.apache.tika:tika-core:4.2.0'
+    implementation 'org.apache.tika:tika-core:4.3.0'
 
     // These were previously pulled in transitively via the SAML/opensaml stack; declared
     // explicitly now that SAML has been replaced by OIDC (see EvidenceService, CspReportController,
     // ConnectorApiClient and the various mapper context classes).
     implementation 'com.google.guava:guava:33.8.0-jre'
     implementation 'org.apache.commons:commons-lang3:3.22.0'
-    implementation 'com.fasterxml.jackson.core:jackson-databind:2.23.0'
+    implementation 'com.fasterxml.jackson.core:jackson-databind:2.23.1'
 
     // Starters
     implementation 'org.springframework.boot:spring-boot-starter-thymeleaf'
