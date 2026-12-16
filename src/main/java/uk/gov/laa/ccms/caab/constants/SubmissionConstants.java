@@ -22,9 +22,15 @@ public class SubmissionConstants {
   /** Default destination after completing an amendment submission result screen. */
   public static final String DEFAULT_AMENDMENT_RETURN_URL = "/case/overview";
 
+  /** Submission context for an undertaking submitted from billing. */
+  public static final String SUBMISSION_CONTEXT_UNDERTAKING = "undertaking";
+
+  /** Submission context for an outcome and awards submission; returns to the case overview. */
+  public static final String SUBMISSION_CONTEXT_OUTCOME = "outcome";
+
   /** Return URLs for submission contexts that have a destination other than the default. */
   public static final Map<String, String> SUBMISSION_CONTEXT_RETURN_URLS =
-      Map.of("undertaking", "/case/billing");
+      Map.of(SUBMISSION_CONTEXT_UNDERTAKING, "/case/billing");
 
   /** submission used for submit general provider request. */
   public static final String SUBMISSION_SUBMIT_GENERAL_PROVIDER_REQUEST =

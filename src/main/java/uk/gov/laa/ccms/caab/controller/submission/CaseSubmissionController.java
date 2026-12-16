@@ -9,11 +9,14 @@ import static uk.gov.laa.ccms.caab.constants.SessionConstants.APPLICATION_ID;
 import static uk.gov.laa.ccms.caab.constants.SessionConstants.APPLICATION_SUMMARY;
 import static uk.gov.laa.ccms.caab.constants.SessionConstants.CASE;
 import static uk.gov.laa.ccms.caab.constants.SessionConstants.CASE_REFERENCE_NUMBER;
+import static uk.gov.laa.ccms.caab.constants.SessionConstants.OUTCOME_SUBMISSION_SENT;
+import static uk.gov.laa.ccms.caab.constants.SessionConstants.OUTCOME_SUMMARY;
 import static uk.gov.laa.ccms.caab.constants.SessionConstants.SUBMISSION_POLL_COUNT;
 import static uk.gov.laa.ccms.caab.constants.SessionConstants.SUBMISSION_QUICK_EDIT_TYPE;
 import static uk.gov.laa.ccms.caab.constants.SessionConstants.SUBMISSION_RESULT;
 import static uk.gov.laa.ccms.caab.constants.SessionConstants.SUBMISSION_TRANSACTION_ID;
 import static uk.gov.laa.ccms.caab.constants.SessionConstants.USER_DETAILS;
+import static uk.gov.laa.ccms.caab.constants.SubmissionConstants.SUBMISSION_CONTEXT_OUTCOME;
 import static uk.gov.laa.ccms.caab.constants.SubmissionConstants.SUBMISSION_SUBMIT_CASE;
 import static uk.gov.laa.ccms.caab.util.SubmissionUtil.redirectToSubmissionResult;
 import static uk.gov.laa.ccms.caab.util.SubmissionUtil.requireSessionAttribute;
@@ -34,6 +37,7 @@ import uk.gov.laa.ccms.caab.constants.CaseContext;
 import uk.gov.laa.ccms.caab.constants.SubmissionConstants;
 import uk.gov.laa.ccms.caab.logging.ChangesData;
 import uk.gov.laa.ccms.caab.service.ApplicationService;
+import uk.gov.laa.ccms.caab.service.OutcomeSubmissionService;
 import uk.gov.laa.ccms.data.model.TransactionStatus;
 import uk.gov.laa.ccms.data.model.UserDetail;
 
@@ -46,6 +50,8 @@ public class CaseSubmissionController {
   private final SubmissionConstants submissionConstants;
 
   private final ApplicationService applicationService;
+
+  private final OutcomeSubmissionService outcomeSubmissionService;
 
   private static final String SUBMISSION_CONFIRMED = "confirmed";
   private static final String SUBMISSION_FAILED = "failed";
@@ -65,7 +71,7 @@ public class CaseSubmissionController {
   @GetMapping(
       value = {
         "/{caseContext}/submit-case",
-        "/{caseContext}/submit-case/{submissionContext:undertaking}"
+        "/{caseContext}/submit-case/{submissionContext:undertaking|outcome}"
       })
   public String addCaseSubmission(
       @PathVariable final CaseContext caseContext,
@@ -136,7 +142,18 @@ public class CaseSubmissionController {
       final HttpSession session,
       final String caseReferenceNumber,
       final String submissionContext) {
-    if (caseContext.isAmendment()) {
+    if (SUBMISSION_CONTEXT_OUTCOME.equals(submissionContext)) {
+      // The outcome is now held in EBS, so remove the spent local outcome draft. The refreshed case
+      // then shows the proceedings' Outcome status and no longer offers Record Outcome.
+      try {
+        outcomeSubmissionService.removeSubmittedOutcome(caseReferenceNumber, user);
+      } catch (RuntimeException ex) {
+        // EBS has accepted the outcome, so the user must still see it confirmed.
+        log.error("Failed to remove submitted outcome draft for case {}", caseReferenceNumber, ex);
+      }
+      session.removeAttribute(OUTCOME_SUMMARY);
+      refreshCaseSession(caseReferenceNumber, user, session);
+    } else if (caseContext.isAmendment()) {
       // The amendment is now confirmed in EBS, so remove the spent TDS draft (mirrors old PUI's
       // post-submission cleanup) - otherwise a subsequent amendment would reuse the stale draft.
       // The submitting journey records its quick edit type in the session: it is not persisted
@@ -161,6 +178,7 @@ public class CaseSubmissionController {
     session.removeAttribute(SUBMISSION_POLL_COUNT);
     session.removeAttribute(SUBMISSION_TRANSACTION_ID);
     session.removeAttribute(SUBMISSION_QUICK_EDIT_TYPE);
+    session.removeAttribute(OUTCOME_SUBMISSION_SENT);
     session.setAttribute(SUBMISSION_RESULT, SUBMISSION_CONFIRMED);
     return "redirect:" + submissionStatusUrl(caseContext, submissionContext) + "/confirmed";
   }
@@ -228,7 +246,7 @@ public class CaseSubmissionController {
   @PostMapping(
       value = {
         "/{caseContext}/submit-case/confirmed",
-        "/{caseContext}/submit-case/{submissionContext:undertaking}/confirmed"
+        "/{caseContext}/submit-case/{submissionContext:undertaking|outcome}/confirmed"
       })
   public String clientUpdateSubmitted(
       @PathVariable("caseContext") CaseContext caseContext,
@@ -284,6 +302,8 @@ public class CaseSubmissionController {
     session.removeAttribute(SUBMISSION_POLL_COUNT);
     session.removeAttribute(SUBMISSION_TRANSACTION_ID);
     session.removeAttribute(SUBMISSION_QUICK_EDIT_TYPE);
+    // A failed outcome keeps its local draft, so it can be corrected and submitted again.
+    session.removeAttribute(OUTCOME_SUBMISSION_SENT);
     session.setAttribute(SUBMISSION_RESULT, SUBMISSION_FAILED);
     return "redirect:" + submissionStatusUrl(caseContext, submissionContext) + "/failed";
   }

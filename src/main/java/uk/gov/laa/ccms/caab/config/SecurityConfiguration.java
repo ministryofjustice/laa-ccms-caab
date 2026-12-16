@@ -244,6 +244,9 @@ public class SecurityConfiguration {
         .access(caseAction(UserRole.AMEND_CASE))
         .requestMatchers("/amendments/sections/client/details/**", "/amendments/client-update/**")
         .access(caseAction(UserRole.VIEW_CLIENT_DETAILS))
+        // An outcome submission's progress, confirmation and failure pages are its final steps.
+        .requestMatchers("/amendments/submit-case/outcome", "/amendments/submit-case/outcome/**")
+        .access(outcomeAction(UserRole.SUBMIT_CASE_OUTCOME))
         // The cost limit and means reassessment quick edits are also made to an open case.
         .requestMatchers(
             "/amendments/**",
@@ -323,7 +326,13 @@ public class SecurityConfiguration {
         // PUI.
         .requestMatchers("/case/outcome-and-awards/discharge")
         .access(outcomeAction(UserRole.SUBMIT_CASE_OUTCOME, UserRole.REQUEST_CASE_DISCHARGE))
-        .requestMatchers("/case/outcome-and-awards/submit")
+        // The summary, declaration and submission progress pages all lead to sending the outcome
+        // to EBS, so each needs SUBOUT.
+        .requestMatchers(
+            "/case/outcome-and-awards/submit",
+            "/case/outcome-and-awards/summary",
+            "/case/outcome-and-awards/summary/**",
+            "/case/outcome-and-awards/declaration")
         .access(outcomeAction(UserRole.SUBMIT_CASE_OUTCOME))
         .requestMatchers("/case/outcome-and-awards/proceeding/*/outcome/clear")
         .access(outcomeAction(UserRole.CLEAR_OUTCOME))

@@ -22,7 +22,7 @@
     </th:block>
     <form th:action="@{/case/outcome-and-awards/summary}" method="post">
       <div class="govuk-button-group">
-        <button class="govuk-button" id="nextOutcomeSummary" type="submit" th:text="#{site.next}"></button>
+        <button class="govuk-button" id="nextOutcomeSummary" type="submit" data-prevent-double-click="true" th:text="#{site.next}"></button>
         <a class="govuk-button govuk-button--secondary" id="backOutcomeSummary"
            th:href="@{/case/outcome-and-awards}" th:text="#{site.back}"></a>
         <a class="govuk-button govuk-button--secondary" id="printOutcomeBottom"

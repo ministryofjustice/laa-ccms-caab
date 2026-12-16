@@ -62,6 +62,25 @@ class SubmissionConfirmedControllerTest {
   }
 
   @Test
+  void outcomeSubmissionConfirmedUsesOutcomeConfirmationAction() throws Exception {
+    mockMvc
+        .perform(
+            get("/amendments/submit-case/outcome/confirmed")
+                .sessionAttr(SUBMISSION_RESULT, "confirmed"))
+        .andExpect(status().isOk())
+        .andExpect(view().name("submissions/submissionConfirmed"))
+        .andExpect(
+            model().attribute("confirmationUrl", "/amendments/submit-case/outcome/confirmed"));
+  }
+
+  @Test
+  void outcomeConfirmationIsNotShownTwice() throws Exception {
+    mockMvc
+        .perform(get("/amendments/submit-case/outcome/confirmed"))
+        .andExpect(redirectedUrl("/submissions/alreadySubmitted?returnUrl=/case/overview"));
+  }
+
+  @Test
   void testSubmissionsConfirmedForAmendmentsWhenSubmissionResultMissing() throws Exception {
     mockMvc
         .perform(get("/amendments/submit-case/confirmed"))
