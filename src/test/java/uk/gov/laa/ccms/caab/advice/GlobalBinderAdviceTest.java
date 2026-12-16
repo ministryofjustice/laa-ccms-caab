@@ -1,5 +1,6 @@
 package uk.gov.laa.ccms.caab.advice;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -7,6 +8,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.mock.web.MockHttpSession;
 import org.springframework.stereotype.Controller;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -19,6 +21,8 @@ import uk.gov.laa.ccms.caab.bean.ClientFlowFormData;
 import uk.gov.laa.ccms.caab.bean.ClientFormDataBasicDetails;
 import uk.gov.laa.ccms.caab.bean.ClientFormDataDeceasedDetails;
 import uk.gov.laa.ccms.caab.bean.validators.BaselineTextValidator;
+import uk.gov.laa.ccms.data.model.BaseProvider;
+import uk.gov.laa.ccms.data.model.UserDetail;
 
 /**
  * Exercises the binder advice through a real request, which the rest of the suite does not - the
@@ -73,6 +77,29 @@ class GlobalBinderAdviceTest {
         .perform(post("/validated").param("name", "O'Brien & Co."))
         .andExpect(status().isOk())
         .andExpect(content().string("ok"));
+  }
+
+  @Test
+  void authenticatedUserCannotBeChangedByRequestBinding() throws Exception {
+    UserDetail user =
+        new UserDetail().loginId("signed-in-user").userId(1).provider(new BaseProvider().id(10));
+    MockHttpSession session = new MockHttpSession();
+    session.setAttribute("user", user);
+
+    mockMvc
+        .perform(
+            post("/authenticated-user")
+                .session(session)
+                .flashAttr("user", user)
+                .param("provider.id", "20")
+                .param("loginId", "another-user")
+                .param("userId", "2")
+                .param("functions[0]", "CA"))
+        .andExpect(status().isOk())
+        .andExpect(content().string("signed-in-user:1:10"));
+
+    assertThat(user.getFunctions()).isNullOrEmpty();
+    assertThat(session.getAttribute("user")).isSameAs(user);
   }
 
   /**
@@ -172,6 +199,12 @@ class GlobalBinderAdviceTest {
 
   @Controller
   static class TestController {
+
+    @PostMapping("/authenticated-user")
+    @ResponseBody
+    String authenticatedUser(@ModelAttribute("user") final UserDetail user) {
+      return user.getLoginId() + ":" + user.getUserId() + ":" + user.getProvider().getId();
+    }
 
     @PostMapping("/country")
     @ResponseBody

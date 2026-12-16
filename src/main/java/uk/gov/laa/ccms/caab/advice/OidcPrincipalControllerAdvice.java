@@ -6,6 +6,8 @@ import java.util.Objects;
 import java.util.function.Supplier;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.core.Ordered;
+import org.springframework.core.annotation.Order;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.core.oidc.user.OidcUser;
@@ -13,6 +15,7 @@ import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.ControllerAdvice;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.method.HandlerMethod;
+import org.springframework.web.servlet.DispatcherServlet;
 import org.springframework.web.servlet.HandlerMapping;
 import uk.gov.laa.ccms.caab.controller.HomeController;
 import uk.gov.laa.ccms.caab.exception.CaabApplicationException;
@@ -28,6 +31,7 @@ import uk.gov.laa.ccms.data.model.UserDetail;
  * to the model.
  */
 @ControllerAdvice
+@Order(Ordered.HIGHEST_PRECEDENCE)
 @RequiredArgsConstructor
 @Slf4j
 public class OidcPrincipalControllerAdvice {
@@ -70,6 +74,9 @@ public class OidcPrincipalControllerAdvice {
         if (userChanged) {
           ProviderContext.clear();
           ApplicationEditorState.clearForUserChange(session);
+          // MVC has already copied session and incoming flash attributes into this model.
+          model.asMap().clear();
+          request.removeAttribute(DispatcherServlet.INPUT_FLASH_MAP_ATTRIBUTE);
         }
         user = loadUser(() -> userService.getUserByLoginId(loginId).block(), loginId);
         if (user != null && !Objects.equals(loginId, user.getLoginId())) {

@@ -132,6 +132,8 @@ class ApplicationEditorStateTest {
     session.setAttribute("SPRING_SECURITY_CONTEXT", new Object());
     session.setAttribute("authenticatedAt", new Object());
     session.setAttribute("org.springframework.security.web.csrf.CSRF_TOKEN", new Object());
+    session.setAttribute(
+        "org.springframework.web.servlet.support.SessionFlashMapManager.FLASH_MAPS", new Object());
     SentApplications.record(session, 1, "transaction1");
 
     ApplicationEditorState.clearForUserChange(session);

@@ -15,6 +15,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -53,6 +54,8 @@ import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.security.oauth2.client.authentication.OAuth2AuthenticationToken;
+import org.springframework.security.oauth2.core.oidc.user.OidcUser;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
@@ -70,10 +73,13 @@ import org.springframework.web.servlet.ModelAndView;
 import org.springframework.web.servlet.support.SessionFlashMapManager;
 import org.springframework.web.util.UriComponentsBuilder;
 import reactor.core.publisher.Mono;
+import uk.gov.laa.ccms.caab.advice.GlobalBinderAdvice;
 import uk.gov.laa.ccms.caab.advice.GlobalExceptionHandler;
+import uk.gov.laa.ccms.caab.advice.OidcPrincipalControllerAdvice;
 import uk.gov.laa.ccms.caab.bean.NotificationSearchCriteria;
 import uk.gov.laa.ccms.caab.bean.notification.NotificationAttachmentUploadFormData;
 import uk.gov.laa.ccms.caab.bean.notification.NotificationResponseFormData;
+import uk.gov.laa.ccms.caab.bean.validators.BaselineTextValidator;
 import uk.gov.laa.ccms.caab.bean.validators.notification.NotificationAttachmentUploadValidator;
 import uk.gov.laa.ccms.caab.bean.validators.notification.NotificationResponseValidator;
 import uk.gov.laa.ccms.caab.bean.validators.notification.NotificationSearchValidator;
@@ -89,6 +95,9 @@ import uk.gov.laa.ccms.caab.model.NotificationAttachmentDetail;
 import uk.gov.laa.ccms.caab.model.NotificationAttachmentDetails;
 import uk.gov.laa.ccms.caab.model.NotificationSearchOptions;
 import uk.gov.laa.ccms.caab.model.StringDisplayValue;
+import uk.gov.laa.ccms.caab.security.ProviderContext;
+import uk.gov.laa.ccms.caab.security.ProviderContextFilter;
+import uk.gov.laa.ccms.caab.security.SecurityEventLogger;
 import uk.gov.laa.ccms.caab.service.AvScanResultHandler;
 import uk.gov.laa.ccms.caab.service.AvScanService;
 import uk.gov.laa.ccms.caab.service.LookupService;
@@ -189,12 +198,73 @@ class ActionsAndNotificationsControllerTest {
 
   @BeforeEach
   void setUp() {
-    oldmockMvc = standaloneSetup(actionsAndNotificationsController).build();
+    oldmockMvc =
+        standaloneSetup(actionsAndNotificationsController)
+            .defaultRequest(get("/").sessionAttr("user", userDetails))
+            .build();
     mockMvc =
         MockMvcTester.create(
             MockMvcBuilders.standaloneSetup(actionsAndNotificationsController)
+                .defaultRequest(get("/").sessionAttr("user", userDetails))
                 .setControllerAdvice(new GlobalExceptionHandler())
                 .build());
+  }
+
+  @Test
+  void forgedProviderCannotChangeDraftAccessOrTheFollowingRequestsProvider() throws Exception {
+    UserDetail authenticatedUser =
+        new UserDetail().loginId("signed-in-user").userId(1).provider(new BaseProvider().id(10));
+    MockHttpSession session = new MockHttpSession();
+    session.setAttribute("user", authenticatedUser);
+    OidcUser principal = mock(OidcUser.class);
+    when(principal.getName()).thenReturn("signed-in-user");
+    when(principal.getClaims()).thenReturn(Map.of("sub", "signed-in-user"));
+    OAuth2AuthenticationToken authentication =
+        new OAuth2AuthenticationToken(principal, List.of(), "test");
+    NotificationAttachmentDetails drafts = new NotificationAttachmentDetails();
+    BaseNotificationAttachmentDetail draft = new BaseNotificationAttachmentDetail();
+    draft.setId(567);
+    drafts.setContent(List.of(draft));
+    when(notificationService.getDraftNotificationAttachments("234", 10))
+        .thenAnswer(
+            invocation -> {
+              assertThat(ProviderContext.getProviderId()).isEqualTo("10");
+              return Mono.just(drafts);
+            });
+    MockMvc securedMvc =
+        standaloneSetup(actionsAndNotificationsController)
+            .setControllerAdvice(
+                new OidcPrincipalControllerAdvice(userService, mock(SecurityEventLogger.class)),
+                new GlobalBinderAdvice(new BaselineTextValidator()))
+            .addFilters(new ProviderContextFilter())
+            .build();
+
+    securedMvc
+        .perform(
+            get("/notifications/234/attachments/567/retrieveDraft")
+                .session(session)
+                .principal(authentication)
+                .param("provider.id", "20")
+                .param("loginId", "another-user")
+                .param("userId", "2"))
+        .andExpect(status().is3xxRedirection());
+
+    assertThat(authenticatedUser.getProvider().getId()).isEqualTo(10);
+    assertThat(authenticatedUser.getLoginId()).isEqualTo("signed-in-user");
+    assertThat(authenticatedUser.getUserId()).isEqualTo(1);
+    assertThat(session.getAttribute("user")).isSameAs(authenticatedUser);
+
+    securedMvc
+        .perform(
+            get("/notifications/234/attachments/567/retrieveDraft")
+                .session(session)
+                .principal(authentication))
+        .andExpect(status().is3xxRedirection());
+
+    verify(notificationService, times(2)).getDraftNotificationAttachments("234", 10);
+    verify(notificationService, times(2))
+        .retrieveDraftNotificationAttachment("567", "signed-in-user", null);
+    verify(notificationService, never()).getDraftNotificationAttachments("234", 20);
   }
 
   @Nested

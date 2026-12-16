@@ -151,7 +151,7 @@ public class ActionsAndNotificationsController {
    */
   @GetMapping("/notifications/search")
   public String notificationsSearch(
-      @ModelAttribute(USER_DETAILS) UserDetail user,
+      @SessionAttribute(USER_DETAILS) UserDetail user,
       @ModelAttribute(NOTIFICATION_SEARCH_CRITERIA) NotificationSearchCriteria criteria,
       @RequestParam(value = "notification_type", required = false) String notificationType,
       Model model) {
@@ -198,7 +198,7 @@ public class ActionsAndNotificationsController {
    */
   @PostMapping("/notifications/search")
   public String notificationsSearch(
-      @ModelAttribute(USER_DETAILS) UserDetail user,
+      @SessionAttribute(USER_DETAILS) UserDetail user,
       @Validated @ModelAttribute(NOTIFICATION_SEARCH_CRITERIA) NotificationSearchCriteria criteria,
       BindingResult bindingResult,
       Model model) {
@@ -238,7 +238,7 @@ public class ActionsAndNotificationsController {
   @GetMapping("/notifications/case-search")
   public String notificationsCase(
       @SessionAttribute(CASE) ApplicationDetail ebsCase,
-      @ModelAttribute(USER_DETAILS) UserDetail user,
+      @SessionAttribute(USER_DETAILS) UserDetail user,
       @ModelAttribute(NOTIFICATION_SEARCH_CRITERIA) NotificationSearchCriteria criteria,
       Model model) {
 
@@ -359,7 +359,7 @@ public class ActionsAndNotificationsController {
    */
   @GetMapping("/notifications/{notification_id}")
   public String getNotification(
-      @ModelAttribute(USER_DETAILS) UserDetail user,
+      @SessionAttribute(USER_DETAILS) UserDetail user,
       @ModelAttribute(NOTIFICATION_SEARCH_CRITERIA) NotificationSearchCriteria criteria,
       @ModelAttribute(NOTIFICATIONS_SEARCH_RESULTS) Notifications notifications,
       @PathVariable(NOTIFICATION_ID) String notificationId,
@@ -393,7 +393,7 @@ public class ActionsAndNotificationsController {
    */
   @PostMapping("/notifications/{notification_id}")
   public String submitNotificationResponse(
-      @ModelAttribute(USER_DETAILS) UserDetail user,
+      @SessionAttribute(USER_DETAILS) UserDetail user,
       @SessionAttribute(NOTIFICATION) Notification notification,
       @ModelAttribute(value = "notificationResponseFormData")
           NotificationResponseFormData notificationResponseFormData,
@@ -490,7 +490,7 @@ public class ActionsAndNotificationsController {
    */
   @GetMapping("/notifications/{notification_id}/attachments/{attachment_id}/retrieve")
   public String retrieveNotificationAttachment(
-      @ModelAttribute(USER_DETAILS) UserDetail user,
+      @SessionAttribute(USER_DETAILS) UserDetail user,
       @PathVariable(NOTIFICATION_ID) String notificationId,
       @PathVariable(ATTACHMENT_ID) String attachmentId,
       HttpServletRequest request) {
@@ -518,7 +518,7 @@ public class ActionsAndNotificationsController {
    */
   @GetMapping("/notifications/{notification_id}/attachments/{attachment_id}/retrieveDraft")
   public String retrieveDraftNotificationAttachment(
-      @ModelAttribute(USER_DETAILS) UserDetail user,
+      @SessionAttribute(USER_DETAILS) UserDetail user,
       @PathVariable(NOTIFICATION_ID) String notificationId,
       @PathVariable(ATTACHMENT_ID) Integer attachmentId) {
 
@@ -539,7 +539,7 @@ public class ActionsAndNotificationsController {
    */
   @GetMapping("/notifications/{notification_id}/attachments/{attachment_id}/retrieveCoverSheet")
   public String retrieveCoverSheet(
-      @ModelAttribute(USER_DETAILS) UserDetail user,
+      @SessionAttribute(USER_DETAILS) UserDetail user,
       @PathVariable(NOTIFICATION_ID) String notificationId,
       @PathVariable(ATTACHMENT_ID) Integer attachmentId) {
 
@@ -560,7 +560,7 @@ public class ActionsAndNotificationsController {
   @ChangesData
   @GetMapping("/notifications/{notification_id}/attachments/{attachment_id}/remove")
   public String removeDraftNotificationAttachment(
-      @ModelAttribute(USER_DETAILS) UserDetail user,
+      @SessionAttribute(USER_DETAILS) UserDetail user,
       @PathVariable(NOTIFICATION_ID) String notificationId,
       @PathVariable(ATTACHMENT_ID) Integer attachmentId) {
 
@@ -596,7 +596,7 @@ public class ActionsAndNotificationsController {
    */
   @GetMapping("/notifications/{notification_id}/provide-documents-or-evidence")
   public String provideDocumentsOrEvidence(
-      @ModelAttribute(USER_DETAILS) UserDetail user,
+      @SessionAttribute(USER_DETAILS) UserDetail user,
       @PathVariable(NOTIFICATION_ID) String notificationId,
       @SessionAttribute(NOTIFICATION) Notification notification,
       Model model) {
@@ -615,7 +615,7 @@ public class ActionsAndNotificationsController {
    */
   @PostMapping("/notifications/{notification_id}/provide-documents-or-evidence")
   public String submitDraftNotificationAttachments(
-      @ModelAttribute(USER_DETAILS) UserDetail user,
+      @SessionAttribute(USER_DETAILS) UserDetail user,
       @PathVariable(NOTIFICATION_ID) String notificationId,
       @SessionAttribute(NOTIFICATION) Notification notification,
       Model model) {
@@ -650,7 +650,7 @@ public class ActionsAndNotificationsController {
    */
   @PostMapping("/application/notification-attachments/confirmed")
   public String notificationAttachmentsSubmitted(
-      @ModelAttribute(USER_DETAILS) UserDetail user,
+      @SessionAttribute(USER_DETAILS) UserDetail user,
       @SessionAttribute(NOTIFICATION) Notification notification,
       HttpSession session) {
 
@@ -679,7 +679,7 @@ public class ActionsAndNotificationsController {
    */
   @GetMapping("/notifications/{notification_id}/attachments/upload")
   public String uploadNotificationAttachment(
-      @ModelAttribute(USER_DETAILS) UserDetail user,
+      @SessionAttribute(USER_DETAILS) UserDetail user,
       @SessionAttribute(NOTIFICATION) Notification notification,
       @PathVariable(NOTIFICATION_ID) String notificationId,
       @RequestParam(value = "sendBy", required = false) SendBy sendBy,
@@ -773,7 +773,7 @@ public class ActionsAndNotificationsController {
    */
   @PostMapping("/notifications/{notification_id}/attachments/upload")
   public String uploadNotificationAttachment(
-      @ModelAttribute(USER_DETAILS) UserDetail user,
+      @SessionAttribute(USER_DETAILS) UserDetail user,
       @SessionAttribute(NOTIFICATION) Notification notification,
       @PathVariable(NOTIFICATION_ID) String notificationId,
       HttpServletRequest request,

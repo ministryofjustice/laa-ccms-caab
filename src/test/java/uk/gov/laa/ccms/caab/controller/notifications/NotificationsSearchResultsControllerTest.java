@@ -280,6 +280,7 @@ class NotificationsSearchResultsControllerTest {
             () ->
                 this.mockMvc.perform(
                     get("/notifications/search-results")
+                        .sessionAttr("user", userDetails)
                         .queryParam("page", "0")
                         .queryParam("size", "10")
                         .queryParam("pageSort", "dateAssigned,asc")

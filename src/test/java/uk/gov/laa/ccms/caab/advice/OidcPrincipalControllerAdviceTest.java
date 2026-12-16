@@ -129,6 +129,7 @@ class OidcPrincipalControllerAdviceTest {
       verify(userService).getUserByLoginId("test");
       verify(userService, never()).getUser(any());
       verify(session).removeAttribute(ACTIVE_CASE);
+      verify(model).asMap();
       verify(model).addAttribute("user", userDetails);
       verify(model).addAttribute("userAttributes", claims);
       verify(session).setAttribute("user", userDetails);
@@ -214,7 +215,8 @@ class OidcPrincipalControllerAdviceTest {
         assertThat(ProviderContext.getProviderId()).isNull();
         verify(session).invalidate();
         verify(userService, never()).getUser(any());
-        verifyNoInteractions(model);
+        verify(model).asMap();
+        verifyNoMoreInteractions(model);
       } finally {
         SecurityContextHolder.clearContext();
       }

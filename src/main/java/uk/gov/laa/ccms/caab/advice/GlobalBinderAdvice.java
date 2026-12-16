@@ -1,6 +1,7 @@
 package uk.gov.laa.ccms.caab.advice;
 
 import static uk.gov.laa.ccms.caab.constants.SessionConstants.CLIENT_FLOW_FORM_DATA;
+import static uk.gov.laa.ccms.caab.constants.SessionConstants.USER_DETAILS;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.WebDataBinder;
@@ -54,5 +55,10 @@ public class GlobalBinderAdvice {
   public void initClientFlowBinder(final WebDataBinder binder) {
     // The client details come from EBS or the individual validated forms.
     binder.setAllowedFields("action");
+  }
+
+  @InitBinder(USER_DETAILS)
+  public void initUserBinder(final WebDataBinder binder) {
+    binder.setDeclarativeBinding(true);
   }
 }

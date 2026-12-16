@@ -96,7 +96,7 @@ public class NotificationsSearchResultsController {
       @RequestParam(value = "size", required = false) Integer size,
       @RequestParam(value = "pageSort", required = false) String pageSort,
       @ModelAttribute(NOTIFICATION_SEARCH_CRITERIA) NotificationSearchCriteria criteria,
-      @ModelAttribute(USER_DETAILS) UserDetail user,
+      @SessionAttribute(USER_DETAILS) UserDetail user,
       @SessionAttribute(value = NOTIFICATIONS_SEARCH_RESULTS, required = false)
           Notifications cachedNotifications,
       HttpServletRequest request,

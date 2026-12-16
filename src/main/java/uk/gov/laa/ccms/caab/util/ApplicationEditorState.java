@@ -30,6 +30,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
+import org.springframework.web.servlet.support.SessionFlashMapManager;
 import uk.gov.laa.ccms.caab.bean.ActiveCase;
 import uk.gov.laa.ccms.caab.security.AbsoluteSessionTimeoutFilter;
 
@@ -83,6 +84,7 @@ public final class ApplicationEditorState {
 
   /** Clears the previous user's application state, including qualified upload and journey keys. */
   public static void clearForUserChange(HttpSession session) {
+    session.removeAttribute(SessionFlashMapManager.class.getName() + ".FLASH_MAPS");
     Collections.list(session.getAttributeNames()).stream()
         .filter(
             name ->
