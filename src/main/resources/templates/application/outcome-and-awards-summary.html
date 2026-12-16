@@ -14,6 +14,15 @@
   <div id="main-content">
     <h1 class="govuk-heading-l" th:text="#{case.outcomeSummary.title}"></h1>
     <p class="govuk-body" th:text="#{case.outcomeSummary.intro}"></p>
+    <div class="govuk-error-summary" data-module="govuk-error-summary"
+         th:if="${outcomeSubmissionErrors != null}" role="alert">
+      <h2 class="govuk-error-summary__title" th:text="#{case.outcomeSubmission.errorTitle}"></h2>
+      <div class="govuk-error-summary__body">
+        <ul class="govuk-list govuk-error-summary__list">
+          <li th:each="error : ${outcomeSubmissionErrors}" th:text="${error}"></li>
+        </ul>
+      </div>
+    </div>
     <a class="govuk-button govuk-button--secondary" id="printOutcomeTop"
        th:href="@{/case/outcome-and-awards/summary/print}" th:text="#{case.outcomeSummary.print}"></a>
     <div th:replace="~{application/partials/outcome-summary :: sections(${outcomeSummary.sections})}"></div>
@@ -22,7 +31,7 @@
     </th:block>
     <form th:action="@{/case/outcome-and-awards/summary}" method="post">
       <div class="govuk-button-group">
-        <button class="govuk-button" id="nextOutcomeSummary" type="submit" th:text="#{site.next}"></button>
+        <button class="govuk-button" id="nextOutcomeSummary" type="submit" data-prevent-double-click="true" th:text="#{site.next}"></button>
         <a class="govuk-button govuk-button--secondary" id="backOutcomeSummary"
            th:href="@{/case/outcome-and-awards}" th:text="#{site.back}"></a>
         <a class="govuk-button govuk-button--secondary" id="printOutcomeBottom"

@@ -98,6 +98,12 @@ public class SessionConstants {
   public static final String OUTCOME_SUMMARY = "outcomeSummary";
 
   /**
+   * Case reference of the outcome sent to EBS and not yet confirmed, guarding against a second
+   * submission of the same draft (for example a double-clicked Continue).
+   */
+  public static final String OUTCOME_SUBMISSION_SENT = "outcomeSubmissionSent";
+
+  /**
    * Session attribute used to keep track of the Case Reference Number, used for case summary page.
    */
   public static final String CASE_REFERENCE_NUMBER = "caseReferenceNumber";

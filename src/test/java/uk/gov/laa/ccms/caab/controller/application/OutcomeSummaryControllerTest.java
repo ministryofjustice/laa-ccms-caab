@@ -2,22 +2,32 @@ package uk.gov.laa.ccms.caab.controller.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.flash;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.model;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.view;
 import static uk.gov.laa.ccms.caab.constants.SessionConstants.ACTIVE_CASE;
 import static uk.gov.laa.ccms.caab.constants.SessionConstants.CASE;
+import static uk.gov.laa.ccms.caab.constants.SessionConstants.OUTCOME_SUBMISSION_SENT;
 import static uk.gov.laa.ccms.caab.constants.SessionConstants.OUTCOME_SUMMARY;
+import static uk.gov.laa.ccms.caab.constants.SessionConstants.SUBMISSION_POLL_COUNT;
+import static uk.gov.laa.ccms.caab.constants.SessionConstants.SUBMISSION_RESULT;
+import static uk.gov.laa.ccms.caab.constants.SessionConstants.SUBMISSION_TRANSACTION_ID;
 import static uk.gov.laa.ccms.caab.constants.SessionConstants.USER_DETAILS;
 
+import java.util.Arrays;
 import java.util.List;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.AfterEach;
@@ -41,10 +51,17 @@ import org.thymeleaf.templateresolver.ClassLoaderTemplateResolver;
 import reactor.core.publisher.Mono;
 import uk.gov.laa.ccms.caab.advice.ActiveCaseModelAdvice;
 import uk.gov.laa.ccms.caab.bean.ActiveCase;
+import uk.gov.laa.ccms.caab.bean.OutcomeSubmissionState;
+import uk.gov.laa.ccms.caab.bean.SummarySubmissionFormData;
+import uk.gov.laa.ccms.caab.bean.declaration.DynamicCheckbox;
+import uk.gov.laa.ccms.caab.bean.validators.declaration.PoaDeclarationSubmissionValidator;
+import uk.gov.laa.ccms.caab.client.SoaApiClientException;
+import uk.gov.laa.ccms.caab.mapper.SubmissionSummaryDisplayMapperImpl;
 import uk.gov.laa.ccms.caab.model.ApplicationDetail;
 import uk.gov.laa.ccms.caab.model.ApplicationProviderDetails;
 import uk.gov.laa.ccms.caab.model.CaseOutcomeDetail;
 import uk.gov.laa.ccms.caab.model.ClientDetail;
+import uk.gov.laa.ccms.caab.model.FinancialAwardDetail;
 import uk.gov.laa.ccms.caab.model.summary.OutcomeSummaryDisplay;
 import uk.gov.laa.ccms.caab.model.summary.OutcomeSummaryDisplay.Row;
 import uk.gov.laa.ccms.caab.model.summary.OutcomeSummaryDisplay.Section;
@@ -60,6 +77,8 @@ import uk.gov.laa.ccms.data.model.UserDetail;
 class OutcomeSummaryControllerTest {
   private static final String SUMMARY = "/case/outcome-and-awards/summary";
   private static final String VIEW_OUTCOME = "/case/view-outcome";
+  private static final String DECLARATION = "/case/outcome-and-awards/declaration";
+  private static final String SUBMISSION_PROGRESS = "/amendments/submit-case/outcome";
   @Mock private CaseOutcomeService outcomes;
   @Mock private OutcomeSummaryService summaries;
 
@@ -76,7 +95,18 @@ class OutcomeSummaryControllerTest {
 
   @BeforeEach
   void setup() {
-    controller = new OutcomeSummaryController(outcomes, summaries, submission, lookup);
+    final var messages = new ResourceBundleMessageSource();
+    messages.setBasename("messages");
+    messages.setDefaultEncoding("UTF-8");
+    controller =
+        new OutcomeSummaryController(
+            outcomes,
+            summaries,
+            submission,
+            lookup,
+            new SubmissionSummaryDisplayMapperImpl(),
+            new PoaDeclarationSubmissionValidator(),
+            messages);
     mvc = MockMvcBuilders.standaloneSetup(controller).build();
     user = ApplicationTestUtils.buildUser();
     user.setFunctions(List.of("SUBOUT"));
@@ -89,10 +119,8 @@ class OutcomeSummaryControllerTest {
   }
 
   @AfterEach
-  void summaryNavigationNeverRepreparesValidatesOrSavesOutcome() {
+  void summaryNavigationNeverRepreparesOrSavesOutcome() {
     verify(submission, never()).prepareSubmission(any(), any());
-    verify(submission, never()).awardErrors(any());
-    verify(submission, never()).hasChanges(any(), any());
     verify(submission, never()).clearDischarge(any(), any());
     verify(submission, never()).saveDischarge(any(), any(), any());
   }
@@ -131,28 +159,258 @@ class OutcomeSummaryControllerTest {
     verifyNoInteractions(outcomes, summaries, lookup);
   }
 
-  @ParameterizedTest
-  @ValueSource(booleans = {true, false})
-  void nextLooksUpOutcomeDeclarationsAndBothBranchesLeadToDeclaration(boolean configured)
-      throws Exception {
+  @Test
+  void nextLeadsToTheDeclarationWhenOneIsConfigured() throws Exception {
     session.setAttribute(OUTCOME_SUMMARY, snapshot());
+    stubDeclarations("Confirm");
+    reviewedDraft();
+    mvc.perform(post(SUMMARY).session(session))
+        .andExpect(redirectedUrl("/case/outcome-and-awards/declaration"));
+    verify(lookup).getDeclarations("OUTCOME");
+    verify(submission, never()).submitOutcome(any(), any(), any());
+  }
+
+  @Test
+  void nextSubmitsStraightAwayWhenNoDeclarationIsConfigured() throws Exception {
+    session.setAttribute(OUTCOME_SUMMARY, snapshot());
+    stubDeclarations();
+    final var draft = reviewedDraft();
+    doReturn(SENT).when(submission).submitOutcome(currentCase, draft, user);
+    mvc.perform(post(SUMMARY).session(session)).andExpect(redirectedUrl(SUBMISSION_PROGRESS));
+    assertThat(session.getAttribute(OUTCOME_SUBMISSION_SENT)).isEqualTo(SENT);
+    assertThat(session.getAttribute(SUBMISSION_TRANSACTION_ID)).isNull();
+  }
+
+  @Test
+  void nextRunsTheSubmitChecksAndShowsTheirErrorsOnTheSummary() throws Exception {
+    session.setAttribute(OUTCOME_SUMMARY, snapshot());
+    reviewedDraft(List.of("case.outcomeSubmission.interimAward"));
+
+    mvc.perform(post(SUMMARY).session(session))
+        .andExpect(redirectedUrl(SUMMARY))
+        .andExpect(
+            flash()
+                .attribute(
+                    "outcomeSubmissionErrors",
+                    List.of("The interim award flag must be specified for each financial award.")));
+    verifyNoInteractions(lookup);
+    verify(submission, never()).submitOutcome(any(), any(), any());
+  }
+
+  @Test
+  void nextWithAnUnchangedDraftShowsTheNoChangesErrorOnTheSummary() throws Exception {
+    session.setAttribute(OUTCOME_SUMMARY, snapshot());
+    reviewedDraft(List.of("case.outcomeSubmission.noChanges"));
+
+    mvc.perform(post(SUMMARY).session(session))
+        .andExpect(redirectedUrl(SUMMARY))
+        .andExpect(flash().attributeExists("outcomeSubmissionErrors"));
+    verifyNoInteractions(lookup);
+  }
+
+  @Test
+  void draftChangedSinceReviewIsNotSubmittedAndMustBeReviewedAgain() throws Exception {
+    session.setAttribute(OUTCOME_SUMMARY, snapshot());
+    stubDeclarations("First", "Second");
+    final var draft = new CaseOutcomeDetail().id(42);
+    when(outcomes.requireCaseOutcome("case", providerId)).thenReturn(draft);
+    // e.g. an award amount edited in another tab after the summary was shown.
+    when(summaries.buildSummary(currentCase, draft, providerId))
+        .thenReturn(new OutcomeSummaryDisplay("case", providerId, List.of(), null));
+
+    mvc.perform(signedDeclaration())
+        .andExpect(redirectedUrl(SUMMARY))
+        .andExpect(
+            flash()
+                .attribute(
+                    "outcomeSubmissionErrors",
+                    List.of(
+                        "The outcome and awards have changed since you reviewed them. Please "
+                            + "review the outcome summary again before submitting.")));
+    verify(submission, never()).submitOutcome(any(), any(), any());
+    assertThat(session.getAttribute(OUTCOME_SUBMISSION_SENT)).isNull();
+  }
+
+  @Test
+  void anOutcomeStillProcessingIsFollowedRatherThanSentAgain() throws Exception {
+    session.setAttribute(OUTCOME_SUMMARY, snapshot());
+    session.setAttribute(OUTCOME_SUBMISSION_SENT, SENT);
+    stubDeclarations("First", "Second");
+
+    mvc.perform(signedDeclaration()).andExpect(redirectedUrl(SUBMISSION_PROGRESS));
+    verify(submission, never()).submitOutcome(any(), any(), any());
+    assertThat(session.getAttribute(OUTCOME_SUBMISSION_SENT)).isEqualTo(SENT);
+  }
+
+  @Test
+  void declarationShowsEveryConfiguredStatementUnticked() throws Exception {
+    session.setAttribute(OUTCOME_SUMMARY, snapshot());
+    stubDeclarations("First", "Second");
+    final var result =
+        mvc.perform(get(DECLARATION).session(session))
+            .andExpect(view().name("application/sections/application-submit-declaration"))
+            .andReturn();
+    final var form =
+        (SummarySubmissionFormData)
+            result.getModelAndView().getModel().get("summarySubmissionFormData");
+    assertThat(form.getDeclarationOptions())
+        .extracting(DynamicCheckbox::getFieldValueDisplayValue, DynamicCheckbox::isChecked)
+        .containsExactly(tuple("First", false), tuple("Second", false));
+  }
+
+  @Test
+  void declarationRendersWithSentenceCaseHeadingBackLinkAndContinue() throws Exception {
+    renderTemplates();
+    session.setAttribute(OUTCOME_SUMMARY, snapshot());
+    stubDeclarations("I confirm the outcome");
+    final String html =
+        mvc.perform(get(DECLARATION).session(session))
+            .andExpect(status().isOk())
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+    assertThat(html)
+        .contains("Sign declaration")
+        .contains("I confirm the outcome")
+        .contains("href=\"/case/outcome-and-awards/summary?mode=RETURN\"")
+        .contains("action=\"/case/outcome-and-awards/declaration\"")
+        .contains("Outcome and awards")
+        .doesNotContain("Application summary")
+        .contains(">Continue<");
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"", "first", "forged"})
+  void everyServerConfiguredDeclarationMustBeTicked(final String ticked) throws Exception {
+    session.setAttribute(OUTCOME_SUMMARY, snapshot());
+    stubDeclarations("First", "Second");
+    final var request = post(DECLARATION).session(session);
+    if ("first".equals(ticked)) {
+      request.param("declarationOptions[0].checked", "true");
+      request.param("declarationOptions[1].fieldValueDisplayValue", "Second");
+    } else if ("forged".equals(ticked)) {
+      // Posting fewer statements than are configured must not satisfy the declaration.
+      request.param("declarationOptions[0].checked", "true");
+    }
+    mvc.perform(request)
+        .andExpect(view().name("application/sections/application-submit-declaration"))
+        .andExpect(model().attributeHasErrors("summarySubmissionFormData"));
+    verify(submission, never()).submitOutcome(any(), any(), any());
+  }
+
+  @Test
+  void signedDeclarationSubmitsTheWholeOutcomeOnceAndShowsProgress() throws Exception {
+    session.setAttribute(OUTCOME_SUMMARY, snapshot());
+    session.setAttribute(SUBMISSION_RESULT, "confirmed");
+    session.setAttribute(SUBMISSION_POLL_COUNT, 3);
+    stubDeclarations("First", "Second");
+    final var draft = reviewedDraft();
+    doReturn(SENT).when(submission).submitOutcome(currentCase, draft, user);
+
+    mvc.perform(signedDeclaration()).andExpect(redirectedUrl(SUBMISSION_PROGRESS));
+    // A repeated Continue follows the first submission instead of sending the outcome again.
+    mvc.perform(signedDeclaration()).andExpect(redirectedUrl(SUBMISSION_PROGRESS));
+
+    verify(submission, times(1)).submitOutcome(currentCase, draft, user);
+    assertThat(session.getAttribute(SUBMISSION_RESULT)).isNull();
+    assertThat(session.getAttribute(SUBMISSION_POLL_COUNT)).isNull();
+    // The outcome's progress is recorded apart from the other journeys' shared transaction.
+    assertThat(session.getAttribute(OUTCOME_SUBMISSION_SENT)).isEqualTo(SENT);
+    assertThat(session.getAttribute(SUBMISSION_TRANSACTION_ID)).isNull();
+  }
+
+  @Test
+  void financialAwardWithoutPartyIsNotSubmittedAndShowsLegacyMessage() throws Exception {
+    session.setAttribute(OUTCOME_SUMMARY, snapshot());
+    stubDeclarations("First", "Second");
+    final var draft =
+        new CaseOutcomeDetail()
+            .id(42)
+            .financialAwards(List.of(new FinancialAwardDetail().interimAward("1")));
+    when(outcomes.requireCaseOutcome("case", providerId)).thenReturn(draft);
+    when(summaries.buildSummary(currentCase, draft, providerId)).thenReturn(snapshot());
+
+    mvc.perform(signedDeclaration())
+        .andExpect(redirectedUrl(SUMMARY))
+        .andExpect(
+            flash()
+                .attribute(
+                    "outcomeSubmissionErrors",
+                    List.of(
+                        "At least one award party must be specified for a financial award. "
+                            + "Please add a party.")));
+    verify(submission, never()).submitOutcome(any(), any(), any());
+    assertThat(session.getAttribute(OUTCOME_SUBMISSION_SENT)).isNull();
+  }
+
+  @Test
+  void failedSubmissionReturnsToTheSummaryAndCanBeRetried() throws Exception {
+    session.setAttribute(OUTCOME_SUMMARY, snapshot());
+    stubDeclarations("First", "Second");
+    final var draft = reviewedDraft();
+    doThrow(new SoaApiClientException("down"))
+        .when(submission)
+        .submitOutcome(currentCase, draft, user);
+
+    mvc.perform(signedDeclaration())
+        .andExpect(redirectedUrl(SUMMARY))
+        .andExpect(flash().attributeExists("outcomeSubmissionErrors"));
+    assertThat(session.getAttribute(OUTCOME_SUBMISSION_SENT)).isNull();
+    assertThat(session.getAttribute(SUBMISSION_TRANSACTION_ID)).isNull();
+  }
+
+  @Test
+  void declarationNeedsTheReviewedSummaryAndSubmissionPermission() throws Exception {
+    mvc.perform(get(DECLARATION).session(session)).andExpect(status().isConflict());
+    mvc.perform(signedDeclaration()).andExpect(status().isConflict());
+    session.setAttribute(OUTCOME_SUMMARY, snapshot());
+    user.setFunctions(List.of());
+    mvc.perform(get(DECLARATION).session(session)).andExpect(status().isForbidden());
+    mvc.perform(signedDeclaration()).andExpect(status().isForbidden());
+    verifyNoInteractions(lookup, outcomes);
+  }
+
+  private MockHttpServletRequestBuilder signedDeclaration() {
+    return post(DECLARATION)
+        .session(session)
+        .param("declarationOptions[0].fieldValueDisplayValue", "First")
+        .param("declarationOptions[0].checked", "true")
+        .param("declarationOptions[1].fieldValueDisplayValue", "Second")
+        .param("declarationOptions[1].checked", "true");
+  }
+
+  private static final OutcomeSubmissionState SENT =
+      new OutcomeSubmissionState("case", 1, "tx-1", 42, List.of());
+
+  /** A saved draft that still matches the reviewed summary and passes the Submit checks. */
+  private CaseOutcomeDetail reviewedDraft() {
+    return reviewedDraft(List.of());
+  }
+
+  /** A saved draft that still matches the reviewed summary, with the given Submit check errors. */
+  private CaseOutcomeDetail reviewedDraft(final List<String> submissionErrors) {
+    final var draft = new CaseOutcomeDetail().id(42);
+    when(outcomes.requireCaseOutcome("case", providerId)).thenReturn(draft);
+    when(summaries.buildSummary(currentCase, draft, providerId)).thenReturn(snapshot());
+    doReturn(submissionErrors).when(submission).submissionErrors(currentCase, user, draft);
+    return draft;
+  }
+
+  private void stubDeclarations(final String... texts) {
     when(lookup.getDeclarations("OUTCOME"))
         .thenReturn(
             Mono.just(
                 new DeclarationLookupDetail()
                     .content(
-                        configured
-                            ? List.of(new DeclarationLookupValueDetail().text("Confirm"))
-                            : List.of())));
-    mvc.perform(post(SUMMARY).session(session))
-        .andExpect(redirectedUrl("/case/outcome-and-awards/declaration"));
-    verify(lookup).getDeclarations("OUTCOME");
-    verifyNoInteractions(outcomes, summaries);
+                        Arrays.stream(texts)
+                            .map(text -> new DeclarationLookupValueDetail().text(text))
+                            .toList())));
   }
 
   @Test
   void failedDeclarationRetrievalDoesNotAdvanceAsThoughNoDeclarationWasConfigured() {
     session.setAttribute(OUTCOME_SUMMARY, snapshot());
+    reviewedDraft();
     when(lookup.getDeclarations("OUTCOME")).thenReturn(Mono.empty());
     assertThatThrownBy(() -> mvc.perform(post(SUMMARY).session(session)))
         .hasRootCauseInstanceOf(IllegalStateException.class);

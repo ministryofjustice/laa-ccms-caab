@@ -153,7 +153,7 @@ public class ClientSubmissionsInProgressController {
   }
 
   /** Handles a failed case submission that has a context-specific return destination. */
-  @PostMapping("/{caseContext}/submit-case/{submissionContext:undertaking}/failed")
+  @PostMapping("/{caseContext}/submit-case/{submissionContext:undertaking|outcome}/failed")
   public String submissionContextFailed(
       @PathVariable("caseContext") final CaseContext caseContext,
       @PathVariable final String submissionContext,
@@ -197,7 +197,7 @@ public class ClientSubmissionsInProgressController {
   }
 
   /** Displays the failed submission screen for a context-specific case submission. */
-  @GetMapping("/{caseContext}/submit-case/{submissionContext:undertaking}/failed")
+  @GetMapping("/{caseContext}/submit-case/{submissionContext:undertaking|outcome}/failed")
   public String submissionContextFailed(
       @PathVariable("caseContext") final CaseContext caseContext,
       @PathVariable final String submissionContext,

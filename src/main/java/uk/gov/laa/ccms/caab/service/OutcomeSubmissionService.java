@@ -1,5 +1,6 @@
 package uk.gov.laa.ccms.caab.service;
 
+import static uk.gov.laa.ccms.caab.constants.QuickEditTypeConstants.MESSAGE_TYPE_OUTCOME;
 import static uk.gov.laa.ccms.caab.mapper.NullableMapper.unwrap;
 
 import java.math.BigDecimal;
@@ -9,25 +10,34 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.function.Function;
 import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 import org.springframework.web.server.ResponseStatusException;
 import uk.gov.laa.ccms.caab.bean.CaseDischargeFormData;
+import uk.gov.laa.ccms.caab.bean.OutcomeSubmissionState;
 import uk.gov.laa.ccms.caab.bean.proceeding.ProceedingOutcomeFormData;
 import uk.gov.laa.ccms.caab.client.CaabApiClient;
+import uk.gov.laa.ccms.caab.client.SoaApiClient;
 import uk.gov.laa.ccms.caab.config.UserRole;
+import uk.gov.laa.ccms.caab.constants.CcmsModule;
 import uk.gov.laa.ccms.caab.constants.FunctionConstants;
+import uk.gov.laa.ccms.caab.mapper.SoaCaseOutcomeMapper;
 import uk.gov.laa.ccms.caab.model.ApplicationDetail;
 import uk.gov.laa.ccms.caab.model.BaseAwardDetail;
+import uk.gov.laa.ccms.caab.model.BaseEvidenceDocumentDetail;
 import uk.gov.laa.ccms.caab.model.CaseOutcomeDetail;
 import uk.gov.laa.ccms.caab.model.CaseOutcomeDischargeRequest;
 import uk.gov.laa.ccms.caab.model.CostAwardDetail;
+import uk.gov.laa.ccms.caab.model.EvidenceDocumentDetails;
 import uk.gov.laa.ccms.caab.model.FinancialAwardDetail;
 import uk.gov.laa.ccms.caab.model.LandAwardDetail;
 import uk.gov.laa.ccms.caab.model.OpponentDetail;
@@ -38,13 +48,22 @@ import uk.gov.laa.ccms.caab.model.StringDisplayValue;
 import uk.gov.laa.ccms.caab.model.TimeRecoveryDetail;
 import uk.gov.laa.ccms.caab.util.ProceedingOutcomeUtils;
 import uk.gov.laa.ccms.data.model.UserDetail;
+import uk.gov.laa.ccms.soa.gateway.model.CaseDetail;
+import uk.gov.laa.ccms.soa.gateway.model.CaseTransactionResponse;
 
-/** Initial outcome submission checks and scalar saves; never submits to EBS. */
+/**
+ * Outcome and awards submission: the initial Submit checks and scalar saves, the single "Outcome"
+ * case update sent to EBS once the declaration is signed, and the post-submission cleanup.
+ */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class OutcomeSubmissionService {
   private final CaseOutcomeService caseOutcomeService;
   private final CaabApiClient client;
+  private final SoaApiClient soaApiClient;
+  private final EvidenceService evidenceService;
+  private final SoaCaseOutcomeMapper soaCaseOutcomeMapper;
 
   /** Enforces the same submission permission for initial Submit and discharge requests. */
   public void requireSubmissionPermission(
@@ -119,6 +138,116 @@ public class OutcomeSubmissionService {
       errors.add("case.outcomeSubmission.interimAward");
     }
     return errors;
+  }
+
+  /**
+   * Every check made by legacy's initial Submit: the award checks, then, unless a discharge may be
+   * requested, that the draft changes the outcome held in EBS. Run again before the outcome is
+   * sent, as the draft may have changed since.
+   *
+   * @return the message codes of the failed checks.
+   */
+  public List<String> submissionErrors(
+      final ApplicationDetail currentCase, final UserDetail user, final CaseOutcomeDetail draft) {
+    final List<String> errors = new ArrayList<>(awardErrors(draft));
+    if (errors.isEmpty()
+        && !canDischarge(currentCase, user, draft)
+        && !hasChanges(currentCase, draft)) {
+      errors.add("case.outcomeSubmission.noChanges");
+    }
+    return errors;
+  }
+
+  /**
+   * Sends every proceeding outcome and award in the draft to EBS in one "Outcome" case update, as
+   * legacy's {@code EBSCaseClient.updateCaseWithOutcome} does. Outcome documents still waiting to
+   * go to EBS are registered and uploaded first, so the update can attach them.
+   *
+   * @param currentCase the case, as held in EBS.
+   * @param draft the provider's draft outcome and awards.
+   * @param user the submitting user.
+   * @return the submission sent: its SOA transaction id to poll, and the draft and documents sent.
+   */
+  public OutcomeSubmissionState submitOutcome(
+      final ApplicationDetail currentCase, final CaseOutcomeDetail draft, final UserDetail user) {
+    requireSubmissionPermission(currentCase, user);
+    final String caseReference = currentCase.getCaseReferenceNumber();
+
+    final Map<Integer, List<OpponentDetail>> awardParties = new HashMap<>();
+    for (final BaseAwardDetail award : awards(draft)) {
+      if (!list(award.getLiableParties()).isEmpty()) {
+        awardParties.put(
+            award.getId(),
+            client
+                .getAwardLiableParties(draft.getId(), award.getAwardType(), award.getId())
+                .blockOptional()
+                .orElse(Collections.emptyList()));
+      }
+    }
+
+    final List<BaseEvidenceDocumentDetail> documents =
+        registerAndUploadOutcomeDocuments(caseReference, user);
+    final CaseDetail caseDetail =
+        soaCaseOutcomeMapper.toCaseDetail(currentCase, draft, awardParties, documents, user);
+
+    final CaseTransactionResponse response =
+        soaApiClient
+            .updateCase(user.getLoginId(), user.getUserType(), caseDetail, MESSAGE_TYPE_OUTCOME)
+            .blockOptional()
+            .orElseThrow(() -> new IllegalStateException("No outcome submission response"));
+    if (!StringUtils.hasText(response.getTransactionId())) {
+      throw new IllegalStateException("No transaction id returned for outcome submission");
+    }
+    log.info(
+        "Outcome submitted for case {} with transaction {}",
+        caseReference,
+        response.getTransactionId());
+    return new OutcomeSubmissionState(
+        caseReference,
+        user.getProvider().getId().intValue(),
+        response.getTransactionId(),
+        draft.getId(),
+        documents.stream().map(BaseEvidenceDocumentDetail::getId).toList());
+  }
+
+  /**
+   * Removes the spent local draft once EBS has confirmed the outcome, mirroring legacy's
+   * post-submission cleanup, so the next Record Outcome starts from the outcome now held in EBS.
+   * The outcome documents sent are now held in EBS too; they are keyed by the case reference, so
+   * leaving them would attach them again to the next outcome submitted for this case. Only what was
+   * sent is removed, so a draft or document added while EBS processed the update is kept.
+   */
+  public void removeSubmittedOutcome(
+      final OutcomeSubmissionState submitted, final UserDetail user) {
+    if (submitted.draftId() != null) {
+      client.deleteCaseOutcome(submitted.draftId(), user.getLoginId()).block();
+    }
+    submitted
+        .documentIds()
+        .forEach(id -> client.deleteEvidenceDocument(id, user.getLoginId()).block());
+  }
+
+  private List<BaseEvidenceDocumentDetail> registerAndUploadOutcomeDocuments(
+      final String caseReference, final UserDetail user) {
+    final EvidenceDocumentDetails pending =
+        evidenceService.getEvidenceDocumentsForCase(caseReference, CcmsModule.OUTCOME).block();
+    if (pending != null && pending.getContent() != null && !pending.getContent().isEmpty()) {
+      evidenceService.registerPreviouslyUploadedDocuments(pending, user);
+      evidenceService.uploadAndUpdateDocuments(pending, caseReference, null, user).block();
+    }
+    // Outcome documents are linked by the case reference, which is also their outcome id.
+    final List<BaseEvidenceDocumentDetail> documents =
+        evidenceService
+            .getRegisteredDocumentsForSubmission(caseReference, caseReference, CcmsModule.OUTCOME)
+            .blockOptional()
+            .orElse(Collections.emptyList());
+    // A failed transfer keeps its registration, but EBS would link a document it never received.
+    // The outcome is not sent, so the draft and documents are kept and can be submitted again.
+    if (documents.stream().anyMatch(d -> !"SUCCESS".equalsIgnoreCase(d.getTransferStatus()))) {
+      throw new IllegalStateException(
+          "Outcome documents for case " + caseReference + " were not all transferred");
+    }
+    return documents;
   }
 
   public void saveDischarge(

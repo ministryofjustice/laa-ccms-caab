@@ -1,19 +1,25 @@
 <!DOCTYPE html>
+<!--/* Shared Sign declaration page (legacy CCMS_DE01). Journeys other than the new application can
+       set declarationAction, declarationBackUrl, declarationBackLinkText, declarationCaption and
+       declarationPageTitle; each defaults to the new application journey's value. */-->
 <html lang="en" th:replace="~{layout :: layout(title=~{::title},mainContent=~{::#main-content},pageCategory=${'cases'},breadcrumbs=~{::#breadcrumbs})}" xmlns:th="http://www.thymeleaf.org">
 <head>
-  <title th:text="#{service.name} + ' - ' + #{application.start}"></title>
+  <title th:text="#{service.name} + ' - ' + (${declarationPageTitle} ?: #{application.start})"></title>
 </head>
 <body>
 <div class="govuk-width-container">
-  <div id="breadcrumbs">
-    <a th:href="@{/application/submit/summary}" class="govuk-back-link" th:text="#{site.cancelAndReturnToApplicationSummary}"></a>
+  <div id="breadcrumbs" th:with="backUrl=${declarationBackUrl} ?: '/application/submit/summary'">
+    <a th:href="@{${backUrl}}" class="govuk-back-link"
+       th:text="${declarationBackLinkText} ?: #{site.cancelAndReturnToApplicationSummary}"></a>
   </div>
-  <div id="main-content">
-    <form action="#" th:action="@{/application/declaration}" th:object="${summarySubmissionFormData}" method="post">
-      <div th:replace="~{partials/error-summary :: error-summary}"></div>
-      <span class="govuk-caption-l">Application summary</span>
+  <div id="main-content" th:with="backUrl=${declarationBackUrl} ?: '/application/submit/summary'">
+    <form action="#" th:action="@{${declarationAction} ?: '/application/declaration'}" th:object="${summarySubmissionFormData}" method="post">
+      <th:block th:with="globalErrorTarget='declaration_0'">
+        <div th:replace="~{partials/error-summary :: error-summary}"></div>
+      </th:block>
+      <span class="govuk-caption-l" th:text="${declarationCaption} ?: 'Application summary'"></span>
       <h1 class="govuk-heading-l">
-        Sign Declaration
+        Sign declaration
       </h1>
       <div class="govuk-grid-row">
         <div class="govuk-grid-column-full">
@@ -24,13 +30,18 @@
       </div>
       <div class="govuk-grid-row">
         <div class="govuk-grid-column-full">
-          <div class="govuk-form-group">
-            <fieldset class="govuk-fieldset">
+          <div class="govuk-form-group" th:classappend="${#fields.hasGlobalErrors()} ? 'govuk-form-group--error'">
+            <fieldset class="govuk-fieldset"
+                      th:attr="aria-describedby=${#fields.hasGlobalErrors()} ? 'declaration-error' : null">
               <legend class="govuk-fieldset__legend govuk-fieldset__legend--m">
           <span class="govuk-fieldset__heading">
             Declarations
           </span>
               </legend>
+              <p class="govuk-error-message" id="declaration-error" th:if="${#fields.hasGlobalErrors()}">
+                <span class="govuk-visually-hidden">Error:</span>
+                <span th:each="error : ${#fields.globalErrors()}" th:text="${error}"></span>
+              </p>
               <div class="govuk-checkboxes">
                 <div th:each="declarationOption, stat : *{declarationOptions}">
                   <div class="govuk-checkboxes__item">
@@ -51,8 +62,9 @@
         </div>
       </div>
       <div class="govuk-button-group">
-        <button class="govuk-button" data-module="govuk-button" th:text="#{site.continue}"></button>
-        <a th:href="@{/application/submit/summary}" class="govuk-link" th:text="#{site.back}"></a>
+        <button class="govuk-button" data-module="govuk-button" data-prevent-double-click="true"
+                th:text="#{site.continue}"></button>
+        <a th:href="@{${backUrl}}" class="govuk-link" th:text="#{site.back}"></a>
       </div>
     </form>
   </div>

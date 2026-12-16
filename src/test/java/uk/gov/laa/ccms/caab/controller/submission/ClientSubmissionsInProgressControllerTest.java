@@ -358,4 +358,23 @@ public class ClientSubmissionsInProgressControllerTest {
         .andExpect(model().attribute("caseContext", CaseContext.AMENDMENTS))
         .andExpect(model().attribute("failureUrl", "/amendments/submit-case/undertaking/failed"));
   }
+
+  @Test
+  void outcomeSubmissionFailedReturnsToCaseOverview() throws Exception {
+    mockMvc
+        .perform(
+            post("/amendments/submit-case/outcome/failed")
+                .sessionAttr(SUBMISSION_POLL_COUNT, 3)
+                .sessionAttr(SUBMISSION_TRANSACTION_ID, "transaction123"))
+        .andExpect(redirectedUrl("/case/overview"))
+        .andExpect(request().sessionAttribute(SUBMISSION_RESULT, "failed"));
+  }
+
+  @Test
+  void outcomeSubmissionFailedPageKeepsItsContext() throws Exception {
+    mockMvc
+        .perform(get("/amendments/submit-case/outcome/failed"))
+        .andExpect(view().name("submissions/submissionFailed"))
+        .andExpect(model().attribute("failureUrl", "/amendments/submit-case/outcome/failed"));
+  }
 }

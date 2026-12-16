@@ -360,6 +360,36 @@ class UserFunctionAuthorizationTest {
             UserRole.VIEW_CASE_DETAILS,
             UserRole.RECORD_OUTCOME),
         route(
+            "POST",
+            "/case/outcome-and-awards/summary",
+            UserRole.SUBMIT_CASE_OUTCOME,
+            UserRole.VIEW_CASE_DETAILS,
+            UserRole.RECORD_OUTCOME),
+        route(
+            "GET",
+            "/case/outcome-and-awards/declaration",
+            UserRole.SUBMIT_CASE_OUTCOME,
+            UserRole.VIEW_CASE_DETAILS,
+            UserRole.RECORD_OUTCOME),
+        route(
+            "POST",
+            "/case/outcome-and-awards/declaration",
+            UserRole.SUBMIT_CASE_OUTCOME,
+            UserRole.VIEW_CASE_DETAILS,
+            UserRole.RECORD_OUTCOME),
+        route(
+            "GET",
+            "/amendments/submit-case/outcome",
+            UserRole.SUBMIT_CASE_OUTCOME,
+            UserRole.VIEW_CASE_DETAILS,
+            UserRole.RECORD_OUTCOME),
+        route(
+            "POST",
+            "/amendments/submit-case/outcome/confirmed",
+            UserRole.SUBMIT_CASE_OUTCOME,
+            UserRole.VIEW_CASE_DETAILS,
+            UserRole.RECORD_OUTCOME),
+        route(
             "GET",
             "/case/outcome-and-awards/discharge",
             UserRole.SUBMIT_CASE_OUTCOME,

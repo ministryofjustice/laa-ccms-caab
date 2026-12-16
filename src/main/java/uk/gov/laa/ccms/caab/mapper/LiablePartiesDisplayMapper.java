@@ -7,7 +7,6 @@ import java.math.BigDecimal;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -22,13 +21,13 @@ import org.springframework.util.StringUtils;
 import uk.gov.laa.ccms.caab.mapper.context.LiablePartiesMappingContext;
 import uk.gov.laa.ccms.caab.model.AddressDetail;
 import uk.gov.laa.ccms.caab.model.BaseAwardDetail;
-import uk.gov.laa.ccms.caab.model.CostAwardDetail;
 import uk.gov.laa.ccms.caab.model.LandAwardDetail;
 import uk.gov.laa.ccms.caab.model.LiablePartyDetail;
 import uk.gov.laa.ccms.caab.model.OpponentDetail;
 import uk.gov.laa.ccms.caab.model.OtherAssetAwardDetail;
 import uk.gov.laa.ccms.caab.model.sections.LiablePartiesDisplay;
 import uk.gov.laa.ccms.caab.model.sections.LiablePartyDisplay;
+import uk.gov.laa.ccms.caab.util.AwardUtil;
 import uk.gov.laa.ccms.caab.util.OpponentUtil;
 
 /** Maps award associations and outcome opponents to the party summary. */
@@ -190,20 +189,7 @@ public interface LiablePartiesDisplayMapper {
   }
 
   default BigDecimal awardAmount(final BaseAwardDetail award) {
-    if (award instanceof CostAwardDetail cost) {
-      return Stream.of(
-              cost.getPreCertificateLscCost(), cost.getPreCertificateOtherCost(),
-              cost.getCertificateCostLsc(), cost.getCertificateCostMarket())
-          .filter(Objects::nonNull)
-          .reduce(BigDecimal.ZERO, BigDecimal::add);
-    }
-    if (award instanceof LandAwardDetail land) {
-      return land.getValuationAmount();
-    }
-    if (award instanceof OtherAssetAwardDetail asset) {
-      return asset.getValuationAmount();
-    }
-    return award.getAwardAmount();
+    return AwardUtil.awardAmount(award);
   }
 
   private static Logger log() {

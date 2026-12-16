@@ -211,6 +211,7 @@ class CaseControllerTest {
     void setup() {
       mvc = MockMvcBuilders.standaloneSetup(caseController).build();
       doCallRealMethod().when(submissionService).requireSubmissionPermission(any(), any());
+      lenient().doCallRealMethod().when(submissionService).submissionErrors(any(), any(), any());
       user.setFunctions(List.of("POD", "SUBOUT"));
       currentCase =
           new ApplicationDetail().caseReferenceNumber("case").availableFunctions(List.of("POD"));
@@ -230,7 +231,8 @@ class CaseControllerTest {
       verify(submissionService, never()).clearDischarge(any(), any());
       verify(submissionService).requireSubmissionPermission(currentCase, user);
       verify(submissionService).prepareSubmission(currentCase, user);
-      verify(submissionService).canDischarge(currentCase, user, draft);
+      verify(submissionService).submissionErrors(currentCase, user, draft);
+      verify(submissionService, times(2)).canDischarge(currentCase, user, draft);
       verify(submissionService).awardErrors(draft);
       verifyNoMoreInteractions(submissionService);
     }
