@@ -1,6 +1,10 @@
 package uk.gov.laa.ccms.caab.controller.client;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -19,6 +23,9 @@ import static uk.gov.laa.ccms.caab.constants.SessionConstants.APPLICATION_FORM_D
 import static uk.gov.laa.ccms.caab.constants.SessionConstants.USER_DETAILS;
 
 import jakarta.servlet.http.HttpSession;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -86,6 +93,55 @@ class ClientConfirmationControllerTest {
         .andExpect(view().name("application/application-client-confirmation"))
         .andExpect(request().sessionAttribute("clientInformation", clientInformation))
         .andExpect(model().attribute("clientReferenceNumber", clientReferenceNumber));
+  }
+
+  @Test
+  void anOverlappingClientGetCannotRestoreThePreviousProviderUser() throws Exception {
+    String clientReferenceNumber = "123456";
+    UserDetail providerA = buildUser();
+    UserDetail providerB =
+        new UserDetail()
+            .userId(providerA.getUserId())
+            .userType(providerA.getUserType())
+            .loginId(providerA.getLoginId())
+            .provider(new BaseProvider().id(456));
+    ClientDetail clientInformation = new ClientDetail();
+    MockHttpSession session = new MockHttpSession();
+    session.setAttribute(USER_DETAILS, providerA);
+    CountDownLatch clientLoadStarted = new CountDownLatch(1);
+    CountDownLatch releaseClientLoad = new CountDownLatch(1);
+    AtomicReference<Throwable> requestFailure = new AtomicReference<>();
+    when(clientService.getClient(clientReferenceNumber))
+        .thenAnswer(
+            invocation -> {
+              clientLoadStarted.countDown();
+              assertTrue(releaseClientLoad.await(5, TimeUnit.SECONDS));
+              return Mono.just(clientInformation);
+            });
+
+    Thread request =
+        new Thread(
+            () -> {
+              try {
+                mockMvc
+                    .perform(
+                        get("/application/client/" + clientReferenceNumber + "/confirm")
+                            .session(session))
+                    .andReturn();
+              } catch (Throwable e) {
+                requestFailure.set(e);
+              }
+            });
+
+    request.start();
+    assertTrue(clientLoadStarted.await(5, TimeUnit.SECONDS));
+    session.setAttribute(USER_DETAILS, providerB);
+    releaseClientLoad.countDown();
+    request.join(5_000);
+
+    assertFalse(request.isAlive());
+    assertNull(requestFailure.get());
+    assertSame(providerB, session.getAttribute(USER_DETAILS));
   }
 
   @Test
