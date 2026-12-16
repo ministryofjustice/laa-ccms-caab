@@ -6,15 +6,21 @@ import static org.hamcrest.Matchers.matchesPattern;
 import static org.hamcrest.Matchers.not;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.flash;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.model;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import static org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup;
 import static uk.gov.laa.ccms.caab.constants.ClientActionConstants.ACTION_CREATE;
@@ -22,6 +28,7 @@ import static uk.gov.laa.ccms.caab.constants.CommonValueConstants.COMMON_VALUE_C
 import static uk.gov.laa.ccms.caab.constants.CommonValueConstants.COMMON_VALUE_CORRESPONDENCE_METHOD;
 import static uk.gov.laa.ccms.caab.constants.SessionConstants.CLIENT_FLOW_FORM_DATA;
 import static uk.gov.laa.ccms.caab.constants.SessionConstants.CREATE_CLIENT_ADDRESS_FLOW;
+import static uk.gov.laa.ccms.caab.constants.SessionConstants.USER_DETAILS;
 
 import java.util.List;
 import java.util.Map;
@@ -41,6 +48,7 @@ import org.springframework.mock.web.MockServletContext;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultMatcher;
+import org.springframework.ui.Model;
 import org.springframework.validation.beanvalidation.LocalValidatorFactoryBean;
 import org.springframework.web.context.support.GenericWebApplicationContext;
 import org.springframework.web.util.HtmlUtils;
@@ -54,6 +62,8 @@ import uk.gov.laa.ccms.caab.bean.AddressLookupFlowData;
 import uk.gov.laa.ccms.caab.bean.ClientFlowFormData;
 import uk.gov.laa.ccms.caab.bean.ClientFormDataAddressDetails;
 import uk.gov.laa.ccms.caab.bean.ClientFormDataBasicDetails;
+import uk.gov.laa.ccms.caab.bean.ClientFormDataContactDetails;
+import uk.gov.laa.ccms.caab.bean.ClientFormDataMonitoringDetails;
 import uk.gov.laa.ccms.caab.bean.validators.client.AddressSearchValidator;
 import uk.gov.laa.ccms.caab.bean.validators.client.ClientAddressDetailsValidator;
 import uk.gov.laa.ccms.caab.bean.validators.client.ClientContactDetailsValidator;
@@ -63,15 +73,18 @@ import uk.gov.laa.ccms.caab.config.CreateClientRegistrationInterceptor;
 import uk.gov.laa.ccms.caab.config.SessionStateLockFilter;
 import uk.gov.laa.ccms.caab.mapper.AddressFormDataMapper;
 import uk.gov.laa.ccms.caab.mapper.ClientAddressResultDisplayMapper;
+import uk.gov.laa.ccms.caab.mapper.ClientDetailMapper;
 import uk.gov.laa.ccms.caab.model.AddressResultRowDisplay;
 import uk.gov.laa.ccms.caab.model.os.DeliveryPointAddress;
 import uk.gov.laa.ccms.caab.model.os.OrdinanceSurveyResponse;
 import uk.gov.laa.ccms.caab.model.os.OrdinanceSurveyResult;
 import uk.gov.laa.ccms.caab.service.AddressService;
+import uk.gov.laa.ccms.caab.service.ClientService;
 import uk.gov.laa.ccms.caab.service.LookupService;
 import uk.gov.laa.ccms.data.model.CommonLookupDetail;
 import uk.gov.laa.ccms.data.model.CommonLookupValueDetail;
 import uk.gov.laa.ccms.data.model.UserDetail;
+import uk.gov.laa.ccms.soa.gateway.model.ClientTransactionResponse;
 import uk.gov.laa.springboot.dialect.GovUkDialect;
 import uk.gov.laa.springboot.dialect.MojCustomDialect;
 
@@ -83,6 +96,8 @@ class ClientAddressJourneyTest {
 
   @Mock private OrdinanceSurveyApiClient ordinanceSurveyApiClient;
   @Mock private LookupService lookupService;
+  @Mock private ClientService clientService;
+  @Mock private ClientDetailMapper clientDetailMapper;
 
   private final LocalValidatorFactoryBean beanValidator = new LocalValidatorFactoryBean();
 
@@ -110,7 +125,13 @@ class ClientAddressJourneyTest {
                 new ClientAddressDetailsSearchController(
                     addressService, new AddressSearchValidator()),
                 new ClientContactDetailsController(
-                    lookupService, new ClientContactDetailsValidator()))
+                    lookupService, new ClientContactDetailsValidator()),
+                new ClientSummaryController(
+                    lookupService,
+                    clientService,
+                    clientDetailMapper,
+                    new ClientAddressDetailsValidator(),
+                    beanValidator))
             .addInterceptors(new CreateClientRegistrationInterceptor())
             .addFilters(new SessionStateLockFilter())
             .defaultRequest(
@@ -144,6 +165,7 @@ class ClientAddressJourneyTest {
     basicDetails.setVulnerableClient(false);
     clientFlowFormData.setBasicDetails(basicDetails);
     session.setAttribute(CLIENT_FLOW_FORM_DATA, clientFlowFormData);
+    session.setAttribute(USER_DETAILS, new UserDetail().loginId("test-user"));
     when(lookupService.getCountries())
         .thenReturn(
             Mono.just(
@@ -213,10 +235,11 @@ class ClientAddressJourneyTest {
         .andExpect(status().is3xxRedirection())
         .andExpect(redirectTo(ADDRESS_PATH));
     assertEquals(AddressLookupFlowData.Step.CONFIRMED_ADDRESS, flow.getStep());
-    assertEquals(
-        "10".equals(buildingSearch) ? "10A" : "100",
-        clientFlowFormData.getAddressDetails().getHouseNameNumber());
-    assertEquals("GBR", clientFlowFormData.getAddressDetails().getCountry());
+    final ClientFormDataAddressDetails candidate =
+        (ClientFormDataAddressDetails) flow.getAddressDetails();
+    assertNull(clientFlowFormData.getAddressDetails());
+    assertEquals("10".equals(buildingSearch) ? "10A" : "100", candidate.getHouseNameNumber());
+    assertEquals("GBR", candidate.getCountry());
   }
 
   @ParameterizedTest
@@ -344,9 +367,10 @@ class ClientAddressJourneyTest {
         .andExpect(status().is3xxRedirection())
         .andExpect(redirectTo(addressUrl));
     assertEquals(AddressLookupFlowData.Step.CONFIRMED_ADDRESS, addressFlow.getStep());
-    final ClientFormDataAddressDetails confirmedAddress = clientFlowFormData.getAddressDetails();
+    final ClientFormDataAddressDetails confirmedAddress =
+        (ClientFormDataAddressDetails) addressFlow.getAddressDetails();
     assertNotNull(confirmedAddress);
-    assertSame(confirmedAddress, addressFlow.getAddressDetails());
+    assertNull(clientFlowFormData.getAddressDetails());
     assertEquals("Example Office", confirmedAddress.getAddressLine1());
     assertEquals("10,Example Street", confirmedAddress.getAddressLine2());
     assertEquals("SA5 8AB", confirmedAddress.getPostcode());
@@ -403,6 +427,7 @@ class ClientAddressJourneyTest {
     assertEquals(confirmedAddress, clientFlowFormData.getAddressDetails());
     assertSame(clientFlowFormData.getAddressDetails(), addressFlow.getAddressDetails());
     verify(ordinanceSurveyApiClient).getAddresses("SA5 8AB");
+    submitSavedAddress(contextPath, clientFlowFormData.getAddressDetails());
   }
 
   @ParameterizedTest
@@ -568,6 +593,173 @@ class ClientAddressJourneyTest {
     assertEquals("Swansea", clientFlowFormData.getAddressDetails().getCityTown());
     assertEquals("SA5 8AB", clientFlowFormData.getAddressDetails().getPostcode());
     assertSame(clientFlowFormData.getAddressDetails(), flow.getAddressDetails());
+    submitSavedAddress(contextPath, clientFlowFormData.getAddressDetails());
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "'', true, size",
+    "'/civil', true, size",
+    "'', false, size",
+    "'/civil', false, size",
+    "'', true, application",
+    "'/civil', true, application",
+    "'', false, application",
+    "'/civil', false, application"
+  })
+  void browserHistoryCannotSubmitAnInvalidReplacement(
+      final String contextPath, final boolean hasSavedAddress, final String invalidRule)
+      throws Exception {
+    final ClientFormDataAddressDetails savedAddress = new ClientFormDataAddressDetails();
+    savedAddress.setCountry("GBR");
+    savedAddress.setPostcode("SA5 8AB");
+    savedAddress.setAddressLine1("Previously saved street");
+    savedAddress.setCityTown("Previously saved town");
+    if (hasSavedAddress) {
+      clientFlowFormData.setAddressDetails(savedAddress);
+      supplySummaryLookups();
+      mockMvc
+          .perform(
+              get(contextPath + "/application/client/details/summary")
+                  .contextPath(contextPath)
+                  .session(session))
+          .andExpect(status().isOk());
+    }
+
+    final MvcResult resultsPage = searchForNavigation(contextPath, true);
+    final AddressLookupFlowData<?> flow =
+        (AddressLookupFlowData<?>) session.getAttribute(CREATE_CLIENT_ADDRESS_FLOW);
+    final AddressResultRowDisplay selected = flow.getSearchResults().getContent().getFirst();
+    final String invalidField;
+    final String errorCode;
+    if ("size".equals(invalidRule)) {
+      selected.setHouseNameNumber("A".repeat(36));
+      invalidField = "houseNameNumber";
+      errorCode = "Size";
+    } else {
+      selected.setAddressLine1("Uncommitted  Street");
+      invalidField = "addressLine1";
+      errorCode = "invalid.addressLine1";
+    }
+    final MvcResult confirmedPage = selectSearchResult(contextPath, resultsPage);
+    assertSame(hasSavedAddress ? savedAddress : null, clientFlowFormData.getAddressDetails());
+    assertNotSame(savedAddress, flow.getAddressDetails());
+
+    mockMvc
+        .perform(
+            post(contextPath + ADDRESS_PATH)
+                .contextPath(contextPath)
+                .session(session)
+                .param("registrationId", hidden(confirmedPage, "registrationId"))
+                .param("flowId", hidden(confirmedPage, "flowId"))
+                .param("revision", hidden(confirmedPage, "revision"))
+                .param("noFixedAbode", "false"))
+        .andExpect(status().isOk())
+        .andExpect(model().attributeHasFieldErrorCode("addressDetails", invalidField, errorCode))
+        .andExpect(content().string(containsString("href=\"#confirmed-address-errors\"")));
+    assertSame(hasSavedAddress ? savedAddress : null, clientFlowFormData.getAddressDetails());
+    assertEquals("Previously saved street", savedAddress.getAddressLine1());
+    assertEquals("Previously saved town", savedAddress.getCityTown());
+
+    if (hasSavedAddress) {
+      mockMvc
+          .perform(
+              get(contextPath + "/application/client/details/summary")
+                  .contextPath(contextPath)
+                  .session(session)
+                  .param("registrationId", clientFlowFormData.getRegistrationId()))
+          .andExpect(status().isOk())
+          .andExpect(content().string(containsString("Previously saved street")))
+          .andExpect(content().string(not(containsString("Uncommitted  Street"))))
+          .andExpect(content().string(not(containsString("A".repeat(36)))));
+      submitSavedAddress(contextPath, savedAddress);
+    } else {
+      assertSubmissionReturnsToCandidate(contextPath, flow);
+    }
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"", "/civil"})
+  void aValidLookupCandidateRequiresNextBeforeSubmission(final String contextPath)
+      throws Exception {
+    final MvcResult resultsPage = searchForNavigation(contextPath, true);
+    selectSearchResult(contextPath, resultsPage);
+    final AddressLookupFlowData<?> flow =
+        (AddressLookupFlowData<?>) session.getAttribute(CREATE_CLIENT_ADDRESS_FLOW);
+    assertNull(clientFlowFormData.getAddressDetails());
+    final MvcResult recovery = assertSubmissionReturnsToCandidate(contextPath, flow);
+
+    mockMvc
+        .perform(
+            post(contextPath + ADDRESS_PATH)
+                .contextPath(contextPath)
+                .session(session)
+                .param("registrationId", hidden(recovery, "registrationId"))
+                .param("flowId", hidden(recovery, "flowId"))
+                .param("revision", hidden(recovery, "revision"))
+                .param("noFixedAbode", "false"))
+        .andExpect(status().is3xxRedirection())
+        .andExpect(
+            redirectTo(contextPath + "/application/client/details/equal-opportunities-monitoring"));
+    assertNotNull(clientFlowFormData.getAddressDetails());
+    submitSavedAddress(contextPath, clientFlowFormData.getAddressDetails());
+  }
+
+  @ParameterizedTest
+  @CsvSource({"'', true", "'/civil', true", "'', false", "'/civil', false"})
+  void submissionRecoveryPreservesManualCandidates(
+      final String contextPath, final boolean hasInvalidSavedAddress) throws Exception {
+    mockMvc
+        .perform(get(contextPath + ADDRESS_PATH).contextPath(contextPath).session(session))
+        .andExpect(status().isOk());
+    if (hasInvalidSavedAddress) {
+      final ClientFormDataAddressDetails invalidSaved = new ClientFormDataAddressDetails();
+      invalidSaved.setCityTown("@".repeat(36));
+      clientFlowFormData.setAddressDetails(invalidSaved);
+    }
+    final AddressLookupFlowData<ClientFormDataAddressDetails> flow =
+        new AddressLookupFlowData<>(CreateClientRegistrationInterceptor.owner(clientFlowFormData));
+    final ClientFormDataAddressDetails candidate = new ClientFormDataAddressDetails();
+    candidate.setAddressLine1("Uncommitted manual address");
+    flow.enterManualEntry(candidate);
+    session.setAttribute(CREATE_CLIENT_ADDRESS_FLOW, flow);
+    final MvcResult recovery = assertSubmissionReturnsToCandidate(contextPath, flow);
+    assertThat(
+        recovery.getResponse().getContentAsString(),
+        containsString("value=\"Uncommitted manual address\""));
+    assertEquals(AddressLookupFlowData.Step.MANUAL_ENTRY, flow.getStep());
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"", "/civil"})
+  void submissionWithoutASavedAddressOrFlowReturnsToAddressEntry(final String contextPath)
+      throws Exception {
+    supplyDefaultIdentity = false;
+    final MvcResult submission =
+        mockMvc
+            .perform(
+                post(contextPath + "/application/client/details/summary")
+                    .contextPath(contextPath)
+                    .session(session)
+                    .param("registrationId", clientFlowFormData.getRegistrationId()))
+            .andExpect(status().is3xxRedirection())
+            .andExpect(flash().attribute("addressSubmissionError", true))
+            .andReturn();
+    final String redirectUrl = submission.getResponse().getRedirectedUrl();
+    final var redirect = UriComponentsBuilder.fromUriString(redirectUrl).build();
+    assertEquals(contextPath + ADDRESS_PATH, redirect.getPath());
+    assertEquals(
+        clientFlowFormData.getRegistrationId(),
+        redirect.getQueryParams().getFirst("registrationId"));
+    assertNull(session.getAttribute(CREATE_CLIENT_ADDRESS_FLOW));
+    mockMvc
+        .perform(get(redirectUrl).contextPath(contextPath).session(session))
+        .andExpect(status().isOk())
+        .andExpect(content().string(containsString("Your saved address is missing or invalid.")))
+        .andExpect(content().string(containsString("Find an address")));
+    assertNotNull(session.getAttribute(CREATE_CLIENT_ADDRESS_FLOW));
+    assertNull(clientFlowFormData.getAddressDetails());
+    verify(clientService, never()).createClient(any(), any());
   }
 
   @ParameterizedTest
@@ -924,6 +1116,126 @@ class ClientAddressJourneyTest {
         .andExpect(
             content().string(containsString(hasResults ? "Select an address" : "No address found")))
         .andReturn();
+  }
+
+  private MvcResult selectSearchResult(final String contextPath, final MvcResult resultsPage)
+      throws Exception {
+    final MvcResult selection =
+        mockMvc
+            .perform(
+                post(contextPath + ADDRESS_PATH + "/search")
+                    .contextPath(contextPath)
+                    .session(session)
+                    .param("registrationId", hidden(resultsPage, "registrationId"))
+                    .param("flowId", hidden(resultsPage, "flowId"))
+                    .param("revision", hidden(resultsPage, "revision"))
+                    .param("uprn", "1001"))
+            .andExpect(status().is3xxRedirection())
+            .andReturn();
+    return mockMvc
+        .perform(
+            get(selection.getResponse().getRedirectedUrl())
+                .contextPath(contextPath)
+                .session(session))
+        .andExpect(status().isOk())
+        .andReturn();
+  }
+
+  private MvcResult assertSubmissionReturnsToCandidate(
+      final String contextPath, final AddressLookupFlowData<?> flow) throws Exception {
+    final Object candidate = flow.getAddressDetails();
+    final var selected = flow.getSelectedAddress();
+    final var step = flow.getStep();
+    final long revision = flow.getRevision();
+    final MvcResult submission =
+        mockMvc
+            .perform(
+                post(contextPath + "/application/client/details/summary")
+                    .contextPath(contextPath)
+                    .session(session)
+                    .param("registrationId", clientFlowFormData.getRegistrationId()))
+            .andExpect(status().is3xxRedirection())
+            .andExpect(redirectTo(contextPath + ADDRESS_PATH))
+            .andExpect(flash().attribute("addressSubmissionError", true))
+            .andReturn();
+    verify(clientService, never()).createClient(any(), any());
+    final MvcResult recovery =
+        mockMvc
+            .perform(
+                get(submission.getResponse().getRedirectedUrl())
+                    .contextPath(contextPath)
+                    .session(session))
+            .andExpect(status().isOk())
+            .andExpect(
+                content().string(containsString("Your saved address is missing or invalid.")))
+            .andExpect(content().string(containsString("Review the client address")))
+            .andExpect(content().string(containsString("role=\"alert\"")))
+            .andReturn();
+    assertSame(flow, session.getAttribute(CREATE_CLIENT_ADDRESS_FLOW));
+    assertSame(candidate, flow.getAddressDetails());
+    assertSame(selected, flow.getSelectedAddress());
+    assertEquals(step, flow.getStep());
+    assertEquals(revision, flow.getRevision());
+    assertEquals(Long.toString(revision), hidden(recovery, "revision"));
+    assertThat(
+        link(
+            recovery,
+            step == AddressLookupFlowData.Step.MANUAL_ENTRY
+                ? "Search for an address"
+                : "Enter address manually"),
+        containsString("flowId=" + flow.getFlowId()));
+    mockMvc
+        .perform(
+            get(submission.getResponse().getRedirectedUrl())
+                .contextPath(contextPath)
+                .session(session))
+        .andExpect(status().isOk())
+        .andExpect(content().string(not(containsString("Review the client address"))));
+    return recovery;
+  }
+
+  private void submitSavedAddress(
+      final String contextPath, final ClientFormDataAddressDetails expectedAddress)
+      throws Exception {
+    when(clientService.createClient(any(), any()))
+        .thenAnswer(
+            invocation -> {
+              final ClientFlowFormData submitted = invocation.getArgument(0);
+              assertSame(expectedAddress, submitted.getAddressDetails());
+              return Mono.just(new ClientTransactionResponse().transactionId("test-transaction"));
+            });
+    mockMvc
+        .perform(
+            post(contextPath + "/application/client/details/summary")
+                .contextPath(contextPath)
+                .session(session)
+                .param("registrationId", clientFlowFormData.getRegistrationId()))
+        .andExpect(status().is3xxRedirection())
+        .andExpect(redirectedUrl(contextPath + "/application/client-create"));
+    verify(clientService).createClient(any(), any());
+  }
+
+  private void supplySummaryLookups() {
+    clientFlowFormData.setContactDetails(new ClientFormDataContactDetails());
+    clientFlowFormData.setMonitoringDetails(new ClientFormDataMonitoringDetails());
+    when(lookupService.getClientLookups(any())).thenReturn(List.of());
+    when(lookupService.addCommonLookupsToModel(anyList(), any(Model.class)))
+        .thenAnswer(
+            invocation -> {
+              final Model model = invocation.getArgument(1);
+              for (final String name :
+                  List.of(
+                      "contactTitle",
+                      "gender",
+                      "maritalStatus",
+                      "correspondenceMethod",
+                      "country",
+                      "ethnicity",
+                      "disability")) {
+                model.addAttribute(name, new CommonLookupValueDetail().description("Lookup"));
+              }
+              return Mono.empty();
+            });
   }
 
   private void assertSearchComponent(final MvcResult page) throws Exception {
