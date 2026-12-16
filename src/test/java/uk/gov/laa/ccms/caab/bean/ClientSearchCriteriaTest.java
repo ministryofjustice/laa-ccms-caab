@@ -97,4 +97,16 @@ class ClientSearchCriteriaTest {
     // Check the result, it should be null as the matching type doesn't match
     assertNull(uniqueIdentifier);
   }
+
+  @ParameterizedTest
+  @CsvSource(
+      value = {"1, AB123456C, 1", "2, '', null", "3, '  ', null", "2, null, null", "null, X, null"},
+      nullValues = "null")
+  void searchedUniqueIdentifierTypeNeedsAnIdentifierValue(
+      Integer type, String value, Integer expected) {
+    clientSearchCriteria.setUniqueIdentifierType(type);
+    clientSearchCriteria.setUniqueIdentifierValue(value);
+
+    assertEquals(expected, clientSearchCriteria.searchedUniqueIdentifierType());
+  }
 }

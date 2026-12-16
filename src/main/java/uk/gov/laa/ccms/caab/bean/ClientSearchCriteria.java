@@ -47,6 +47,11 @@ public class ClientSearchCriteria implements Serializable, Individual {
     }
   }
 
+  /** The identifier type searched for, or null when no identifier value was entered. */
+  public Integer searchedUniqueIdentifierType() {
+    return normalise(uniqueIdentifierValue) == null ? null : uniqueIdentifierType;
+  }
+
   /**
    * Checks a client's identifiers against the NI number or Home Office reference searched for. As
    * in old PUI, the identifier does not filter the search; it flags which results match it.

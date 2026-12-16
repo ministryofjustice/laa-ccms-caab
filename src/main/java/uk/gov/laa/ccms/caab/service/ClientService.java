@@ -3,6 +3,7 @@ package uk.gov.laa.ccms.caab.service;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import reactor.core.publisher.Mono;
 import uk.gov.laa.ccms.caab.bean.ClientFlowFormData;
@@ -68,7 +69,10 @@ public class ClientService {
           .map(SubmittedApplicationDetails::getClient)
           .map(BaseClient::getClientReferenceNumber);
     } catch (EbsApiClientException e) {
-      return Optional.empty();
+      if (e.hasHttpStatus(HttpStatus.NOT_FOUND)) {
+        return Optional.empty();
+      }
+      throw e;
     }
   }
 

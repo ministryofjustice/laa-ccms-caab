@@ -21,9 +21,9 @@
                 <th scope="col" class="govuk-table__header" th:text="#{person.surname}"></th>
                 <th scope="col" class="govuk-table__header" th:text="#{person.surnameAtBirth}"></th>
                 <th scope="col" class="govuk-table__header" th:text="#{address.postcodeDistrict}"></th>
-                <th scope="col" class="govuk-table__header" th:if="${clientSearchCriteria.uniqueIdentifierType == 1}" th:text="#{client.search.results.niResult}"></th>
-                <th scope="col" class="govuk-table__header" th:if="${clientSearchCriteria.uniqueIdentifierType == 2}" th:text="#{client.search.results.homeOfficeResult}"></th>
-                <th scope="col" class="govuk-table__header" th:if="${clientSearchCriteria.uniqueIdentifierType == 3}" th:text="#{client.search.results.laaRefResult}"></th>
+                <th scope="col" class="govuk-table__header" th:if="${clientSearchCriteria.searchedUniqueIdentifierType() == 1}" th:text="#{client.search.results.niResult}"></th>
+                <th scope="col" class="govuk-table__header" th:if="${clientSearchCriteria.searchedUniqueIdentifierType() == 2}" th:text="#{client.search.results.homeOfficeResult}"></th>
+                <th scope="col" class="govuk-table__header" th:if="${clientSearchCriteria.searchedUniqueIdentifierType() == 3}" th:text="#{client.search.results.laaRefResult}"></th>
                 <th scope="col" class="govuk-table__header" th:text="#{site.action}"></th>
             </tr>
             </thead>

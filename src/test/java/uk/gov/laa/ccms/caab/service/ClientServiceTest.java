@@ -1,6 +1,8 @@
 package uk.gov.laa.ccms.caab.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 import static uk.gov.laa.ccms.caab.constants.ClientActionConstants.ACTION_CREATE;
@@ -192,5 +194,19 @@ public class ClientServiceTest {
         .thenReturn(Mono.error(new EbsApiClientException("Not found", HttpStatus.NOT_FOUND)));
 
     assertEquals(Optional.empty(), clientService.getClientReferenceForCase("300000000001", user));
+  }
+
+  @Test
+  void getClientReferenceForCasePropagatesFailuresOtherThanNotFound() {
+    UserDetail user = new UserDetail().loginId("login").provider(new BaseProvider().id(123));
+    EbsApiClientException outage =
+        new EbsApiClientException("Unavailable", HttpStatus.SERVICE_UNAVAILABLE);
+    when(ebsApiClient.getCase("300000000001", 123L, "login")).thenReturn(Mono.error(outage));
+
+    assertSame(
+        outage,
+        assertThrows(
+            EbsApiClientException.class,
+            () -> clientService.getClientReferenceForCase("300000000001", user)));
   }
 }
