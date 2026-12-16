@@ -1,19 +1,25 @@
 package uk.gov.laa.ccms.caab.service;
 
+import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import reactor.core.publisher.Mono;
 import uk.gov.laa.ccms.caab.bean.ClientFlowFormData;
 import uk.gov.laa.ccms.caab.bean.ClientSearchCriteria;
 import uk.gov.laa.ccms.caab.client.CaabApiClient;
 import uk.gov.laa.ccms.caab.client.EbsApiClient;
+import uk.gov.laa.ccms.caab.client.EbsApiClientException;
 import uk.gov.laa.ccms.caab.client.SoaApiClient;
 import uk.gov.laa.ccms.caab.mapper.ClientDetailMapper;
 import uk.gov.laa.ccms.caab.model.BaseClientDetail;
 import uk.gov.laa.ccms.caab.util.ReflectionUtils;
+import uk.gov.laa.ccms.data.model.BaseClient;
+import uk.gov.laa.ccms.data.model.CaseDetail;
 import uk.gov.laa.ccms.data.model.ClientDetail;
 import uk.gov.laa.ccms.data.model.ClientDetails;
+import uk.gov.laa.ccms.data.model.SubmittedApplicationDetails;
 import uk.gov.laa.ccms.data.model.TransactionStatus;
 import uk.gov.laa.ccms.data.model.UserDetail;
 import uk.gov.laa.ccms.soa.gateway.model.ClientTransactionResponse;
@@ -42,6 +48,32 @@ public class ClientService {
       final ClientSearchCriteria clientSearchCriteria, final Integer page, final Integer size) {
     log.debug("Searching EBS clients");
     return ebsApiClient.getClients(clientSearchCriteria, page, size);
+  }
+
+  /**
+   * Finds the client a case belongs to, so client search results can be flagged against a searched
+   * LAA case reference. Only the provider's own cases can be looked up.
+   *
+   * @param caseReference the LAA case reference searched for
+   * @param user the logged-in user
+   * @return the client reference of the case, or empty when the provider has no such case
+   */
+  public Optional<String> getClientReferenceForCase(
+      final String caseReference, final UserDetail user) {
+    try {
+      return Optional.ofNullable(
+              ebsApiClient
+                  .getCase(caseReference, user.getProvider().getId(), user.getLoginId())
+                  .block())
+          .map(CaseDetail::getApplicationDetails)
+          .map(SubmittedApplicationDetails::getClient)
+          .map(BaseClient::getClientReferenceNumber);
+    } catch (EbsApiClientException e) {
+      if (e.hasHttpStatus(HttpStatus.NOT_FOUND)) {
+        return Optional.empty();
+      }
+      throw e;
+    }
   }
 
   /**
