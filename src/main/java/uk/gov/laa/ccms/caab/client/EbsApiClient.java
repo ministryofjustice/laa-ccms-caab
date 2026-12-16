@@ -1,9 +1,5 @@
 package uk.gov.laa.ccms.caab.client;
 
-import static uk.gov.laa.ccms.caab.constants.UniqueIdentifierTypeConstants.UNIQUE_IDENTIFIER_CASE_REFERENCE_NUMBER;
-import static uk.gov.laa.ccms.caab.constants.UniqueIdentifierTypeConstants.UNIQUE_IDENTIFIER_HOME_OFFICE_REFERENCE;
-import static uk.gov.laa.ccms.caab.constants.UniqueIdentifierTypeConstants.UNIQUE_IDENTIFIER_NATIONAL_INSURANCE_NUMBER;
-
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
@@ -1107,19 +1103,6 @@ public class EbsApiClient extends BaseApiClient {
         .ifPresent(surname -> queryParams.add("surname", surname));
     Optional.ofNullable(clientSearchCriteria.getFormattedDateOfBirth())
         .ifPresent(dateOfBirth -> queryParams.add("date-of-birth", dateOfBirth));
-    Optional.ofNullable(
-            clientSearchCriteria.getUniqueIdentifier(UNIQUE_IDENTIFIER_HOME_OFFICE_REFERENCE))
-        .ifPresent(
-            homeOfficeReference -> queryParams.add("home-office-reference", homeOfficeReference));
-    Optional.ofNullable(
-            clientSearchCriteria.getUniqueIdentifier(UNIQUE_IDENTIFIER_NATIONAL_INSURANCE_NUMBER))
-        .ifPresent(
-            nationalInsuranceNumber ->
-                queryParams.add("national-insurance_number", nationalInsuranceNumber));
-    Optional.ofNullable(
-            clientSearchCriteria.getUniqueIdentifier(UNIQUE_IDENTIFIER_CASE_REFERENCE_NUMBER))
-        .ifPresent(
-            caseReferenceNumber -> queryParams.add("case-reference-number", caseReferenceNumber));
     Optional.ofNullable(page).ifPresent(param -> queryParams.add("page", String.valueOf(param)));
     Optional.ofNullable(size).ifPresent(param -> queryParams.add("size", String.valueOf(param)));
 

@@ -1,15 +1,20 @@
 package uk.gov.laa.ccms.caab.service;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 import static uk.gov.laa.ccms.caab.constants.ClientActionConstants.ACTION_CREATE;
 import static uk.gov.laa.ccms.caab.util.EbsModelUtils.buildClientDetail;
 
+import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.HttpStatus;
 import reactor.core.publisher.Mono;
 import reactor.test.StepVerifier;
 import uk.gov.laa.ccms.caab.bean.ClientFlowFormData;
@@ -19,9 +24,14 @@ import uk.gov.laa.ccms.caab.bean.ClientFormDataContactDetails;
 import uk.gov.laa.ccms.caab.bean.ClientFormDataMonitoringDetails;
 import uk.gov.laa.ccms.caab.bean.ClientSearchCriteria;
 import uk.gov.laa.ccms.caab.client.EbsApiClient;
+import uk.gov.laa.ccms.caab.client.EbsApiClientException;
 import uk.gov.laa.ccms.caab.client.SoaApiClient;
 import uk.gov.laa.ccms.caab.mapper.ClientDetailMapper;
+import uk.gov.laa.ccms.data.model.BaseClient;
+import uk.gov.laa.ccms.data.model.BaseProvider;
+import uk.gov.laa.ccms.data.model.CaseDetail;
 import uk.gov.laa.ccms.data.model.ClientDetails;
+import uk.gov.laa.ccms.data.model.SubmittedApplicationDetails;
 import uk.gov.laa.ccms.data.model.TransactionStatus;
 import uk.gov.laa.ccms.data.model.UserDetail;
 import uk.gov.laa.ccms.soa.gateway.model.ClientDetail;
@@ -161,5 +171,42 @@ public class ClientServiceTest {
     StepVerifier.create(clientUpdatedMono)
         .expectNextMatches(clientUpdated -> clientUpdated == mockClientUpdated)
         .verifyComplete();
+  }
+
+  @Test
+  void getClientReferenceForCaseReturnsTheClientOfTheCase() {
+    UserDetail user = new UserDetail().loginId("login").provider(new BaseProvider().id(123));
+    CaseDetail caseDetail =
+        new CaseDetail()
+            .applicationDetails(
+                new SubmittedApplicationDetails()
+                    .client(new BaseClient().clientReferenceNumber("67337240")));
+    when(ebsApiClient.getCase("300000000001", 123L, "login")).thenReturn(Mono.just(caseDetail));
+
+    assertEquals(
+        Optional.of("67337240"), clientService.getClientReferenceForCase("300000000001", user));
+  }
+
+  @Test
+  void getClientReferenceForCaseIsEmptyWhenTheProviderHasNoSuchCase() {
+    UserDetail user = new UserDetail().loginId("login").provider(new BaseProvider().id(123));
+    when(ebsApiClient.getCase("300000000001", 123L, "login"))
+        .thenReturn(Mono.error(new EbsApiClientException("Not found", HttpStatus.NOT_FOUND)));
+
+    assertEquals(Optional.empty(), clientService.getClientReferenceForCase("300000000001", user));
+  }
+
+  @Test
+  void getClientReferenceForCasePropagatesFailuresOtherThanNotFound() {
+    UserDetail user = new UserDetail().loginId("login").provider(new BaseProvider().id(123));
+    EbsApiClientException outage =
+        new EbsApiClientException("Unavailable", HttpStatus.SERVICE_UNAVAILABLE);
+    when(ebsApiClient.getCase("300000000001", 123L, "login")).thenReturn(Mono.error(outage));
+
+    assertSame(
+        outage,
+        assertThrows(
+            EbsApiClientException.class,
+            () -> clientService.getClientReferenceForCase("300000000001", user)));
   }
 }

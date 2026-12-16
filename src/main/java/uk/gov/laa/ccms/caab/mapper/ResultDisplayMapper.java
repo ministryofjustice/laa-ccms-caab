@@ -29,8 +29,12 @@ public interface ResultDisplayMapper {
   @Mapping(target = "surnameAtBirth", source = "name.surnameAtBirth")
   @Mapping(target = "postalCode", source = "address.postalCode")
   @Mapping(target = "clientReferenceNumber", ignore = true)
+  @Mapping(target = "nationalInsuranceNumber", source = "niNumber")
+  @Mapping(target = "homeOfficeReference", source = "homeOfficeNumber")
+  @Mapping(target = "uniqueIdentifierMatched", ignore = true)
   ClientResultRowDisplay toClientResultRowDisplay(ClientDetail clientDetail);
 
+  @Mapping(target = "uniqueIdentifierMatched", ignore = true)
   ClientResultRowDisplay toClientResultRowDisplay(ClientSummary clientDetail);
 
   ClientResultsDisplay toClientResultsDisplay(ClientDetails clientDetails);

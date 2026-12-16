@@ -56,6 +56,7 @@ class LiablePartyOrganisationTemplateRenderTest {
   private MockMvc mvc;
   private MockHttpSession session;
   private OpponentService opponentService;
+  private CaseOutcomeService caseOutcomeService;
 
   @BeforeEach
   void setUp() {
@@ -92,10 +93,11 @@ class LiablePartyOrganisationTemplateRenderTest {
                             .code("OPP")
                             .description("Opponent"))));
     opponentService = mock(OpponentService.class);
+    caseOutcomeService = mock(CaseOutcomeService.class);
     mvc =
         standaloneSetup(
                 new LiablePartyController(
-                    mock(CaseOutcomeService.class),
+                    caseOutcomeService,
                     null,
                     null,
                     null,
@@ -267,6 +269,49 @@ class LiablePartyOrganisationTemplateRenderTest {
     final String html = render(post(org("cost-award") + "/create"));
 
     assertThat(html).contains("govuk-error-summary", "href=\"#organisationName\"");
+  }
+
+  @Test
+  void editingAnAwardCreatedOrganisationPostsToItsEditUrlWithoutAJourney() throws Exception {
+    final var organisation = new OrganisationOpponentFormData();
+    organisation.setOrganisationName("Acme Ltd");
+    organisation.setEditable(true);
+    when(caseOutcomeService.getOrganisationLiableParty("300000001", 123, "land", 7, 55))
+        .thenReturn(organisation);
+
+    final String html = render(get(org("land") + "/55/edit"));
+
+    assertThat(html)
+        .contains(
+            "action=\"" + org("land") + "/55/edit\"",
+            "value=\"Acme Ltd\"",
+            "name=\"addressLine1\"",
+            "href=\"/case/outcome-and-awards/land/7/liable-parties\"")
+        .doesNotContain("name=\"journeyToken\"", "/cancel", "Create new organisation");
+  }
+
+  @Test
+  void editingAnotherOrganisationShowsItsSummaryAndPostsOnlyRelationships() throws Exception {
+    final var organisation = new OrganisationOpponentFormData();
+    organisation.setOrganisationName("Test Valley Borough Council");
+    organisation.setPartyId("ORG-1");
+    organisation.setEditable(false);
+    when(caseOutcomeService.getOrganisationLiableParty("300000001", 123, "cost-award", 7, 55))
+        .thenReturn(organisation);
+
+    final String html = render(get(org("cost-award") + "/55/edit"));
+
+    assertThat(html)
+        .contains(
+            "action=\"" + org("cost-award") + "/55/edit/relationships\"",
+            "Test Valley Borough Council",
+            "name=\"relationshipToCase\"",
+            "href=\"/case/outcome-and-awards/cost-award/7/liable-parties\"")
+        .doesNotContain(
+            "name=\"journeyToken\"",
+            "name=\"selectedPartyId\"",
+            "name=\"organisationName\"",
+            "/cancel");
   }
 
   private String render(final MockHttpServletRequestBuilder request) throws Exception {

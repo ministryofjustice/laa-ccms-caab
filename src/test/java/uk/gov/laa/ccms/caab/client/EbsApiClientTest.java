@@ -2225,6 +2225,35 @@ public class EbsApiClientTest {
 
       assertEquals(expectedUri, actualUri.toString());
     }
+
+    @ParameterizedTest
+    @CsvSource({"1, AB123456C", "2, HO12345", "3, 300000000001"})
+    @DisplayName("Should search by name and date of birth only, as identifiers flag results")
+    void getClients_doesNotFilterByUniqueIdentifier(
+        Integer identifierType, String identifierValue) {
+      ClientSearchCriteria clientSearchCriteria = new ClientSearchCriteria();
+      clientSearchCriteria.setForename("John");
+      clientSearchCriteria.setSurname("Doe");
+      clientSearchCriteria.setDateOfBirth("01/01/2000");
+      clientSearchCriteria.setUniqueIdentifierType(identifierType);
+      clientSearchCriteria.setUniqueIdentifierValue(identifierValue);
+
+      ArgumentCaptor<Function<UriBuilder, URI>> uriCaptor = ArgumentCaptor.forClass(Function.class);
+
+      when(webClientMock.get()).thenReturn(requestHeadersUriMock);
+      when(requestHeadersUriMock.uri(uriCaptor.capture())).thenReturn(requestHeadersMock);
+      when(requestHeadersMock.retrieve()).thenReturn(responseMock);
+      when(responseMock.bodyToMono(ClientDetails.class)).thenReturn(Mono.just(new ClientDetails()));
+
+      StepVerifier.create(ebsApiClient.getClients(clientSearchCriteria, 0, 10))
+          .expectNextCount(1)
+          .verifyComplete();
+
+      URI actualUri = uriCaptor.getValue().apply(UriComponentsBuilder.newInstance());
+      assertEquals(
+          "/clients?first-name=John&surname=Doe&date-of-birth=2000-01-01&page=0&size=10",
+          actualUri.toString());
+    }
   }
 
   @Nested
