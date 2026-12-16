@@ -1,6 +1,7 @@
 package uk.gov.laa.ccms.caab.controller.client;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.mockito.ArgumentMatchers.any;
@@ -108,18 +109,20 @@ public class ClientAddressDetailsSearchControllerTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"search", "client", "empty"})
-  void selectionPopulatesAddressDataBeforeReturningToTheForm(final String existingData)
+  @ValueSource(strings = {"search", "client", "shared", "empty"})
+  void selectionKeepsAFreshCandidateSeparateFromTheSavedAddress(final String existingData)
       throws Exception {
     final ClientFormDataAddressDetails previousDetails = new ClientFormDataAddressDetails();
     previousDetails.setPostcode("search terms");
     previousDetails.setVulnerableClient(true);
     previousDetails.setClientFlowFormAction("untrusted");
-    if ("search".equals(existingData)) {
+    if ("search".equals(existingData) || "shared".equals(existingData)) {
       addressFlow.setAddressDetails(previousDetails);
-    } else if ("client".equals(existingData)) {
+    }
+    if ("client".equals(existingData) || "shared".equals(existingData)) {
       clientFlowFormData.setAddressDetails(previousDetails);
     }
+    final ClientFormDataAddressDetails savedAddress = clientFlowFormData.getAddressDetails();
     final AddressResultRowDisplay selected = searchResults.getContent().getFirst();
     selected.setHouseNameNumber("10");
     selected.setAddressLine1("10 Example Street");
@@ -140,7 +143,7 @@ public class ClientAddressDetailsSearchControllerTest {
         .when(addressService)
         .updateClientFormDataAddressDetails(any(), any());
 
-    // Reposting an old results page must not replace the accepted address.
+    // Reposting an old results page must not replace the candidate or the saved address.
     for (int attempt = 0; attempt < 2; attempt++) {
       mockMvc
           .perform(
@@ -153,10 +156,13 @@ public class ClientAddressDetailsSearchControllerTest {
     }
 
     final ClientFormDataAddressDetails accepted = addressFlow.getAddressDetails();
-    assertSame(accepted, clientFlowFormData.getAddressDetails());
-    if (!"empty".equals(existingData)) {
-      assertSame(previousDetails, accepted);
-    }
+    assertSame(savedAddress, clientFlowFormData.getAddressDetails());
+    assertNotSame(previousDetails, accepted);
+    assertNotSame(savedAddress, accepted);
+    assertEquals("search terms", previousDetails.getPostcode());
+    assertNull(previousDetails.getAddressLine1());
+    assertEquals(true, previousDetails.getVulnerableClient());
+    assertEquals("untrusted", previousDetails.getClientFlowFormAction());
     assertEquals(AddressLookupFlowData.Step.CONFIRMED_ADDRESS, addressFlow.getStep());
     assertEquals(AddressLookupFlowData.Source.SEARCHED, addressFlow.getSource());
     assertSame(selected, addressFlow.getSelectedAddress());

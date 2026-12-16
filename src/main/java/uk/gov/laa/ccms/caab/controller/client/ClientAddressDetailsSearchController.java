@@ -109,7 +109,7 @@ public class ClientAddressDetailsSearchController {
       return "application/client/address-client-search-results";
     }
 
-    // Add the address to the client session flow data
+    // Keep the lookup candidate separate from the saved address until Next validates it.
     final AddressResultRowDisplay selectedAddress =
         addressService.getSelectedAddress(addressSearch.getUprn(), addressFlow.getSearchResults());
     if (selectedAddress == null) {
@@ -119,17 +119,11 @@ public class ClientAddressDetailsSearchController {
       addSearchTermsToModel(addressFlow, model);
       return "application/client/address-client-search-results";
     }
-    final ClientFormDataAddressDetails addressDetails =
-        addressFlow.getAddressDetails() != null
-            ? addressFlow.getAddressDetails()
-            : clientFlowFormData.getAddressDetails() != null
-                ? clientFlowFormData.getAddressDetails()
-                : new ClientFormDataAddressDetails();
+    final ClientFormDataAddressDetails addressDetails = new ClientFormDataAddressDetails();
     addressService.updateClientFormDataAddressDetails(addressDetails, selectedAddress);
     addressDetails.setVulnerableClient(clientFlowFormData.getBasicDetails().getVulnerableClient());
     addressDetails.setClientFlowFormAction(clientFlowFormData.getAction());
     addressFlow.setAddressDetails(addressDetails);
-    clientFlowFormData.setAddressDetails(addressDetails);
     addressFlow.setSelectedAddress(selectedAddress);
     addressFlow.confirmSelectedAddress();
 

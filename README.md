@@ -73,11 +73,39 @@ Confirmed lookup fields remain disabled. If an address fails validation, its err
 focus an enabled recovery section outside the disabled fieldset. Use **Change address** or
 **Enter address manually** to correct it.
 
+In create-client registration, selecting a lookup result only creates a candidate. **Next**
+restores the selected result and applies both application address rules and Jakarta Bean
+Validation before saving it. A failed validation leaves any previously saved address unchanged.
+Returning to the summary through browser history submits only the saved address, never an
+uncommitted replacement. Final submission revalidates the saved address; a missing or invalid
+address returns the user to the address page with a review message, preserving any current
+candidate. Select **Next** successfully before submitting again.
+
 Run the focused regression checks:
 
 ```shell
-./gradlew test --tests '*ClientAddressJourneyTest' --tests '*AddressFragmentsRenderTest' --tests '*ClientAddressDetailsControllerTest' spotlessCheck
+./gradlew test \
+  --tests '*ClientAddressJourneyTest' \
+  --tests '*AddressFragmentsRenderTest' \
+  --tests '*ClientAddressDetailsControllerTest' \
+  --tests '*ClientAddressDetailsSearchControllerTest' \
+  --tests '*ClientSummaryControllerTest' \
+  --tests '*ClientSummaryRenderTest' \
+  --tests '*CreateClientRegistrationOwnershipTest' \
+  --tests '*ClientAddressDetailsValidatorTest' \
+  --tests '*EditClientAddressDetails*Test' \
+  spotlessCheck checkstyleMain checkstyleTest
 ```
+
+For a local UI regression, save a valid address and reach the summary, then change the address
+using a controlled lookup response (for example, a 36-character `BUILDING_NAME`, or a
+`THOROUGHFARE_NAME` containing double spaces). Select it and press **Next**. After the error,
+use browser Back to return to the cached summary: it must still show the previous saved address,
+and submitting must use that address. A fresh summary GET must also show the saved address.
+Correct the candidate through manual entry and successfully select **Next**; the summary must
+then show the corrected address. Missing/invalid saved-address recovery, including direct
+summary POSTs, is covered by the summary controller and journey regression tests without relying
+on the live lookup API returning invalid data.
 
 With GOV.UK JavaScript initialized, activate each address error-summary link using the keyboard.
 Check that `document.activeElement.id` is `confirmed-address-errors`, the selected-address heading

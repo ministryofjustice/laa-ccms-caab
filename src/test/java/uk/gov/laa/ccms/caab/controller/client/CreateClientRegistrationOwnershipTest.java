@@ -2,6 +2,7 @@ package uk.gov.laa.ccms.caab.controller.client;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -114,7 +115,12 @@ class CreateClientRegistrationOwnershipTest {
                 new ClientContactDetailsController(lookupService, contactValidator),
                 new ClientEqualOpportunitiesMonitoringDetailsController(
                     lookupService, monitoringValidator),
-                new ClientSummaryController(lookupService, clientService, clientMapper),
+                new ClientSummaryController(
+                    lookupService,
+                    clientService,
+                    clientMapper,
+                    new ClientAddressDetailsValidator(),
+                    beanValidator),
                 new PrivacyNoticeAgreementController(privacyValidator))
             .setValidator(beanValidator)
             .addInterceptors(new CreateClientRegistrationInterceptor())
@@ -391,7 +397,8 @@ class CreateClientRegistrationOwnershipTest {
         .andExpect(status().is3xxRedirection());
     assertEquals(AddressLookupFlowData.Step.CONFIRMED_ADDRESS, flow.getStep());
     assertSame(selected, flow.getSelectedAddress());
-    assertSame(flow.getAddressDetails(), client.getAddressDetails());
+    assertNotNull(flow.getAddressDetails());
+    assertNull(client.getAddressDetails());
   }
 
   @Test

@@ -38,7 +38,9 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.beans.BeanWrapperImpl;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.validation.BindingResult;
 import org.springframework.validation.Errors;
+import org.springframework.validation.FieldError;
 import org.springframework.validation.beanvalidation.LocalValidatorFactoryBean;
 import reactor.core.publisher.Mono;
 import uk.gov.laa.ccms.caab.bean.AddressLookupFlowData;
@@ -261,8 +263,9 @@ public class ClientAddressDetailsControllerTest {
     "postcode, 15, true",
     "postcode, 16, false"
   })
-  void nextValidatesMappedLookupAddressWithoutPostedAddressFields(
-      String field, int length, boolean valid) throws Exception {
+  void lookupNextRechecksBeanSizeConstraintsAfterMapping(String field, int length, boolean valid)
+      throws Exception {
+    // Application validation is mocked here to isolate the Bean Validation size boundaries.
     AddressResultRowDisplay selectedAddress = new AddressResultRowDisplay();
     selectedAddress.setUprn("123");
     selectedAddress.setHouseNameNumber("10");
@@ -310,7 +313,111 @@ public class ClientAddressDetailsControllerTest {
         new BeanWrapperImpl(addressFlow.getAddressDetails()).getPropertyValue(field));
     assertSame(selectedAddress, addressFlow.getSelectedAddress());
     assertEquals(AddressLookupFlowData.Step.CONFIRMED_ADDRESS, addressFlow.getStep());
-    verifyNoInteractions(clientAddressDetailsValidator, findAddressValidator);
+    verify(clientAddressDetailsValidator).validateForAddressComponent(any(), any());
+    verifyNoInteractions(findAddressValidator);
+  }
+
+  @ParameterizedTest
+  @CsvSource(
+      value = {
+        "country|<null>|required.country",
+        "country|''|required.country",
+        "addressLine1|<null>|required.addressLine1",
+        "addressLine1|''|required.addressLine1",
+        "cityTown|<null>|required.cityTown",
+        "cityTown|''|required.cityTown",
+        "postcode|<null>|required.postcode",
+        "postcode|''|required.postcode",
+        "postcode|not-a-postcode|invalid.format",
+        "postcode|AAAAAAAAAAAAAAA|invalid.format",
+        "addressLine1|Example@Street|invalid.addressLine1",
+        "addressLine2|Example@District|invalid.addressLine2",
+        "cityTown|Example@Town|invalid.cityTown",
+        "county|Example@County|invalid.county",
+        "addressLine1|Example  Street|invalid.addressLine1",
+        "addressLine2|Example  District|invalid.addressLine2",
+        "cityTown|Example  Town|invalid.cityTown",
+        "county|Example  County|invalid.county"
+      },
+      delimiter = '|',
+      nullValues = "<null>")
+  void lookupNextAppliesApplicationRulesWithoutChangingTheSavedAddress(
+      final String field, final String invalidValue, final String errorCode) throws Exception {
+    useRealAddressValidator();
+    final ClientFormDataAddressDetails savedAddress = new ClientFormDataAddressDetails();
+    savedAddress.setAddressLine1("Previously saved address");
+    clientFlowFormData.setAddressDetails(savedAddress);
+    final AddressLookupFlowData<ClientFormDataAddressDetails> flow = newConfirmedAddressFlow();
+    new BeanWrapperImpl(flow.getSelectedAddress()).setPropertyValue(field, invalidValue);
+    stubAddressMapping();
+    when(lookupService.getCountries()).thenReturn(Mono.just(countryLookupDetail));
+
+    mockMvc
+        .perform(
+            post("/application/client/details/address")
+                .sessionAttr(CLIENT_FLOW_FORM_DATA, clientFlowFormData)
+                .sessionAttr(CREATE_CLIENT_ADDRESS_FLOW, flow)
+                .param("noFixedAbode", "false"))
+        .andExpect(status().isOk())
+        .andExpect(model().attributeHasFieldErrorCode("addressDetails", field, errorCode));
+
+    assertSame(savedAddress, clientFlowFormData.getAddressDetails());
+    assertEquals("Previously saved address", savedAddress.getAddressLine1());
+    assertNull(savedAddress.getCityTown());
+    assertNotSame(savedAddress, flow.getAddressDetails());
+    assertEquals(
+        invalidValue, new BeanWrapperImpl(flow.getAddressDetails()).getPropertyValue(field));
+  }
+
+  @Test
+  void lookupNextReportsBothSizeAndApplicationErrors() throws Exception {
+    useRealAddressValidator();
+    final AddressLookupFlowData<ClientFormDataAddressDetails> flow = newConfirmedAddressFlow();
+    flow.getSelectedAddress().setCityTown("@".repeat(36));
+    stubAddressMapping();
+    when(lookupService.getCountries()).thenReturn(Mono.just(countryLookupDetail));
+
+    final var result =
+        mockMvc
+            .perform(
+                post("/application/client/details/address")
+                    .sessionAttr(CLIENT_FLOW_FORM_DATA, clientFlowFormData)
+                    .sessionAttr(CREATE_CLIENT_ADDRESS_FLOW, flow)
+                    .param("noFixedAbode", "false"))
+            .andExpect(status().isOk())
+            .andReturn();
+    final BindingResult errors =
+        (BindingResult)
+            result
+                .getModelAndView()
+                .getModel()
+                .get(BindingResult.MODEL_KEY_PREFIX + "addressDetails");
+    assertEquals(
+        List.of("Size", "invalid.cityTown"),
+        errors.getFieldErrors("cityTown").stream().map(FieldError::getCode).sorted().toList());
+    assertNull(clientFlowFormData.getAddressDetails());
+  }
+
+  @Test
+  void lookupNextSavesOnlyAfterBothRealValidatorsPass() throws Exception {
+    useRealAddressValidator();
+    final AddressLookupFlowData<ClientFormDataAddressDetails> flow = newConfirmedAddressFlow();
+    flow.getSelectedAddress().setHouseNameNumber("A".repeat(35));
+    flow.getSelectedAddress().setCityTown("A".repeat(35));
+    flow.getSelectedAddress().setAddressLine1("A".repeat(71));
+    flow.getSelectedAddress().setAddressLine2("A".repeat(36));
+    stubAddressMapping();
+
+    mockMvc
+        .perform(
+            post("/application/client/details/address")
+                .sessionAttr(CLIENT_FLOW_FORM_DATA, clientFlowFormData)
+                .sessionAttr(CREATE_CLIENT_ADDRESS_FLOW, flow)
+                .param("noFixedAbode", "false"))
+        .andExpect(status().is3xxRedirection())
+        .andExpect(model().hasNoErrors());
+    assertSame(flow.getAddressDetails(), clientFlowFormData.getAddressDetails());
+    assertEquals("A".repeat(35), clientFlowFormData.getAddressDetails().getCityTown());
   }
 
   @Test
@@ -664,6 +771,33 @@ public class ClientAddressDetailsControllerTest {
         new AddressLookupFlowData<>(CreateClientRegistrationInterceptor.owner(clientFlowFormData));
     addressFlow.enterManualEntry(new ClientFormDataAddressDetails());
     return addressFlow;
+  }
+
+  private void useRealAddressValidator() {
+    mockMvc =
+        standaloneSetup(
+                new ClientAddressDetailsController(
+                    addressService,
+                    lookupService,
+                    new ClientAddressDetailsValidator(),
+                    findAddressValidator,
+                    beanValidator))
+            .setValidator(beanValidator)
+            .build();
+  }
+
+  private AddressLookupFlowData<ClientFormDataAddressDetails> newConfirmedAddressFlow() {
+    final AddressResultRowDisplay selected = new AddressResultRowDisplay();
+    selected.setUprn("123");
+    selected.setCountry("GBR");
+    selected.setPostcode("SA5 8AB");
+    selected.setAddressLine1("10 Example Street");
+    selected.setCityTown("Swansea");
+    final AddressLookupFlowData<ClientFormDataAddressDetails> flow =
+        new AddressLookupFlowData<>(CreateClientRegistrationInterceptor.owner(clientFlowFormData));
+    flow.setSelectedAddress(selected);
+    flow.confirmSelectedAddress();
+    return flow;
   }
 
   private void stubAddressMapping() {

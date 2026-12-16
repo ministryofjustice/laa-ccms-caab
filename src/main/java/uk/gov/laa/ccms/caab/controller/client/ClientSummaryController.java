@@ -7,15 +7,22 @@ import static uk.gov.laa.ccms.caab.constants.SessionConstants.USER_DETAILS;
 import static uk.gov.laa.ccms.caab.constants.SubmissionConstants.SUBMISSION_CREATE_CLIENT;
 
 import jakarta.servlet.http.HttpSession;
+import jakarta.validation.Validator;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.BeanUtils;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
+import org.springframework.validation.BeanPropertyBindingResult;
+import org.springframework.validation.beanvalidation.SpringValidatorAdapter;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.SessionAttribute;
 import org.springframework.web.bind.annotation.SessionAttributes;
+import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import uk.gov.laa.ccms.caab.bean.ClientFlowFormData;
+import uk.gov.laa.ccms.caab.bean.ClientFormDataAddressDetails;
+import uk.gov.laa.ccms.caab.bean.validators.client.ClientAddressDetailsValidator;
 import uk.gov.laa.ccms.caab.mapper.ClientDetailMapper;
 import uk.gov.laa.ccms.caab.service.ClientService;
 import uk.gov.laa.ccms.caab.service.LookupService;
@@ -28,12 +35,20 @@ import uk.gov.laa.ccms.soa.gateway.model.ClientTransactionResponse;
 @SessionAttributes({CLIENT_FLOW_FORM_DATA})
 public class ClientSummaryController extends AbstractClientSummaryController {
 
+  private final ClientAddressDetailsValidator addressValidator;
+
+  private final Validator beanValidator;
+
   /** Default constructor method implementing the abstract controller's constructor. */
   public ClientSummaryController(
       final LookupService lookupService,
       final ClientService clientService,
-      final ClientDetailMapper clientDetailsMapper) {
+      final ClientDetailMapper clientDetailsMapper,
+      final ClientAddressDetailsValidator addressValidator,
+      final Validator beanValidator) {
     super(lookupService, clientService, clientDetailsMapper);
+    this.addressValidator = addressValidator;
+    this.beanValidator = beanValidator;
   }
 
   /**
@@ -64,7 +79,13 @@ public class ClientSummaryController extends AbstractClientSummaryController {
       @ModelAttribute(value = CLIENT_FLOW_FORM_DATA, binding = false)
           final ClientFlowFormData clientFlowFormData,
       @SessionAttribute(USER_DETAILS) final UserDetail user,
-      final HttpSession session) {
+      final HttpSession session,
+      final RedirectAttributes redirectAttributes) {
+
+    if (!savedAddressIsValid(clientFlowFormData)) {
+      redirectAttributes.addFlashAttribute("addressSubmissionError", true);
+      return "redirect:/application/client/details/address";
+    }
 
     final ClientTransactionResponse response =
         clientService.createClient(clientFlowFormData, user).block();
@@ -73,5 +94,23 @@ public class ClientSummaryController extends AbstractClientSummaryController {
     session.setAttribute(SUBMISSION_TRANSACTION_ID, response.getTransactionId());
 
     return "redirect:/application/%s".formatted(SUBMISSION_CREATE_CLIENT);
+  }
+
+  private boolean savedAddressIsValid(final ClientFlowFormData clientFlowFormData) {
+    if (clientFlowFormData.getAddressDetails() == null
+        || clientFlowFormData.getBasicDetails() == null) {
+      return false;
+    }
+    // Recheck the committed address without changing it or promoting an in-progress candidate.
+    final ClientFormDataAddressDetails addressDetails = new ClientFormDataAddressDetails();
+    BeanUtils.copyProperties(clientFlowFormData.getAddressDetails(), addressDetails);
+    addressDetails.setVulnerableClient(
+        Boolean.TRUE.equals(clientFlowFormData.getBasicDetails().getVulnerableClient()));
+    addressDetails.setNoFixedAbode(Boolean.TRUE.equals(addressDetails.getNoFixedAbode()));
+    final BeanPropertyBindingResult errors =
+        new BeanPropertyBindingResult(addressDetails, "addressDetails");
+    addressValidator.validateForAddressComponent(addressDetails, errors);
+    new SpringValidatorAdapter(beanValidator).validate(addressDetails, errors);
+    return !errors.hasErrors();
   }
 }
