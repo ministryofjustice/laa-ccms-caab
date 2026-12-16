@@ -1,8 +1,10 @@
 package uk.gov.laa.ccms.caab.security;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -13,11 +15,15 @@ import static org.mockito.Mockito.when;
 import jakarta.servlet.DispatcherType;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpSession;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.mock.web.MockHttpSession;
+import org.springframework.web.util.WebUtils;
 import uk.gov.laa.ccms.caab.constants.SessionConstants;
 import uk.gov.laa.ccms.data.model.BaseProvider;
 import uk.gov.laa.ccms.data.model.UserDetail;
@@ -70,6 +76,68 @@ class ProviderContextFilterTest {
 
     assertEquals("12345", seen[0]);
     assertEquals("99999", ProviderContext.getProviderId());
+  }
+
+  @Test
+  void holdsSessionMutexUntilTheFilterChainCompletes() throws Exception {
+    final MockHttpSession session = new MockHttpSession();
+    session.setAttribute(
+        SessionConstants.USER_DETAILS, new UserDetail().provider(new BaseProvider().id(12345)));
+    final MockHttpServletRequest request = new MockHttpServletRequest();
+    request.setSession(session);
+    CountDownLatch filterChainStarted = new CountDownLatch(1);
+    CountDownLatch releaseFilterChain = new CountDownLatch(1);
+    CountDownLatch providerSwitchAttempted = new CountDownLatch(1);
+    CountDownLatch providerSwitchFinished = new CountDownLatch(1);
+    AtomicReference<Throwable> filterFailure = new AtomicReference<>();
+
+    Thread requestThread =
+        new Thread(
+            () -> {
+              try {
+                filter.doFilter(
+                    request,
+                    new MockHttpServletResponse(),
+                    (req, res) -> {
+                      filterChainStarted.countDown();
+                      try {
+                        assertTrue(releaseFilterChain.await(5, TimeUnit.SECONDS));
+                      } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        throw new ServletException(e);
+                      }
+                    });
+              } catch (Throwable e) {
+                filterFailure.set(e);
+              }
+            });
+    Thread providerSwitch =
+        new Thread(
+            () -> {
+              providerSwitchAttempted.countDown();
+              synchronized (WebUtils.getSessionMutex(session)) {
+                session.setAttribute(
+                    SessionConstants.USER_DETAILS,
+                    new UserDetail().provider(new BaseProvider().id(67890)));
+                providerSwitchFinished.countDown();
+              }
+            });
+
+    requestThread.start();
+    assertTrue(filterChainStarted.await(5, TimeUnit.SECONDS));
+    providerSwitch.start();
+    assertTrue(providerSwitchAttempted.await(5, TimeUnit.SECONDS));
+    assertFalse(providerSwitchFinished.await(100, TimeUnit.MILLISECONDS));
+    releaseFilterChain.countDown();
+    requestThread.join(5_000);
+    providerSwitch.join(5_000);
+
+    assertFalse(requestThread.isAlive());
+    assertFalse(providerSwitch.isAlive());
+    assertNull(filterFailure.get());
+    assertEquals(
+        67890,
+        ((UserDetail) session.getAttribute(SessionConstants.USER_DETAILS)).getProvider().getId());
   }
 
   @Test
