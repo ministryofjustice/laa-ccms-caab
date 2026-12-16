@@ -110,8 +110,8 @@ public class SoaCaseOutcomeMapper {
     return new CaseDetail()
         .caseReferenceNumber(currentCase.getCaseReferenceNumber())
         .recordHistory(toRecordHistory(currentCase, user))
-        .preCertificateCosts(unwrap(draft.getPreCertificateCosts()))
-        .legalHelpCosts(unwrap(draft.getLegalCosts()))
+        .preCertificateCosts(zeroIfNull(unwrap(draft.getPreCertificateCosts())))
+        .legalHelpCosts(zeroIfNull(unwrap(draft.getLegalCosts())))
         .awards(awards)
         .dischargeStatus(toDischarge(draft))
         .applicationDetails(applicationDetails)
@@ -184,15 +184,15 @@ public class SoaCaseOutcomeMapper {
             new CostAward()
                 .awardedBy(award.getAwardedBy())
                 .courtAssessmentStatus(award.getCourtAssessmentStatus())
-                .certificateCostRateLsc(award.getCertificateCostLsc())
-                .certificateCostRateMarket(award.getCertificateCostMarket())
+                .certificateCostRateLsc(zeroIfNull(award.getCertificateCostLsc()))
+                .certificateCostRateMarket(zeroIfNull(award.getCertificateCostMarket()))
                 .interestAwardedRate(award.getInterestAwardedRate())
                 .orderDate(award.getDateOfOrder())
                 .interestAwardedStartDate(award.getInterestStartDate())
                 .orderDateServed(award.getOrderServedDate())
                 .otherDetails(award.getOtherDetails())
-                .preCertificateAwardLsc(award.getPreCertificateLscCost())
-                .preCertificateAwardOth(award.getPreCertificateOtherCost())
+                .preCertificateAwardLsc(zeroIfNull(award.getPreCertificateLscCost()))
+                .preCertificateAwardOth(zeroIfNull(award.getPreCertificateOtherCost()))
                 .liableParties(liableParties)
                 .recovery(toRecovery(award.getRecovery()))
                 .serviceAddress(
@@ -285,8 +285,9 @@ public class SoaCaseOutcomeMapper {
     if (recovery == null) {
       return null;
     }
+    final BigDecimal awardValue = zeroIfNull(recovery.getAwardAmount());
     return new Recovery()
-        .awardValue(recovery.getAwardAmount())
+        .awardValue(awardValue)
         .leaveOfCourtReqdInd(recovery.getLeaveOfCourtRequiredInd())
         .recoveredAmount(
             new RecoveredAmount()
@@ -307,12 +308,17 @@ public class SoaCaseOutcomeMapper {
                         recovery.getClientRecoveryDate())))
         .offeredAmount(
             new OfferedAmount()
-                .amount(recovery.getOfferedAmount())
+                .amount(zeroIfNull(recovery.getOfferedAmount()))
                 .conditionsOfOffer(
                     StringUtils.hasText(recovery.getOfferDetails())
                         ? recovery.getOfferDetails()
                         : recovery.getConditionsOfOffer()))
-        .unRecoveredAmount(recovery.getUnrecoveredAmount());
+        // As in legacy, the unrecovered amount is derived rather than taken as entered.
+        .unRecoveredAmount(
+            awardValue
+                .subtract(zeroIfNull(recovery.getSolicitorRecoveryAmount()))
+                .subtract(zeroIfNull(recovery.getCourtRecoveryAmount()))
+                .subtract(zeroIfNull(recovery.getClientRecoveryAmount())));
   }
 
   /** The award type is the award's own code, as in legacy, rather than the time recovery's. */
@@ -361,7 +367,15 @@ public class SoaCaseOutcomeMapper {
 
   private RecoveryAmount recoveryAmount(
       final BigDecimal amount, final BigDecimal paidToLsc, final Date dateReceived) {
-    return new RecoveryAmount().amount(amount).paidToLsc(paidToLsc).dateReceived(dateReceived);
+    return new RecoveryAmount()
+        .amount(zeroIfNull(amount))
+        .paidToLsc(zeroIfNull(paidToLsc))
+        .dateReceived(dateReceived);
+  }
+
+  /** Legacy's outcome and award getters return 0.00 in place of an unset amount. */
+  private static BigDecimal zeroIfNull(final BigDecimal amount) {
+    return amount == null ? new BigDecimal("0.00") : amount;
   }
 
   private ServiceAddress address(

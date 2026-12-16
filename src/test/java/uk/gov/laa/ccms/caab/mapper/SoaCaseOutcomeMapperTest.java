@@ -37,6 +37,7 @@ import uk.gov.laa.ccms.data.model.UserDetail;
 import uk.gov.laa.ccms.soa.gateway.model.Award;
 import uk.gov.laa.ccms.soa.gateway.model.CaseDetail;
 import uk.gov.laa.ccms.soa.gateway.model.CaseDoc;
+import uk.gov.laa.ccms.soa.gateway.model.CostAward;
 import uk.gov.laa.ccms.soa.gateway.model.OtherParty;
 import uk.gov.laa.ccms.soa.gateway.model.ProceedingDetail;
 import uk.gov.laa.ccms.soa.gateway.model.Recovery;
@@ -130,6 +131,8 @@ class SoaCaseOutcomeMapperTest {
     assertThat(result.getAvailableFunctions()).isNotNull().isEmpty();
     assertThat(result.getAwards()).isEmpty();
     assertThat(result.getCaseDocs()).isEmpty();
+    assertThat(result.getPreCertificateCosts()).isEqualByComparingTo("0");
+    assertThat(result.getLegalHelpCosts()).isEqualByComparingTo("0");
     verifyNoInteractions(soaApplicationMapper);
   }
 
@@ -421,7 +424,32 @@ class SoaCaseOutcomeMapperTest {
     assertThat(result.getRecoveredAmount().getClient().getDateReceived()).isEqualTo(ORDER_DATE);
     assertThat(result.getOfferedAmount().getAmount()).isEqualByComparingTo("3");
     assertThat(result.getOfferedAmount().getConditionsOfOffer()).isEqualTo("conditions");
-    assertThat(result.getUnRecoveredAmount()).isEqualByComparingTo("4");
+    assertThat(result.getUnRecoveredAmount()).isEqualByComparingTo("99");
+  }
+
+  @Test
+  @DisplayName("Unset recovery amounts are sent as 0.00, as in legacy")
+  void unsetRecoveryAmountsAreZero() {
+    final Recovery result = mapper.toRecovery(new RecoveryDetail());
+
+    assertThat(result.getAwardValue()).isEqualByComparingTo("0");
+    assertThat(result.getRecoveredAmount().getSolicitor().getAmount()).isEqualByComparingTo("0");
+    assertThat(result.getRecoveredAmount().getCourt().getPaidToLsc()).isEqualByComparingTo("0");
+    assertThat(result.getRecoveredAmount().getClient().getAmount()).isEqualByComparingTo("0");
+    assertThat(result.getOfferedAmount().getAmount()).isEqualByComparingTo("0");
+    assertThat(result.getUnRecoveredAmount()).isEqualByComparingTo("0");
+  }
+
+  @Test
+  @DisplayName("Unset cost award amounts are sent as 0.00, as in legacy")
+  void unsetCostAwardAmountsAreZero() {
+    final CostAward result =
+        mapper.toCostAward(new CostAwardDetail().awardCode("COST"), List.of()).getCostAward();
+
+    assertThat(result.getCertificateCostRateLsc()).isEqualByComparingTo("0");
+    assertThat(result.getCertificateCostRateMarket()).isEqualByComparingTo("0");
+    assertThat(result.getPreCertificateAwardLsc()).isEqualByComparingTo("0");
+    assertThat(result.getPreCertificateAwardOth()).isEqualByComparingTo("0");
   }
 
   @Test
