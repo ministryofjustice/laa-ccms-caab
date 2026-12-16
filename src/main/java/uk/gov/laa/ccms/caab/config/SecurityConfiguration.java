@@ -245,6 +245,8 @@ public class SecurityConfiguration {
         .requestMatchers("/amendments/sections/client/details/**", "/amendments/client-update/**")
         .access(caseAction(UserRole.VIEW_CLIENT_DETAILS))
         // An outcome submission's progress, confirmation and failure pages are its final steps.
+        .requestMatchers("/application/submit-case/outcome", "/application/submit-case/outcome/**")
+        .denyAll()
         .requestMatchers("/amendments/submit-case/outcome", "/amendments/submit-case/outcome/**")
         .access(outcomeAction(UserRole.SUBMIT_CASE_OUTCOME))
         // The cost limit and means reassessment quick edits are also made to an open case.
