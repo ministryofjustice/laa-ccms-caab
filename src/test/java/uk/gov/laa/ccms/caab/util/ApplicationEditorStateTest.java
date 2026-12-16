@@ -22,8 +22,10 @@ import java.util.Collections;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpSession;
+import org.springframework.web.util.WebUtils;
 import uk.gov.laa.ccms.caab.bean.ActiveCase;
 import uk.gov.laa.ccms.caab.model.ProceedingDetail;
+import uk.gov.laa.ccms.caab.security.ProviderSessionGeneration;
 
 class ApplicationEditorStateTest {
 
@@ -103,8 +105,11 @@ class ApplicationEditorStateTest {
     session.setAttribute("SPRING_SECURITY_CONTEXT", new Object());
     session.setAttribute("authenticatedAt", new Object());
     session.setAttribute("org.springframework.security.web.csrf.CSRF_TOKEN", new Object());
+    session.setAttribute(
+        "org.springframework.web.servlet.FlashMapManager.FLASH_MAPS", new Object());
+    session.setAttribute("notificationSearchCriteria", new Object());
 
-    ApplicationEditorState.clearOpenApplication(session);
+    ApplicationEditorState.clearOnProviderChange(session);
 
     assertThat(Collections.list(session.getAttributeNames()))
         .containsExactlyInAnyOrder(
@@ -119,9 +124,36 @@ class ApplicationEditorStateTest {
     MockHttpSession session = sessionEditing(1);
     SentApplications.record(session, 1, "transaction1");
 
-    ApplicationEditorState.clearOpenApplication(session);
+    ApplicationEditorState.clearOnProviderChange(session);
 
     assertThat(SentApplications.transactionFor(session, 1)).contains("transaction1");
+  }
+
+  @Test
+  void userChangeDropsQualifiedJourneysAndUploadsButKeepsFrameworkState() {
+    MockHttpSession session = sessionEditing(1);
+    session.setAttribute("assessmentLaunch.MEANS.case-1", "launch-1");
+    session.setAttribute("uk.gov.laa.ccms.caab.retainedUploads", new Object());
+    session.setAttribute(USER_DETAILS, new Object());
+    session.setAttribute("SPRING_SECURITY_CONTEXT", new Object());
+    session.setAttribute("authenticatedAt", new Object());
+    session.setAttribute("org.springframework.security.web.csrf.CSRF_TOKEN", new Object());
+    session.setAttribute(
+        "org.springframework.web.servlet.support.SessionFlashMapManager.FLASH_MAPS", new Object());
+    session.setAttribute(WebUtils.SESSION_MUTEX_ATTRIBUTE, new Object());
+    ProviderSessionGeneration.advance(session);
+    SentApplications.record(session, 1, "transaction1");
+
+    ApplicationEditorState.clearForUserChange(session);
+
+    assertThat(Collections.list(session.getAttributeNames()))
+        .containsExactlyInAnyOrder(
+            "SPRING_SECURITY_CONTEXT",
+            "authenticatedAt",
+            "org.springframework.security.web.csrf.CSRF_TOKEN",
+            WebUtils.SESSION_MUTEX_ATTRIBUTE,
+            ProviderSessionGeneration.class.getName() + ".generation");
+    assertThat(SentApplications.transactionFor(session, 1)).isEmpty();
   }
 
   @Test

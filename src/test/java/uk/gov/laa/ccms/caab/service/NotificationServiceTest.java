@@ -24,6 +24,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.security.access.AccessDeniedException;
 import reactor.core.publisher.Mono;
 import reactor.test.StepVerifier;
 import uk.gov.laa.ccms.caab.bean.NotificationSearchCriteria;
@@ -508,6 +509,15 @@ class NotificationServiceTest {
     assertEquals(expectedNotificationAttachmentDetails, actualNotificationAttachmentDetails);
 
     verify(caabApiClient).getNotificationAttachments(notificationId, providerId, null, null);
+  }
+
+  @Test
+  void missingProviderCannotProduceAnUnscopedDraftQuery() {
+    StepVerifier.create(notificationService.getDraftNotificationAttachments("123", null))
+        .expectError(AccessDeniedException.class)
+        .verify();
+
+    verifyNoInteractions(caabApiClient);
   }
 
   @Test
