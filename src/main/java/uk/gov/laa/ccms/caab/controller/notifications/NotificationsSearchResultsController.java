@@ -37,8 +37,7 @@ import uk.gov.laa.ccms.data.model.UserDetail;
 @Controller
 @RequiredArgsConstructor
 @Slf4j
-@SessionAttributes(
-    value = {NOTIFICATION_SEARCH_CRITERIA, USER_DETAILS, NOTIFICATIONS_SEARCH_RESULTS})
+@SessionAttributes(value = {NOTIFICATION_SEARCH_CRITERIA, NOTIFICATIONS_SEARCH_RESULTS})
 public class NotificationsSearchResultsController {
 
   private static final String DEFAULT_SORT = "dateAssigned,asc";
@@ -96,7 +95,7 @@ public class NotificationsSearchResultsController {
       @RequestParam(value = "size", required = false) Integer size,
       @RequestParam(value = "pageSort", required = false) String pageSort,
       @ModelAttribute(NOTIFICATION_SEARCH_CRITERIA) NotificationSearchCriteria criteria,
-      @ModelAttribute(USER_DETAILS) UserDetail user,
+      @SessionAttribute(USER_DETAILS) UserDetail user,
       @SessionAttribute(value = NOTIFICATIONS_SEARCH_RESULTS, required = false)
           Notifications cachedNotifications,
       HttpServletRequest request,

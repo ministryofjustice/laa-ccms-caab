@@ -30,7 +30,7 @@ import uk.gov.laa.ccms.data.model.UserDetail;
 @Controller
 @RequiredArgsConstructor
 @Slf4j
-@SessionAttributes(value = {USER_DETAILS, APPLICATION_FORM_DATA, CLIENT_INFORMATION})
+@SessionAttributes(value = {APPLICATION_FORM_DATA, CLIENT_INFORMATION})
 public class ClientConfirmationController {
 
   private final ClientService clientService;
