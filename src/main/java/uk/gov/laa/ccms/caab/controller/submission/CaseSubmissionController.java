@@ -152,7 +152,14 @@ public class CaseSubmissionController {
         log.error("Failed to remove submitted outcome draft for case {}", caseReferenceNumber, ex);
       }
       session.removeAttribute(OUTCOME_SUMMARY);
-      refreshCaseSession(caseReferenceNumber, user, session);
+      try {
+        refreshCaseSession(caseReferenceNumber, user, session);
+      } catch (RuntimeException ex) {
+        log.warn("Failed to refresh case {} after outcome submission", caseReferenceNumber, ex);
+        session.setAttribute(CASE_REFERENCE_NUMBER, caseReferenceNumber);
+        session.removeAttribute(CASE);
+        session.removeAttribute(ACTIVE_CASE);
+      }
     } else if (caseContext.isAmendment()) {
       // The amendment is now confirmed in EBS, so remove the spent TDS draft (mirrors old PUI's
       // post-submission cleanup) - otherwise a subsequent amendment would reuse the stale draft.
