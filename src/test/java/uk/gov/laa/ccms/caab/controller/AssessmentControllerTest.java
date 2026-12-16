@@ -49,6 +49,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
@@ -85,9 +87,11 @@ import uk.gov.laa.ccms.caab.service.AssessmentService;
 import uk.gov.laa.ccms.caab.service.BillingService;
 import uk.gov.laa.ccms.caab.service.ClientService;
 import uk.gov.laa.ccms.caab.service.LookupService;
+import uk.gov.laa.ccms.caab.util.ApplicationEditorState;
 import uk.gov.laa.ccms.data.model.AssessmentSummaryAttributeLookupValueDetail;
 import uk.gov.laa.ccms.data.model.AssessmentSummaryEntityLookupDetail;
 import uk.gov.laa.ccms.data.model.AssessmentSummaryEntityLookupValueDetail;
+import uk.gov.laa.ccms.data.model.BaseProvider;
 import uk.gov.laa.ccms.data.model.ClientDetail;
 import uk.gov.laa.ccms.data.model.UserDetail;
 
@@ -867,12 +871,155 @@ public class AssessmentControllerTest {
     assertEquals("Failed to retrieve assessment details", exception.getCause().getMessage());
   }
 
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "/application/assessments/confirm",
+        "/application/assessments/confirm/caseSummary.do",
+        "/amendments/assessments/confirm",
+        "/amendments/assessments/confirm/caseSummary.do"
+      })
+  void assessmentConfirmRejectsPreviousFirmsTokenBeforeReadingOrClearingAssessments(String path) {
+    UserDetail user =
+        buildUserDetail().provider(new BaseProvider().id(10)).functions(userDetails.getFunctions());
+    ContextToken contextToken = new ContextToken();
+    contextToken.setRulebaseId(1L);
+    contextToken.setProviderId("10");
+    contextToken.setCaseId("caseReferenceNumber");
+    contextToken.setUserId(user.getUsername());
+    contextToken.setEzgovId("launch-A");
+    MockHttpSession session = new MockHttpSession();
+    session.setAttribute(USER_DETAILS, user);
+    session.setAttribute(
+        ACTIVE_CASE,
+        ActiveCase.builder()
+            .caseReferenceNumber("caseReferenceNumber")
+            .draftApplication(true)
+            .build());
+    String launchKey =
+        AssessmentController.assessmentLaunchKey(AssessmentRulebase.MEANS, "caseReferenceNumber");
+    session.setAttribute(launchKey, "launch-A");
+
+    user.setProvider(new BaseProvider().id(20));
+    ApplicationEditorState.clearOpenApplication(session);
+    assertEquals("launch-A", session.getAttribute(launchKey));
+    when(contextSecurityUtil.createContextToken("token")).thenReturn(contextToken);
+
+    ServletException exception =
+        assertThrows(
+            ServletException.class,
+            () -> mockMvc.perform(get(path).param("val", "token").session(session)));
+
+    assertInstanceOf(AccessDeniedException.class, exception.getCause());
+    assertEquals(
+        "Assessment does not belong to the active provider", exception.getCause().getMessage());
+    assertEquals("launch-A", session.getAttribute(launchKey));
+    verifyNoInteractions(
+        assessmentService,
+        lookupService,
+        applicationService,
+        billingService,
+        clientService,
+        messageSource);
+  }
+
+  @ParameterizedTest
+  @NullAndEmptySource
+  @ValueSource(strings = {" ", "null", "invalid-provider", "999999"})
+  void assessmentConfirmRejectsMissingOrInvalidTokenProvider(String tokenProvider) {
+    ContextToken contextToken = new ContextToken();
+    contextToken.setRulebaseId(1L);
+    contextToken.setProviderId(tokenProvider);
+    contextToken.setCaseId("caseReferenceNumber");
+    when(contextSecurityUtil.createContextToken("token")).thenReturn(contextToken);
+
+    ServletException exception =
+        assertThrows(
+            ServletException.class,
+            () ->
+                mockMvc.perform(
+                    get("/application/assessments/confirm")
+                        .param("val", "token")
+                        .sessionAttr(USER_DETAILS, userDetails)));
+
+    assertInstanceOf(AccessDeniedException.class, exception.getCause());
+    verifyNoInteractions(assessmentService, lookupService);
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void assessmentConfirmRejectsMissingCurrentProviderOrProviderId(boolean hasProvider) {
+    UserDetail user =
+        buildUserDetail()
+            .provider(hasProvider ? new BaseProvider() : null)
+            .functions(userDetails.getFunctions());
+    ContextToken contextToken = new ContextToken();
+    contextToken.setRulebaseId(1L);
+    contextToken.setProviderId("null");
+    when(contextSecurityUtil.createContextToken("token")).thenReturn(contextToken);
+
+    ServletException exception =
+        assertThrows(
+            ServletException.class,
+            () ->
+                mockMvc.perform(
+                    get("/application/assessments/confirm")
+                        .param("val", "token")
+                        .sessionAttr(USER_DETAILS, user)));
+
+    assertInstanceOf(AccessDeniedException.class, exception.getCause());
+    verifyNoInteractions(assessmentService, lookupService);
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "1,/application/assessments/confirm",
+    "1,/application/assessments/confirm/caseSummary.do",
+    "2,/amendments/assessments/confirm",
+    "2,/amendments/assessments/confirm/caseSummary.do",
+    "3,/application/assessments/confirm",
+    "3,/application/assessments/confirm/caseSummary.do",
+    "4,/application/assessments/confirm",
+    "4,/application/assessments/confirm/caseSummary.do"
+  })
+  void assessmentConfirmAllowsCurrentFirmForEveryRulebaseAndBothCallbackPaths(
+      long rulebaseId, String path) throws Exception {
+    UserDetail user = rulebaseId == 3 ? billUser : rulebaseId == 4 ? poaUser : userDetails;
+    String providerId = user.getProvider().getId().toString();
+    ContextToken contextToken = new ContextToken();
+    contextToken.setRulebaseId(rulebaseId);
+    contextToken.setProviderId(providerId);
+    contextToken.setCaseId("caseReferenceNumber");
+    when(contextSecurityUtil.createContextToken("token")).thenReturn(contextToken);
+    when(lookupService.getAssessmentSummaryAttributes(anyString()))
+        .thenReturn(Mono.just(new AssessmentSummaryEntityLookupDetail()));
+    when(assessmentService.getAssessments(
+            List.of(AssessmentRulebase.findById(rulebaseId).getName()),
+            providerId,
+            "caseReferenceNumber"))
+        .thenReturn(
+            Mono.just(new AssessmentDetails().addContentItem(buildAssessmentDetail(new Date()))));
+    when(assessmentService.getAssessmentSummaryToDisplay(any(), any(), any()))
+        .thenReturn(List.of());
+
+    mockMvc
+        .perform(get(path).param("val", "token").sessionAttr(USER_DETAILS, user))
+        .andExpect(status().isOk())
+        .andExpect(view().name("application/assessments/assessment-confirm"));
+
+    verify(assessmentService)
+        .getAssessments(
+            List.of(AssessmentRulebase.findById(rulebaseId).getName()),
+            providerId,
+            "caseReferenceNumber");
+  }
+
   @Test
   public void assessmentConfirmDisplaysCorrectView() throws Exception {
     final String token = "someToken";
     final ContextToken contextToken = new ContextToken();
     contextToken.setRulebaseId(1L);
-    contextToken.setProviderId("providerId");
+    contextToken.setProviderId(userDetails.getProvider().getId().toString());
     contextToken.setCaseId("caseReferenceNumber");
 
     // Setup mock data for parent summary lookups
@@ -944,7 +1091,7 @@ public class AssessmentControllerTest {
     final String token = "token";
     final ContextToken contextToken = new ContextToken();
     contextToken.setRulebaseId(1L);
-    contextToken.setProviderId("providerId");
+    contextToken.setProviderId(userDetails.getProvider().getId().toString());
     contextToken.setCaseId("caseReferenceNumber");
     contextToken.setEzgovId("launch-2");
 
@@ -997,7 +1144,7 @@ public class AssessmentControllerTest {
     // newer launch, whose checkpoint holds the answers given since.
     final ContextToken contextToken = new ContextToken();
     contextToken.setRulebaseId(2L);
-    contextToken.setProviderId("providerId");
+    contextToken.setProviderId(userDetails.getProvider().getId().toString());
     contextToken.setCaseId("caseReferenceNumber");
     contextToken.setEzgovId("launch-1");
 
@@ -1040,7 +1187,7 @@ public class AssessmentControllerTest {
   public void assessmentConfirm_aReleaseThatFailsCanBeRetriedByReloading() throws Exception {
     final ContextToken contextToken = new ContextToken();
     contextToken.setRulebaseId(1L);
-    contextToken.setProviderId("providerId");
+    contextToken.setProviderId(userDetails.getProvider().getId().toString());
     contextToken.setCaseId("caseReferenceNumber");
     contextToken.setEzgovId("launch-2");
 
@@ -1106,6 +1253,7 @@ public class AssessmentControllerTest {
     contextToken.setRulebaseId(rulebaseId);
     contextToken.setInvokedForm(invokedFrom);
     contextToken.setCaseId("testCaseReferenceNumber");
+    contextToken.setProviderId(userDetails.getProvider().getId().toString());
     when(contextSecurityUtil.createContextToken(anyString())).thenReturn(contextToken);
 
     final Exception exception =
@@ -1129,7 +1277,7 @@ public class AssessmentControllerTest {
   void assessmentConfirmAllowsOpenDraftWithoutViewCase() throws Exception {
     final ContextToken contextToken = new ContextToken();
     contextToken.setRulebaseId(1L);
-    contextToken.setProviderId("providerId");
+    contextToken.setProviderId(userDetails.getProvider().getId().toString());
     contextToken.setCaseId("draftReference");
     when(contextSecurityUtil.createContextToken(anyString())).thenReturn(contextToken);
     when(lookupService.getAssessmentSummaryAttributes(anyString()))
@@ -1161,7 +1309,7 @@ public class AssessmentControllerTest {
     final String token = "someToken";
     final ContextToken contextToken = new ContextToken();
     contextToken.setRulebaseId(1L);
-    contextToken.setProviderId("providerId");
+    contextToken.setProviderId(userDetails.getProvider().getId().toString());
     contextToken.setCaseId("caseReferenceNumber");
 
     // Setup mock data for parent summary lookups
@@ -1300,7 +1448,7 @@ public class AssessmentControllerTest {
     final String token = "someToken";
     final ContextToken contextToken = new ContextToken();
     contextToken.setRulebaseId(1L);
-    contextToken.setProviderId("providerId");
+    contextToken.setProviderId(userDetails.getProvider().getId().toString());
     contextToken.setCaseId("caseReferenceNumber");
 
     // Setup mock data for parent summary lookups

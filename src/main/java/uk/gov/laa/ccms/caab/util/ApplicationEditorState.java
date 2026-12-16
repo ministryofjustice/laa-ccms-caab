@@ -81,6 +81,15 @@ public final class ApplicationEditorState {
         .forEach(session::removeAttribute);
   }
 
+  /** Clears the previous user's application state, including qualified upload and journey keys. */
+  public static void clearForUserChange(HttpSession session) {
+    Collections.list(session.getAttributeNames()).stream()
+        .filter(
+            name ->
+                !name.startsWith("org.springframework.") && !KEPT_ON_PROVIDER_CHANGE.contains(name))
+        .forEach(session::removeAttribute);
+  }
+
   /**
    * Clears the editors' and submission state when a different application is opened, so nothing
    * left from the previous one can be changed or submitted through the new one.

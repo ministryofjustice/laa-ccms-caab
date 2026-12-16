@@ -54,30 +54,35 @@ public class OidcPrincipalControllerAdvice {
 
       String loginId = authentication.getName();
 
-      UserDetail user = new UserDetail();
-      user.setLoginId(loginId);
       UserDetail previous = (UserDetail) session.getAttribute("user");
+      final boolean userChanged =
+          previous != null && !Objects.equals(previous.getLoginId(), loginId);
+      UserDetail user;
 
       // When the home page is requested, user details must be retrieved from the database to
       // ensure the correct provider is displayed, as it can be updated outside the control of
       // this service (via legacy PUI or EBS). See https://dsdmoj.atlassian.net/browse/CCMSPUI-949.
-      if (session.getAttribute("user") != null
+      if (previous != null
+          && !userChanged
           && !requestIsForController(request, HomeController.class)) {
-        user = (UserDetail) session.getAttribute("user");
-
-        if (!user.getLoginId().equals(loginId)) {
-          final Integer userId = user.getUserId();
-          user = loadUser(() -> userService.getUser(userId).block(), loginId);
-        }
-
+        user = previous;
       } else {
+        if (userChanged) {
+          ProviderContext.clear();
+          ApplicationEditorState.clearForUserChange(session);
+        }
         user = loadUser(() -> userService.getUserByLoginId(loginId).block(), loginId);
+        if (user != null && !Objects.equals(loginId, user.getLoginId())) {
+          endLogin(session);
+          throw new CaabApplicationException(
+              "Retrieved user does not match the authenticated login");
+        }
         if (previous != null && user != null) {
           UserFunctionAuthorities.replace(authentication, previous, user, session);
           securityEventLogger.privilegesReloaded(previous.getFunctions(), user.getFunctions());
           // Switched elsewhere (legacy PUI or EBS): nothing open under the old provider carries
           // over.
-          if (!Objects.equals(providerId(previous), providerId(user))) {
+          if (!userChanged && !Objects.equals(providerId(previous), providerId(user))) {
             ApplicationEditorState.clearOpenApplication(session);
           }
         }

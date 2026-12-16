@@ -1003,7 +1003,7 @@ class ActionsAndNotificationsControllerTest {
 
       verify(notificationService)
           .removeDraftNotificationAttachment(
-              "234", 567, userDetails.getLoginId(), userDetails.getUserId());
+              "234", 567, userDetails.getLoginId(), userDetails.getProvider().getId());
     }
   }
 
@@ -1014,6 +1014,12 @@ class ActionsAndNotificationsControllerTest {
     @Test
     @DisplayName("Should redirect to provide documents or evidence page")
     void shouldRedirectToProvideDocumentOrEvidencePage() {
+      when(notificationService.getDraftNotificationAttachments(
+              "234", userDetails.getProvider().getId()))
+          .thenReturn(
+              Mono.just(
+                  new NotificationAttachmentDetails()
+                      .content(List.of(new BaseNotificationAttachmentDetail().id(567)))));
       NotificationSearchCriteria criteria = buildNotificationSearchCritieria();
       Notifications notificationsMock = getNotificationsMock();
       Map<String, Object> flashMap = new HashMap<>();
@@ -1027,6 +1033,21 @@ class ActionsAndNotificationsControllerTest {
                       .flashAttrs(flashMap)))
           .hasStatus3xxRedirection()
           .hasRedirectedUrl("/notifications/234/provide-documents-or-evidence");
+    }
+
+    @Test
+    void anotherFirmsDraftIsNotLoadedIntoTheDocumentCache() {
+      when(notificationService.getDraftNotificationAttachments(
+              "234", userDetails.getProvider().getId()))
+          .thenReturn(Mono.just(new NotificationAttachmentDetails().content(List.of())));
+
+      assertThrows(
+          CaabApplicationException.class,
+          () ->
+              actionsAndNotificationsController.retrieveDraftNotificationAttachment(
+                  userDetails, "234", 567));
+
+      verify(notificationService, never()).retrieveDraftNotificationAttachment(any(), any(), any());
     }
   }
 
@@ -1058,7 +1079,8 @@ class ActionsAndNotificationsControllerTest {
       BaseNotificationAttachmentDetail scopedDraft = new BaseNotificationAttachmentDetail();
       scopedDraft.setId(567);
       drafts.setContent(List.of(scopedDraft));
-      when(notificationService.getDraftNotificationAttachments("234", userDetails.getUserId()))
+      when(notificationService.getDraftNotificationAttachments(
+              "234", userDetails.getProvider().getId()))
           .thenReturn(Mono.just(drafts));
       doThrow(new MaxUploadSizeExceededException(8 * 1024 * 1024))
           .when(notificationAttachmentUploadValidator)
@@ -1107,7 +1129,8 @@ class ActionsAndNotificationsControllerTest {
       BaseNotificationAttachmentDetail scopedDraft = new BaseNotificationAttachmentDetail();
       scopedDraft.setId(567);
       drafts.setContent(List.of(scopedDraft));
-      when(notificationService.getDraftNotificationAttachments("234", userDetails.getUserId()))
+      when(notificationService.getDraftNotificationAttachments(
+              "234", userDetails.getProvider().getId()))
           .thenReturn(Mono.just(drafts));
       when(notificationService.getDraftNotificationAttachment(567)).thenReturn(Mono.just(draft));
       when(notificationAttachmentMapper.toNotificationAttachmentUploadFormData(draft))
@@ -1226,7 +1249,8 @@ class ActionsAndNotificationsControllerTest {
     void rejectsDraftOutsideCurrentNotification() {
       NotificationAttachmentDetails drafts = new NotificationAttachmentDetails();
       drafts.setContent(List.of());
-      when(notificationService.getDraftNotificationAttachments("234", userDetails.getUserId()))
+      when(notificationService.getDraftNotificationAttachments(
+              "234", userDetails.getProvider().getId()))
           .thenReturn(Mono.just(drafts));
       when(lookupService.getCommonValues(COMMON_VALUE_DOCUMENT_TYPES))
           .thenReturn(Mono.just(new CommonLookupDetail()));
@@ -1251,7 +1275,8 @@ class ActionsAndNotificationsControllerTest {
       BaseNotificationAttachmentDetail scopedDraft = new BaseNotificationAttachmentDetail();
       scopedDraft.setId(567);
       drafts.setContent(List.of(scopedDraft));
-      when(notificationService.getDraftNotificationAttachments("234", userDetails.getUserId()))
+      when(notificationService.getDraftNotificationAttachments(
+              "234", userDetails.getProvider().getId()))
           .thenReturn(Mono.just(drafts));
       when(notificationService.getDraftNotificationAttachment(567)).thenReturn(Mono.empty());
       when(lookupService.getCommonValues(COMMON_VALUE_DOCUMENT_TYPES))
@@ -1349,6 +1374,8 @@ class ActionsAndNotificationsControllerTest {
 
       NotificationAttachmentDetail notificationAttachment = new NotificationAttachmentDetail();
       notificationAttachment.setSendBy("P");
+      notificationAttachment.setProviderId("999");
+      notificationAttachment.setNotificationReference("other-notification");
 
       BaseNotificationAttachmentDetail baseNotificationAttachment =
           new BaseNotificationAttachmentDetail();
@@ -1360,7 +1387,8 @@ class ActionsAndNotificationsControllerTest {
 
       when(notificationAttachmentMapper.toNotificationAttachmentDetail(attachmentUploadFormData))
           .thenReturn(notificationAttachment);
-      when(notificationService.getDraftNotificationAttachments("234", userDetails.getUserId()))
+      when(notificationService.getDraftNotificationAttachments(
+              "234", userDetails.getProvider().getId()))
           .thenReturn(Mono.just(notificationAttachmentDetails));
 
       Notification notification = buildNotification();
@@ -1378,6 +1406,8 @@ class ActionsAndNotificationsControllerTest {
 
       verify(notificationService)
           .addDraftNotificationAttachment(notificationAttachment, userDetails.getLoginId());
+      assertEquals("123", notificationAttachment.getProviderId());
+      assertEquals("234", notificationAttachment.getNotificationReference());
     }
 
     @Test
@@ -1389,15 +1419,25 @@ class ActionsAndNotificationsControllerTest {
           new NotificationAttachmentUploadFormData();
       attachmentUploadFormData.setSendBy(SendBy.POSTAL);
       attachmentUploadFormData.setDocumentId(123);
+      attachmentUploadFormData.setProviderId(999);
+      attachmentUploadFormData.setNotificationReference("other-notification");
+      attachmentUploadFormData.setNumber(99L);
+      attachmentUploadFormData.setStatus("tampered");
 
       NotificationAttachmentDetail notificationAttachment = new NotificationAttachmentDetail();
       notificationAttachment.setId(123);
       notificationAttachment.setSendBy("P");
+      notificationAttachment.setProviderId("999");
+      notificationAttachment.setNotificationReference("other-notification");
+      notificationAttachment.setNumber(99L);
+      notificationAttachment.setStatus("tampered");
 
       BaseNotificationAttachmentDetail baseNotificationAttachment =
           new BaseNotificationAttachmentDetail();
       baseNotificationAttachment.setId(123);
       baseNotificationAttachment.setSendBy("P");
+      baseNotificationAttachment.setNumber(7L);
+      baseNotificationAttachment.setStatus("Ready to Submit");
 
       NotificationAttachmentDetails notificationAttachmentDetails =
           new NotificationAttachmentDetails();
@@ -1405,7 +1445,8 @@ class ActionsAndNotificationsControllerTest {
 
       when(notificationAttachmentMapper.toNotificationAttachmentDetail(attachmentUploadFormData))
           .thenReturn(notificationAttachment);
-      when(notificationService.getDraftNotificationAttachments("234", userDetails.getUserId()))
+      when(notificationService.getDraftNotificationAttachments(
+              "234", userDetails.getProvider().getId()))
           .thenReturn(Mono.just(notificationAttachmentDetails));
 
       Notification notification = buildNotification();
@@ -1424,6 +1465,10 @@ class ActionsAndNotificationsControllerTest {
 
       verify(notificationService)
           .updateDraftNotificationAttachment(notificationAttachment, userDetails.getLoginId());
+      assertEquals("123", notificationAttachment.getProviderId());
+      assertEquals("234", notificationAttachment.getNotificationReference());
+      assertEquals(7L, notificationAttachment.getNumber());
+      assertEquals("Ready to Submit", notificationAttachment.getStatus());
     }
 
     @Test
@@ -1474,7 +1519,8 @@ class ActionsAndNotificationsControllerTest {
       BaseNotificationAttachmentDetail otherDraft = new BaseNotificationAttachmentDetail();
       otherDraft.setId(456);
       scopedDrafts.setContent(List.of(otherDraft));
-      when(notificationService.getDraftNotificationAttachments("234", userDetails.getUserId()))
+      when(notificationService.getDraftNotificationAttachments(
+              "234", userDetails.getProvider().getId()))
           .thenReturn(Mono.just(scopedDrafts));
 
       assertThrows(CaabApplicationException.class, () -> submitDraft(form, 123));
@@ -1545,7 +1591,8 @@ class ActionsAndNotificationsControllerTest {
 
       when(notificationAttachmentMapper.toNotificationAttachmentDetail(attachmentUploadFormData))
           .thenReturn(notificationAttachment);
-      when(notificationService.getDraftNotificationAttachments("234", userDetails.getUserId()))
+      when(notificationService.getDraftNotificationAttachments(
+              "234", userDetails.getProvider().getId()))
           .thenReturn(Mono.just(notificationAttachmentDetails));
       when(avScanResultHandler.isScanRejected(any(), any(), any())).thenReturn(false);
 
@@ -1607,7 +1654,7 @@ class ActionsAndNotificationsControllerTest {
           .thenReturn(Mono.just(documentTypes));
 
       when(notificationService.getDraftNotificationAttachments(
-              notification.getNotificationId(), userDetails.getUserId()))
+              notification.getNotificationId(), userDetails.getProvider().getId()))
           .thenReturn(Mono.just(notificationAttachmentDetails));
       when(notificationService.getDraftDocumentLinks(List.of(baseNotificationAttachment)))
           .thenReturn(draftDocumentLinks);
@@ -1634,7 +1681,7 @@ class ActionsAndNotificationsControllerTest {
 
       verify(notificationService)
           .getDraftNotificationAttachments(
-              notification.getNotificationId(), userDetails.getUserId());
+              notification.getNotificationId(), userDetails.getProvider().getId());
       verify(notificationService).getDraftDocumentLinks(List.of(baseNotificationAttachment));
       verify(notificationService).getDocumentLinks(notification.getUploadedDocuments());
     }
@@ -1659,7 +1706,7 @@ class ActionsAndNotificationsControllerTest {
       notificationAttachmentDetails.setContent(List.of(baseNotificationAttachment));
 
       when(notificationService.getDraftNotificationAttachments(
-              notification.getNotificationId(), userDetails.getUserId()))
+              notification.getNotificationId(), userDetails.getProvider().getId()))
           .thenReturn(Mono.just(notificationAttachmentDetails));
 
       Map<String, Object> flashMap = new HashMap<>();
@@ -1678,7 +1725,7 @@ class ActionsAndNotificationsControllerTest {
               notification.getNotificationId(),
               userDetails.getLoginId(),
               userDetails.getUserType(),
-              userDetails.getUserId());
+              userDetails.getProvider().getId());
     }
 
     @Test
@@ -1706,7 +1753,7 @@ class ActionsAndNotificationsControllerTest {
           .thenReturn(Mono.just(documentTypes));
 
       when(notificationService.getDraftNotificationAttachments(
-              notification.getNotificationId(), userDetails.getUserId()))
+              notification.getNotificationId(), userDetails.getProvider().getId()))
           .thenReturn(Mono.just(notificationAttachmentDetails));
       when(notificationAttachmentMapper.toBaseNotificationAttachmentDetail(
               any(uk.gov.laa.ccms.soa.gateway.model.Document.class), eq("Test Document")))
@@ -1726,7 +1773,7 @@ class ActionsAndNotificationsControllerTest {
 
       verify(notificationService, times(2))
           .getDraftNotificationAttachments(
-              notification.getNotificationId(), userDetails.getUserId());
+              notification.getNotificationId(), userDetails.getProvider().getId());
     }
   }
 

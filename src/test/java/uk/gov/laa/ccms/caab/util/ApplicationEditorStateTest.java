@@ -125,6 +125,26 @@ class ApplicationEditorStateTest {
   }
 
   @Test
+  void userChangeDropsQualifiedJourneysAndUploadsButKeepsFrameworkState() {
+    MockHttpSession session = sessionEditing(1);
+    session.setAttribute("assessmentLaunch.MEANS.case-1", "launch-1");
+    session.setAttribute("uk.gov.laa.ccms.caab.retainedUploads", new Object());
+    session.setAttribute("SPRING_SECURITY_CONTEXT", new Object());
+    session.setAttribute("authenticatedAt", new Object());
+    session.setAttribute("org.springframework.security.web.csrf.CSRF_TOKEN", new Object());
+    SentApplications.record(session, 1, "transaction1");
+
+    ApplicationEditorState.clearForUserChange(session);
+
+    assertThat(Collections.list(session.getAttributeNames()))
+        .containsExactlyInAnyOrder(
+            "SPRING_SECURITY_CONTEXT",
+            "authenticatedAt",
+            "org.springframework.security.web.csrf.CSRF_TOKEN");
+    assertThat(SentApplications.transactionFor(session, 1)).isEmpty();
+  }
+
+  @Test
   void openingAnotherApplicationDropsTheSubmissionState() {
     MockHttpSession session = sessionEditing(1);
     session.setAttribute(SUBMISSION_TRANSACTION_ID, "transaction1");

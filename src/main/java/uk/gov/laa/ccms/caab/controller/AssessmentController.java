@@ -681,8 +681,16 @@ public class AssessmentController {
       final HttpSession session,
       final Model model) {
     final ContextToken contextToken = contextSecurityUtil.createContextToken(token);
+    final String providerId =
+        Optional.ofNullable(user)
+            .map(UserDetail::getProvider)
+            .map(provider -> provider.getId())
+            .map(String::valueOf)
+            .orElse(null);
+    if (providerId == null || !providerId.equals(contextToken.getProviderId())) {
+      throw new AccessDeniedException("Assessment does not belong to the active provider");
+    }
     final Long rulebaseId = contextToken.getRulebaseId();
-    final String providerId = contextToken.getProviderId();
     final String caseReferenceNumber = contextToken.getCaseId();
 
     // get the rulebase from the token

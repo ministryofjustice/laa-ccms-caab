@@ -31,6 +31,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.mock.web.MockHttpSession;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -118,15 +119,105 @@ class OidcPrincipalControllerAdviceTest {
     public void whenPrincipalNotNullAndSessionContainsUserWithDifferentLoginId() {
       UserDetail sessionUser = new UserDetail();
       sessionUser.setLoginId("different");
+      sessionUser.setUserId(91);
       when(session.getAttribute("user")).thenReturn(sessionUser);
+      when(session.getAttributeNames())
+          .thenReturn(Collections.enumeration(List.of("user", ACTIVE_CASE)));
 
       advice.addOidcPrincipalToModel(authentication, model, session, request);
 
-      verify(userService).getUser(any());
+      verify(userService).getUserByLoginId("test");
+      verify(userService, never()).getUser(any());
+      verify(session).removeAttribute(ACTIVE_CASE);
       verify(model).addAttribute("user", userDetails);
       verify(model).addAttribute("userAttributes", claims);
       verify(session).setAttribute("user", userDetails);
       verifyNoMoreInteractions(model);
+    }
+
+    @Test
+    void changedPrincipalReplacesProfileFunctionsAndAllPreviousUserJourneysEvenAtTheSameFirm() {
+      UserDetail previous =
+          new UserDetail()
+              .userId(91)
+              .loginId("old-user")
+              .provider(new BaseProvider().id(10))
+              .functions(List.of("CA"));
+      userDetails.userId(92).provider(new BaseProvider().id(10)).functions(List.of("NOT"));
+      MockHttpSession realSession = new MockHttpSession();
+      realSession.setAttribute("user", previous);
+      realSession.setAttribute(ACTIVE_CASE, new Object());
+      realSession.setAttribute("assessmentLaunch.MEANS.case-1", "old-launch");
+      realSession.setAttribute("uk.gov.laa.ccms.caab.retainedUploads", new Object());
+      CcmsOidcUser principal =
+          new CcmsOidcUser(
+              oidcUser,
+              "test",
+              List.of(new SimpleGrantedAuthority("group1"), new SimpleGrantedAuthority("CA")));
+      OAuth2AuthenticationToken token =
+          new OAuth2AuthenticationToken(principal, principal.getAuthorities(), "silas-identity");
+      ProviderContext.setProviderId(10);
+      AtomicReference<String> providerDuringLookup = new AtomicReference<>("unexpected");
+      when(userService.getUserByLoginId("test"))
+          .thenAnswer(
+              invocation -> {
+                providerDuringLookup.set(ProviderContext.getProviderId());
+                return Mono.just(userDetails);
+              });
+
+      try {
+        advice.addOidcPrincipalToModel(token, model, realSession, request);
+
+        assertThat(providerDuringLookup.get()).isNull();
+        assertThat(realSession.getAttribute("user")).isSameAs(userDetails);
+        assertThat(realSession.getAttribute(ACTIVE_CASE)).isNull();
+        assertThat(realSession.getAttribute("assessmentLaunch.MEANS.case-1")).isNull();
+        assertThat(realSession.getAttribute("uk.gov.laa.ccms.caab.retainedUploads")).isNull();
+        assertThat(ProviderContext.getProviderId()).isEqualTo("10");
+        assertThat(SecurityContextHolder.getContext().getAuthentication().getName())
+            .isEqualTo("test");
+        assertThat(SecurityContextHolder.getContext().getAuthentication().getAuthorities())
+            .extracting(GrantedAuthority::getAuthority)
+            .containsExactlyInAnyOrder("group1", "NOT");
+        verify(userService).getUserByLoginId("test");
+        verify(userService, never()).getUser(any());
+        verify(securityEventLogger).privilegesReloaded(List.of("CA"), List.of("NOT"));
+      } finally {
+        SecurityContextHolder.clearContext();
+      }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"empty", "error", "wrong-login"})
+    void changedPrincipalFailsClosedWhenItsProfileCannotBeResolved(String failure) {
+      UserDetail previous = new UserDetail().userId(91).loginId("old-user");
+      when(session.getAttribute("user")).thenReturn(previous);
+      when(session.getAttributeNames())
+          .thenReturn(Collections.enumeration(List.of("user", ACTIVE_CASE)));
+      Mono<UserDetail> lookup =
+          switch (failure) {
+            case "empty" -> Mono.empty();
+            case "error" -> Mono.error(new IllegalStateException("Profile lookup failed"));
+            case "wrong-login" -> Mono.just(previous);
+            default -> throw new IllegalArgumentException(failure);
+          };
+      when(userService.getUserByLoginId("test")).thenReturn(lookup);
+      ProviderContext.setProviderId(10);
+      SecurityContextHolder.getContext().setAuthentication(authentication);
+
+      try {
+        assertThrows(
+            CaabApplicationException.class,
+            () -> advice.addOidcPrincipalToModel(authentication, model, session, request));
+
+        assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
+        assertThat(ProviderContext.getProviderId()).isNull();
+        verify(session).invalidate();
+        verify(userService, never()).getUser(any());
+        verifyNoInteractions(model);
+      } finally {
+        SecurityContextHolder.clearContext();
+      }
     }
 
     @Test

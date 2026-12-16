@@ -130,7 +130,7 @@ class NotificationAttachmentDownloadControllerTest {
 
   @Test
   void aDraftAttachmentOfTheNotificationRedirectsToItsSignedUrl() throws Exception {
-    when(notificationService.getDraftNotificationAttachments("234", 1))
+    when(notificationService.getDraftNotificationAttachments("234", 10))
         .thenReturn(Mono.just(draftAttachments(31)));
     when(notificationService.getDraftDocumentLink("31")).thenReturn(Optional.of(SIGNED_URL));
 
@@ -151,7 +151,7 @@ class NotificationAttachmentDownloadControllerTest {
 
   @Test
   void aDraftThatIsNotOnTheNotificationIsNotFoundAndNoLinkIsSigned() throws Exception {
-    when(notificationService.getDraftNotificationAttachments("234", 1))
+    when(notificationService.getDraftNotificationAttachments("234", 10))
         .thenReturn(Mono.just(draftAttachments(31)));
 
     mockMvc
@@ -160,6 +160,36 @@ class NotificationAttachmentDownloadControllerTest {
 
     verify(notificationService, never()).getDraftDocumentLink(any());
     verify(notificationService, never()).getDocumentLink(any());
+  }
+
+  @Test
+  void switchingFirmDoesNotAllowDownloadingThePreviousFirmsDraft() throws Exception {
+    UserDetail switchedUser = new UserDetail().userId(1).provider(new BaseProvider().id(20));
+    when(notificationService.getDraftNotificationAttachments("234", 20))
+        .thenReturn(Mono.just(new NotificationAttachmentDetails().content(List.of())));
+
+    mockMvc
+        .perform(
+            get("/notifications/234/attachments/31/downloadDraft")
+                .sessionAttr("user", switchedUser))
+        .andExpect(status().isNotFound());
+
+    verify(notificationService).getDraftNotificationAttachments("234", 20);
+    verify(notificationService, never()).getDraftDocumentLink(any());
+  }
+
+  @Test
+  void aColleagueAtTheSameFirmCanDownloadTheFirmsDraft() throws Exception {
+    UserDetail colleague = new UserDetail().userId(2).provider(new BaseProvider().id(10));
+    when(notificationService.getDraftNotificationAttachments("234", 10))
+        .thenReturn(Mono.just(draftAttachments(31)));
+    when(notificationService.getDraftDocumentLink("31")).thenReturn(Optional.of(SIGNED_URL));
+
+    mockMvc
+        .perform(
+            get("/notifications/234/attachments/31/downloadDraft").sessionAttr("user", colleague))
+        .andExpect(status().isFound())
+        .andExpect(header().string("Location", SIGNED_URL));
   }
 
   @Test
