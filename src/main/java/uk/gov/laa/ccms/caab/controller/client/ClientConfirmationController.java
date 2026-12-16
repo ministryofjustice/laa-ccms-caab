@@ -5,6 +5,7 @@ import static uk.gov.laa.ccms.caab.constants.SessionConstants.APPLICATION_ID;
 import static uk.gov.laa.ccms.caab.constants.SessionConstants.CLIENT_INFORMATION;
 import static uk.gov.laa.ccms.caab.constants.SessionConstants.USER_DETAILS;
 
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
 import java.text.ParseException;
 import java.util.Objects;
@@ -21,6 +22,7 @@ import org.springframework.web.bind.annotation.SessionAttributes;
 import reactor.core.publisher.Mono;
 import uk.gov.laa.ccms.caab.bean.ApplicationFormData;
 import uk.gov.laa.ccms.caab.mapper.ResultDisplayMapper;
+import uk.gov.laa.ccms.caab.security.ProviderSessionGeneration;
 import uk.gov.laa.ccms.caab.service.ApplicationService;
 import uk.gov.laa.ccms.caab.service.ClientService;
 import uk.gov.laa.ccms.data.model.ClientDetail;
@@ -85,7 +87,8 @@ public class ClientConfirmationController {
       @SessionAttribute(APPLICATION_FORM_DATA) final ApplicationFormData applicationFormData,
       @SessionAttribute(CLIENT_INFORMATION) final ClientDetail clientInformation,
       @SessionAttribute(USER_DETAILS) final UserDetail user,
-      HttpSession session)
+      HttpSession session,
+      HttpServletRequest request)
       throws ParseException {
 
     if (!Objects.equals(confirmedClientReference, clientInformation.getClientReferenceNumber())) {
@@ -100,14 +103,19 @@ public class ClientConfirmationController {
               : "redirect:/application/client/search");
     }
 
+    final long providerGeneration = ProviderSessionGeneration.capture(request, session);
     return applicationService
         .createApplication(applicationFormData, clientInformation, user)
         .doOnSuccess(
-            applicationId -> {
-              applicationFormData.setApplicationCreated(true);
-              log.info("Application details submitted");
-              session.setAttribute(APPLICATION_ID, applicationId);
-            })
+            applicationId ->
+                ProviderSessionGeneration.runIfCurrent(
+                    session,
+                    providerGeneration,
+                    () -> {
+                      applicationFormData.setApplicationCreated(true);
+                      log.info("Application details submitted");
+                      session.setAttribute(APPLICATION_ID, applicationId);
+                    }))
         .thenReturn("redirect:/application/agreement");
   }
 }

@@ -20,6 +20,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup;
 import static uk.gov.laa.ccms.caab.constants.ApplicationConstants.APP_TYPE_SUBSTANTIVE;
 import static uk.gov.laa.ccms.caab.constants.SessionConstants.APPLICATION_FORM_DATA;
+import static uk.gov.laa.ccms.caab.constants.SessionConstants.APPLICATION_ID;
 import static uk.gov.laa.ccms.caab.constants.SessionConstants.USER_DETAILS;
 
 import jakarta.servlet.http.HttpSession;
@@ -41,9 +42,11 @@ import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.web.context.WebApplicationContext;
 import org.springframework.web.util.WebUtils;
 import reactor.core.publisher.Mono;
+import reactor.core.publisher.Sinks;
 import uk.gov.laa.ccms.caab.bean.ApplicationFormData;
 import uk.gov.laa.ccms.caab.mapper.ResultDisplayMapper;
 import uk.gov.laa.ccms.caab.security.ProviderContextFilter;
+import uk.gov.laa.ccms.caab.security.ProviderSessionGeneration;
 import uk.gov.laa.ccms.caab.service.ApplicationService;
 import uk.gov.laa.ccms.caab.service.ClientService;
 import uk.gov.laa.ccms.caab.util.ApplicationEditorState;
@@ -189,6 +192,49 @@ class ClientConfirmationControllerTest {
         .andReturn();
 
     verify(applicationService).createApplication(applicationFormData, clientInformation, user);
+  }
+
+  @Test
+  void delayedClientConfirmationCannotWriteIntoTheNewProviderSession() throws Exception {
+    ApplicationFormData applicationFormData = buildApplicationDetails();
+    ClientDetail clientInformation = buildClientInformation();
+    UserDetail providerA = buildUser();
+    UserDetail providerB =
+        new UserDetail()
+            .userId(providerA.getUserId())
+            .userType(providerA.getUserType())
+            .loginId(providerA.getLoginId())
+            .provider(new BaseProvider().id(456));
+    MockHttpSession session = new MockHttpSession();
+    session.setAttribute(USER_DETAILS, providerA);
+    session.setAttribute(APPLICATION_FORM_DATA, applicationFormData);
+    session.setAttribute("clientInformation", clientInformation);
+    Sinks.One<String> applicationId = Sinks.one();
+    when(applicationService.createApplication(applicationFormData, clientInformation, providerA))
+        .thenReturn(applicationId.asMono());
+
+    MvcResult pending =
+        mockMvc
+            .perform(
+                post("/application/client/confirmed")
+                    .param("confirmedClientReference", "12345")
+                    .session(session))
+            .andReturn();
+    assertTrue(pending.getRequest().isAsyncStarted());
+
+    synchronized (WebUtils.getSessionMutex(session)) {
+      ProviderSessionGeneration.advance(session);
+      ApplicationEditorState.clearOnProviderChange(session);
+      session.setAttribute(USER_DETAILS, providerB);
+    }
+    applicationId.tryEmitValue("67890");
+
+    mockMvc.perform(asyncDispatch(pending)).andExpect(status().isForbidden());
+
+    assertSame(providerB, session.getAttribute(USER_DETAILS));
+    assertNull(session.getAttribute(APPLICATION_ID));
+    assertNull(session.getAttribute(APPLICATION_FORM_DATA));
+    assertNull(session.getAttribute("clientInformation"));
   }
 
   @Test

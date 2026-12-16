@@ -22,6 +22,7 @@ import org.springframework.web.util.WebUtils;
 import uk.gov.laa.ccms.caab.controller.HomeController;
 import uk.gov.laa.ccms.caab.exception.CaabApplicationException;
 import uk.gov.laa.ccms.caab.security.ProviderContext;
+import uk.gov.laa.ccms.caab.security.ProviderSessionGeneration;
 import uk.gov.laa.ccms.caab.security.SecurityEventLogger;
 import uk.gov.laa.ccms.caab.security.UserFunctionAuthorities;
 import uk.gov.laa.ccms.caab.service.UserService;
@@ -99,6 +100,7 @@ public class OidcPrincipalControllerAdvice {
         // Switched elsewhere (legacy PUI or EBS): nothing open under the old provider carries
         // over.
         if (!Objects.equals(providerId(previous), providerId(user))) {
+          ProviderSessionGeneration.advance(request, session);
           ApplicationEditorState.clearOnProviderChange(session);
         }
       }

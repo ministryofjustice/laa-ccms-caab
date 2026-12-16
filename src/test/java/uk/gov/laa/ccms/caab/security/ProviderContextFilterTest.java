@@ -17,6 +17,7 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpSession;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -138,6 +139,26 @@ class ProviderContextFilterTest {
     assertEquals(
         67890,
         ((UserDetail) session.getAttribute(SessionConstants.USER_DETAILS)).getProvider().getId());
+  }
+
+  @Test
+  void rejectsAnAsyncDispatchFromAnEarlierProviderGeneration() throws Exception {
+    final MockHttpSession session = new MockHttpSession();
+    session.setAttribute(
+        SessionConstants.USER_DETAILS, new UserDetail().provider(new BaseProvider().id(12345)));
+    final MockHttpServletRequest request = new MockHttpServletRequest();
+    request.setSession(session);
+
+    filter.doFilter(request, new MockHttpServletResponse(), (req, res) -> {});
+    ProviderSessionGeneration.advance(session);
+
+    AtomicBoolean resumed = new AtomicBoolean();
+    request.setDispatcherType(DispatcherType.ASYNC);
+    MockHttpServletResponse response = new MockHttpServletResponse();
+    filter.doFilter(request, response, (req, res) -> resumed.set(true));
+
+    assertEquals(403, response.getStatus());
+    assertFalse(resumed.get());
   }
 
   @Test

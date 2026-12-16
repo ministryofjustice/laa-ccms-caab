@@ -34,6 +34,7 @@ import org.springframework.web.util.WebUtils;
 import uk.gov.laa.ccms.caab.bean.ActiveCase;
 import uk.gov.laa.ccms.caab.logging.SessionCorrelationFilter;
 import uk.gov.laa.ccms.caab.security.AbsoluteSessionTimeoutFilter;
+import uk.gov.laa.ccms.caab.security.ProviderSessionGeneration;
 
 /** The session state the application's editors keep for whichever application is open. */
 public final class ApplicationEditorState {
@@ -98,6 +99,7 @@ public final class ApplicationEditorState {
     return USER_DETAILS.equals(name)
         || SentApplications.class.getName().equals(name)
         || WebUtils.SESSION_MUTEX_ATTRIBUTE.equals(name)
+        || ProviderSessionGeneration.isInfrastructureAttribute(name)
         || AbsoluteSessionTimeoutFilter.AUTHENTICATED_AT.equals(name)
         || name.startsWith(SessionCorrelationFilter.class.getName() + ".")
         || name.startsWith("SPRING_SECURITY_")

@@ -48,6 +48,11 @@ public class ProviderContextFilter extends OncePerRequestFilter {
         filterChain.doFilter(request, response);
       } else {
         synchronized (sessionMutex) {
+          if (request.getDispatcherType() != jakarta.servlet.DispatcherType.ERROR
+              && !ProviderSessionGeneration.bindOrValidate(request, session)) {
+            response.sendError(HttpServletResponse.SC_FORBIDDEN);
+            return;
+          }
           ProviderContext.setFromUser(resolveSessionUser(session));
           filterChain.doFilter(request, response);
         }
