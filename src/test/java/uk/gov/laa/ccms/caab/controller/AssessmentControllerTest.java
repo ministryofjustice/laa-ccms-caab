@@ -1169,6 +1169,43 @@ public class AssessmentControllerTest {
   }
 
   @Test
+  void assessmentConfirm_rechecksLaunchBeforeReleasingCheckpoint() throws Exception {
+    final ContextToken contextToken = new ContextToken();
+    contextToken.setRulebaseId(1L);
+    contextToken.setProviderId(String.valueOf(userDetails.getProvider().getId()));
+    contextToken.setCaseId(activeCase.getCaseReferenceNumber());
+    contextToken.setEzgovId("launch-1");
+    when(contextSecurityUtil.createContextToken(anyString())).thenReturn(contextToken);
+    when(lookupService.getAssessmentSummaryAttributes("PARENT"))
+        .thenReturn(Mono.just(new AssessmentSummaryEntityLookupDetail()));
+    when(lookupService.getAssessmentSummaryAttributes("CHILD"))
+        .thenReturn(Mono.just(new AssessmentSummaryEntityLookupDetail()));
+
+    final MockHttpSession session = confirmSession("launch-1");
+    final AssessmentDetail assessment = buildAssessmentDetail(new Date());
+    when(assessmentService.getAssessments(anyList(), anyString(), anyString()))
+        .thenAnswer(
+            invocation -> {
+              session.setAttribute(
+                  AssessmentController.assessmentLaunchKey(
+                      AssessmentRulebase.MEANS, activeCase.getCaseReferenceNumber()),
+                  "launch-2");
+              return Mono.just(new AssessmentDetails().addContentItem(assessment));
+            });
+
+    mockMvc
+        .perform(
+            get("/application/assessments/confirm")
+                .param("val", "token")
+                .header("Sec-Fetch-Mode", "cors")
+                .session(session))
+        .andExpect(status().isForbidden());
+
+    verify(assessmentService, never()).clearCheckpointAfterIncompleteSubmit(any(), any(), any());
+    verify(securityEventLogger).authorisationDenied(any());
+  }
+
+  @Test
   public void assessmentConfirm_aReleaseThatFailsCanBeRetriedByReloading() throws Exception {
     final ContextToken contextToken = new ContextToken();
     contextToken.setRulebaseId(1L);
