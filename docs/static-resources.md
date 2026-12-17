@@ -21,8 +21,14 @@ npm run build:frontend
 
 The task compiles the stylesheets into `src/main/resources/static/ccms` and copies vendor
 files into `src/main/resources/static/assets`. Review and commit the regenerated files with
-the dependency update. MoJ Frontend 12 uses the GOV.UK Sass configuration, so `moj.scss`
-configures GOV.UK before loading MoJ to keep asset URLs under `/civil/assets/`.
+the dependency update. MoJ Frontend 13 uses `pkg:` imports for GOV.UK Sass, which Gulp
+resolves with Sass's Node package importer. `moj.scss` configures GOV.UK before loading
+MoJ to keep asset URLs under `/civil/assets/`.
+
+The shared header uses MoJ's identity and account markup. The service name in GOV.UK
+Service Navigation links to Home. The account details can use the remaining space when
+the header is inline and wrap when space is limited. The phase banner is only shown when
+there is an active case.
 
 ### Rebuild with Gradle
 
