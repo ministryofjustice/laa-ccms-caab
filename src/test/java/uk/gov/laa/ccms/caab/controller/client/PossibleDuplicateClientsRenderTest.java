@@ -37,6 +37,7 @@ class PossibleDuplicateClientsRenderTest {
         .contains(">John<", ">Smith<", ">01/02/1990<", ">SW1A<")
         .contains(">National Insurance number<", ">Postcode<")
         .contains("/application/client/12345/confirm", "/application/client/67890/confirm")
+        .contains("<span class=\"govuk-visually-hidden\"> for John Smith, postcode SW1A</span>")
         .doesNotContain("AB123456C");
   }
 

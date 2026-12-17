@@ -83,6 +83,9 @@ class ClientSearchResultsTemplateRenderTest {
     final int headers = html.split("govuk-table__header", -1).length - 1;
     final int cells = html.split("govuk-table__cell", -1).length - 1;
     assertThat(cells).isEqualTo(headers);
+    assertThat(html)
+        .contains(
+            ">Use this record<span class=\"govuk-visually-hidden\"> for Ski Monday</span></a>");
     if (expectedHeader == null) {
       assertThat(html).doesNotContain("Result</th>", "Number Not Matched");
     } else {

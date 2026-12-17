@@ -30,7 +30,7 @@
             <td class="govuk-table__cell" th:text="${client.postcodeDistrict()}"></td>
             <td class="govuk-table__cell" th:text="#{'client.possibleDuplicates.matchedOn.' + ${client.matchedOn}}"></td>
             <td class="govuk-table__cell">
-                <a th:href="@{/application/client/{id}/confirm(id=${client.clientReferenceNumber})}" class="govuk-link" th:text="#{site.useThisRecord}"></a>
+                <a th:href="@{/application/client/{id}/confirm(id=${client.clientReferenceNumber})}" class="govuk-link"><th:block th:text="#{site.useThisRecord}"/><span class="govuk-visually-hidden" th:text="${client.postcodeDistrict() != null} ? #{client.useThisRecord.hiddenWithPostcode(${client.firstName},${client.surname},${client.postcodeDistrict()})} : #{client.useThisRecord.hidden(${client.firstName},${client.surname})}"></span></a>
             </td>
         </tr>
         </tbody>
