@@ -80,6 +80,10 @@ public class ClientSummaryController extends AbstractClientSummaryController {
       final HttpSession session,
       final RedirectAttributes redirectAttributes) {
 
+    if (clientFlowFormData.getBasicDetails() == null) {
+      return "redirect:/application/client/details/basic";
+    }
+
     if (!savedAddressIsValid(clientFlowFormData)) {
       redirectAttributes.addFlashAttribute("addressSubmissionError", true);
       return "redirect:/application/client/details/address";
@@ -95,8 +99,7 @@ public class ClientSummaryController extends AbstractClientSummaryController {
   }
 
   private boolean savedAddressIsValid(final ClientFlowFormData clientFlowFormData) {
-    if (clientFlowFormData.getAddressDetails() == null
-        || clientFlowFormData.getBasicDetails() == null) {
+    if (clientFlowFormData.getAddressDetails() == null) {
       return false;
     }
     // Recheck the committed address without changing it or promoting an in-progress candidate.
