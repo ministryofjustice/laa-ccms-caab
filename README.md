@@ -119,6 +119,10 @@ then show the corrected address. Missing/invalid saved-address recovery, includi
 summary POSTs, is covered by the summary controller and journey regression tests without relying
 on the live lookup API returning invalid data.
 
+Choosing **No fixed abode**, or continuing for a vulnerable client, clears unused address fields
+before length validation for both **Next** and **Find address**. An overlong manual-entry value
+must not leave an error on a field that the exempt address component no longer displays.
+
 With GOV.UK JavaScript initialized, activate each address error-summary link using the keyboard.
 Check that `document.activeElement.id` is `confirmed-address-errors`, the selected-address heading
 and associated errors are announced by a screen reader, and Tab reaches the enabled recovery links.
