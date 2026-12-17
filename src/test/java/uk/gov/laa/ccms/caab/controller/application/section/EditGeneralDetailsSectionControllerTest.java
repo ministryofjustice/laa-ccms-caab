@@ -256,9 +256,6 @@ class EditGeneralDetailsSectionControllerTest {
       assertEquals("CASE", addressFormData.getPreferredAddress());
       assertEquals("Client Services", addressFormData.getCareOf());
       assertNull(
-          ((AddressLookupFlowData<AddressFormData>)
-                  session.getAttribute(CORRESPONDENCE_ADDRESS_FLOW))
-      assertNull(
           ((AddressLookupFlowData<?>) session.getAttribute(CORRESPONDENCE_ADDRESS_FLOW))
               .getSelectedAddress());
     }
@@ -1144,12 +1141,7 @@ class EditGeneralDetailsSectionControllerTest {
           ((AddressLookupFlowData<?>) session.getAttribute(CORRESPONDENCE_ADDRESS_FLOW))
               .getSelectedAddress());
       assertNull(
-      assertNull(
           ((AddressLookupFlowData<?>) session.getAttribute(CORRESPONDENCE_ADDRESS_FLOW))
-      assertSame(
-          results,
-          ((AddressLookupFlowData<AddressFormData>)
-                  session.getAttribute(CORRESPONDENCE_ADDRESS_FLOW))
               .getSearchResults());
 
       when(lookupService.getCountries()).thenReturn(Mono.just(mockCommonLookupDetail));
