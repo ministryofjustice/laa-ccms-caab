@@ -15,6 +15,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.model;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.view;
 import static org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup;
 import static uk.gov.laa.ccms.caab.constants.ClientActionConstants.ACTION_CREATE;
 import static uk.gov.laa.ccms.caab.constants.SessionConstants.APPLICATION_FORM_DATA;
@@ -225,7 +226,12 @@ class CreateClientRegistrationOwnershipTest {
     oldAddress.setAddressLine1("Cancelled client address");
     oldFlow.setAddressDetails(oldAddress);
     when(lookupService.getCountries()).thenReturn(Mono.just(new CommonLookupDetail()));
-    mvc.perform(get(ADDRESS).session(session).param("registrationId", client.getRegistrationId()))
+    var entry =
+        mvc.perform(
+                get(ADDRESS).session(session).param("registrationId", client.getRegistrationId()))
+            .andExpect(status().is3xxRedirection())
+            .andReturn();
+    mvc.perform(get(entry.getResponse().getRedirectedUrl()).session(session))
         .andExpect(status().isOk())
         .andExpect(model().attribute("registrationId", client.getRegistrationId()));
     var flow = (AddressLookupFlowData<?>) session.getAttribute(CREATE_CLIENT_ADDRESS_FLOW);
@@ -233,6 +239,65 @@ class CreateClientRegistrationOwnershipTest {
     assertNotEquals(oldFlow.getFlowId(), flow.getFlowId());
     assertNull(flow.getAddressDetails());
     assertNull(client.getAddressDetails());
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"", "/civil", "/custom-context"})
+  void initialAddressEntryRedirectsToRefreshableOwnedUrl(final String contextPath)
+      throws Exception {
+    when(lookupService.getCountries()).thenReturn(Mono.just(new CommonLookupDetail()));
+    var entry =
+        mvc.perform(
+                get(contextPath + ADDRESS)
+                    .contextPath(contextPath)
+                    .session(session)
+                    .param("registrationId", client.getRegistrationId()))
+            .andExpect(status().is3xxRedirection())
+            .andReturn();
+    var flow = (AddressLookupFlowData<?>) session.getAttribute(CREATE_CLIENT_ADDRESS_FLOW);
+    assertNotNull(flow);
+    assertEquals(CreateClientRegistrationInterceptor.owner(client), flow.getOwner());
+    String url = entry.getResponse().getRedirectedUrl();
+    var uri = UriComponentsBuilder.fromUriString(url).build();
+    assertEquals(contextPath + ADDRESS, uri.getPath());
+    assertEquals(List.of(client.getRegistrationId()), uri.getQueryParams().get("registrationId"));
+    assertEquals(List.of(flow.getFlowId()), uri.getQueryParams().get("flowId"));
+    assertEquals(List.of("0"), uri.getQueryParams().get("revision"));
+    verifyNoInteractions(lookupService);
+
+    for (int visit = 0; visit < 2; visit++) {
+      mvc.perform(get(url).contextPath(contextPath).session(session))
+          .andExpect(status().isOk())
+          .andExpect(view().name("application/client/address-client-details"))
+          .andExpect(model().attribute("addressFlowId", flow.getFlowId()));
+      assertSame(flow, session.getAttribute(CREATE_CLIENT_ADDRESS_FLOW));
+      assertEquals(0L, flow.getRevision());
+    }
+  }
+
+  @Test
+  void missingBasicDetailsRecoveryReturnsToAUsableBasicDetailsPage() throws Exception {
+    client.setBasicDetails(null);
+    var submission =
+        mvc.perform(
+                post("/application/client/details/summary")
+                    .session(session)
+                    .param("registrationId", client.getRegistrationId()))
+            .andExpect(status().is3xxRedirection())
+            .andReturn();
+    String url = submission.getResponse().getRedirectedUrl();
+    var uri = UriComponentsBuilder.fromUriString(url).build();
+    assertEquals("/application/client/details/basic", uri.getPath());
+    assertEquals(List.of(client.getRegistrationId()), uri.getQueryParams().get("registrationId"));
+    when(lookupService.getCommonValues(any())).thenReturn(Mono.just(new CommonLookupDetail()));
+    when(lookupService.getCountries()).thenReturn(Mono.just(new CommonLookupDetail()));
+
+    mvc.perform(get(url).session(session))
+        .andExpect(status().isOk())
+        .andExpect(view().name("application/client/basic-client-details"))
+        .andExpect(model().attributeExists("basicDetails"));
+    assertNull(session.getAttribute(CREATE_CLIENT_ADDRESS_FLOW));
+    verifyNoInteractions(clientService);
   }
 
   @ParameterizedTest

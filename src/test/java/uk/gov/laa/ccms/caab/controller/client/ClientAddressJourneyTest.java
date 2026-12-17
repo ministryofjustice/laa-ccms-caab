@@ -47,6 +47,7 @@ import org.springframework.mock.web.MockHttpSession;
 import org.springframework.mock.web.MockServletContext;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.ResultMatcher;
 import org.springframework.ui.Model;
 import org.springframework.validation.beanvalidation.LocalValidatorFactoryBean;
@@ -183,7 +184,7 @@ class ClientAddressJourneyTest {
   @ValueSource(strings = {"10", "missing"})
   void houseNumberSuffixMatchesAndFallbackResultsCanBeSelected(final String buildingSearch)
       throws Exception {
-    mockMvc.perform(get(ADDRESS_PATH).session(session)).andExpect(status().isOk());
+    enterAddress("").andExpect(status().isOk());
     final DeliveryPointAddress suffixedAddress = new DeliveryPointAddress();
     suffixedAddress.setUprn("1001");
     suffixedAddress.setBuildingNumber("10A");
@@ -247,9 +248,7 @@ class ClientAddressJourneyTest {
   void manualEntryCanReturnToSearchAfterValidationErrors(final String contextPath)
       throws Exception {
     final String addressUrl = contextPath + ADDRESS_PATH;
-    mockMvc
-        .perform(get(addressUrl).contextPath(contextPath).session(session))
-        .andExpect(status().isOk());
+    enterAddress(contextPath).andExpect(status().isOk());
     mockMvc
         .perform(get(addressUrl + "/manual").contextPath(contextPath).session(session))
         .andExpect(status().is3xxRedirection())
@@ -303,8 +302,7 @@ class ClientAddressJourneyTest {
   void searchSelectionReturnsDirectlyToPopulatedAddressFields(final String contextPath)
       throws Exception {
     final String addressUrl = contextPath + ADDRESS_PATH;
-    mockMvc
-        .perform(get(addressUrl).contextPath(contextPath).session(session))
+    enterAddress(contextPath)
         .andExpect(status().isOk())
         .andExpect(content().string(containsString("action=\"" + addressUrl + "\"")))
         .andExpect(
@@ -441,15 +439,7 @@ class ClientAddressJourneyTest {
       final String contextPath, final String invalidField) throws Exception {
     supplyDefaultIdentity = false;
     final String addressUrl = contextPath + ADDRESS_PATH;
-    final MvcResult initialPage =
-        mockMvc
-            .perform(
-                get(addressUrl)
-                    .contextPath(contextPath)
-                    .session(session)
-                    .param("registrationId", clientFlowFormData.getRegistrationId()))
-            .andExpect(status().isOk())
-            .andReturn();
+    final MvcResult initialPage = enterAddress(contextPath).andExpect(status().isOk()).andReturn();
     final DeliveryPointAddress address = new DeliveryPointAddress();
     address.setUprn("1001");
     address.setBuildingNumber("10");
@@ -709,9 +699,7 @@ class ClientAddressJourneyTest {
   @CsvSource({"'', true", "'/civil', true", "'', false", "'/civil', false"})
   void submissionRecoveryPreservesManualCandidates(
       final String contextPath, final boolean hasInvalidSavedAddress) throws Exception {
-    mockMvc
-        .perform(get(contextPath + ADDRESS_PATH).contextPath(contextPath).session(session))
-        .andExpect(status().isOk());
+    enterAddress(contextPath).andExpect(status().isOk());
     if (hasInvalidSavedAddress) {
       final ClientFormDataAddressDetails invalidSaved = new ClientFormDataAddressDetails();
       invalidSaved.setCityTown("@".repeat(36));
@@ -752,8 +740,16 @@ class ClientAddressJourneyTest {
         clientFlowFormData.getRegistrationId(),
         redirect.getQueryParams().getFirst("registrationId"));
     assertNull(session.getAttribute(CREATE_CLIENT_ADDRESS_FLOW));
+    final MvcResult entry =
+        mockMvc
+            .perform(get(redirectUrl).contextPath(contextPath).session(session))
+            .andExpect(status().is3xxRedirection())
+            .andExpect(redirectTo(contextPath + ADDRESS_PATH))
+            .andExpect(flash().attribute("addressSubmissionError", true))
+            .andReturn();
     mockMvc
-        .perform(get(redirectUrl).contextPath(contextPath).session(session))
+        .perform(
+            get(entry.getResponse().getRedirectedUrl()).contextPath(contextPath).session(session))
         .andExpect(status().isOk())
         .andExpect(content().string(containsString("Your saved address is missing or invalid.")))
         .andExpect(content().string(containsString("Find an address")));
@@ -1071,15 +1067,7 @@ class ClientAddressJourneyTest {
       throws Exception {
     supplyDefaultIdentity = false;
     final String addressUrl = contextPath + ADDRESS_PATH;
-    final MvcResult initialPage =
-        mockMvc
-            .perform(
-                get(addressUrl)
-                    .contextPath(contextPath)
-                    .session(session)
-                    .param("registrationId", clientFlowFormData.getRegistrationId()))
-            .andExpect(status().isOk())
-            .andReturn();
+    final MvcResult initialPage = enterAddress(contextPath).andExpect(status().isOk()).andReturn();
     final DeliveryPointAddress address = new DeliveryPointAddress();
     address.setUprn("1001");
     address.setBuildingNumber("10");
@@ -1276,6 +1264,21 @@ class ClientAddressJourneyTest {
         assertEquals(flow.getFlowId(), uri.getQueryParams().getFirst("flowId"));
       }
     };
+  }
+
+  private ResultActions enterAddress(final String contextPath) throws Exception {
+    final MvcResult entry =
+        mockMvc
+            .perform(
+                get(contextPath + ADDRESS_PATH)
+                    .contextPath(contextPath)
+                    .session(session)
+                    .param("registrationId", clientFlowFormData.getRegistrationId()))
+            .andExpect(status().is3xxRedirection())
+            .andExpect(redirectTo(contextPath + ADDRESS_PATH))
+            .andReturn();
+    return mockMvc.perform(
+        get(entry.getResponse().getRedirectedUrl()).contextPath(contextPath).session(session));
   }
 
   private ThymeleafViewResolver templateViewResolver() {
