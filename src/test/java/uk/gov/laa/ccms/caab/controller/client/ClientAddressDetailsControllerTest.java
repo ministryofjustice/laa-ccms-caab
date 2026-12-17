@@ -495,6 +495,59 @@ public class ClientAddressDetailsControllerTest {
     org.mockito.Mockito.verifyNoInteractions(addressService);
   }
 
+  @ParameterizedTest
+  @CsvSource({
+    "false, true, next",
+    "true, false, next",
+    "false, true, find_address",
+    "true, false, find_address",
+    "false, true,",
+    "true, false,"
+  })
+  void exemptManualSubmissionClearsOverlongFieldsBeforeValidation(
+      boolean vulnerable, boolean noFixedAbode, String action) throws Exception {
+    clientFlowFormData.getBasicDetails().setVulnerableClient(vulnerable);
+    var flow =
+        new AddressLookupFlowData<ClientFormDataAddressDetails>(
+            CreateClientRegistrationInterceptor.owner(clientFlowFormData));
+    flow.enterManualEntry(new ClientFormDataAddressDetails());
+    var request =
+        post("/application/client/details/address")
+            .sessionAttr(CLIENT_FLOW_FORM_DATA, clientFlowFormData)
+            .sessionAttr(CREATE_CLIENT_ADDRESS_FLOW, flow)
+            .param("noFixedAbode", Boolean.toString(noFixedAbode))
+            .param("country", "GBR")
+            .param("houseNameNumber", "A".repeat(36))
+            .param("postcode", "A".repeat(16))
+            .param("addressLine1", "Discarded address")
+            .param("addressLine2", "Discarded address")
+            .param("cityTown", "A".repeat(36))
+            .param("county", "A".repeat(36));
+    if (action != null) {
+      request.param("action", action);
+    }
+    mockMvc
+        .perform(request)
+        .andExpect(status().is3xxRedirection())
+        .andExpect(redirectedUrl("/application/client/details/equal-opportunities-monitoring"))
+        .andExpect(model().hasNoErrors());
+
+    var saved = clientFlowFormData.getAddressDetails();
+    assertSame(saved, flow.getAddressDetails());
+    assertEquals(noFixedAbode, saved.getNoFixedAbode());
+    assertEquals(vulnerable, saved.getVulnerableClient());
+    assertNull(saved.getCountry());
+    assertNull(saved.getHouseNameNumber());
+    assertNull(saved.getPostcode());
+    assertNull(saved.getAddressLine1());
+    assertNull(saved.getAddressLine2());
+    assertNull(saved.getCityTown());
+    assertNull(saved.getCounty());
+    assertEquals(AddressLookupFlowData.Step.SEARCH, flow.getStep());
+    verifyNoInteractions(
+        addressService, lookupService, clientAddressDetailsValidator, findAddressValidator);
+  }
+
   @Test
   void clientNextCannotBypassTheResultsSubmission() throws Exception {
     AddressLookupFlowData<ClientFormDataAddressDetails> addressFlow =

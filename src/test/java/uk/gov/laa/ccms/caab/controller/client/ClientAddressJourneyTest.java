@@ -245,6 +245,51 @@ class ClientAddressJourneyTest {
 
   @ParameterizedTest
   @ValueSource(strings = {"", "/civil", "/custom-context"})
+  void noFixedAbodeRecoversFromAnOverlongManualTown(final String contextPath) throws Exception {
+    String addressUrl = contextPath + ADDRESS_PATH;
+    enterAddress(contextPath).andExpect(status().isOk());
+    mockMvc
+        .perform(get(addressUrl + "/manual").contextPath(contextPath).session(session))
+        .andExpect(status().is3xxRedirection());
+    mockMvc
+        .perform(
+            post(addressUrl)
+                .contextPath(contextPath)
+                .session(session)
+                .param("action", "next")
+                .param("noFixedAbode", "false")
+                .param("country", "GBR")
+                .param("postcode", "SA5 8AB")
+                .param("addressLine1", "Example Street")
+                .param("cityTown", "A".repeat(36)))
+        .andExpect(status().isOk())
+        .andExpect(model().attributeHasFieldErrorCode("addressDetails", "cityTown", "Size"));
+    assertNull(clientFlowFormData.getAddressDetails());
+
+    mockMvc
+        .perform(
+            post(addressUrl)
+                .contextPath(contextPath)
+                .session(session)
+                .param("action", "next")
+                .param("noFixedAbode", "true")
+                .param("country", "GBR")
+                .param("postcode", "SA5 8AB")
+                .param("addressLine1", "Example Street")
+                .param("cityTown", "A".repeat(36)))
+        .andExpect(status().is3xxRedirection())
+        .andExpect(
+            redirectTo(contextPath + "/application/client/details/equal-opportunities-monitoring"))
+        .andExpect(model().hasNoErrors());
+    assertTrue(clientFlowFormData.getAddressDetails().getNoFixedAbode());
+    assertNull(clientFlowFormData.getAddressDetails().getCityTown());
+    assertNull(clientFlowFormData.getAddressDetails().getAddressLine1());
+    var flow = (AddressLookupFlowData<?>) session.getAttribute(CREATE_CLIENT_ADDRESS_FLOW);
+    assertEquals(AddressLookupFlowData.Step.SEARCH, flow.getStep());
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"", "/civil", "/custom-context"})
   void manualEntryCanReturnToSearchAfterValidationErrors(final String contextPath)
       throws Exception {
     final String addressUrl = contextPath + ADDRESS_PATH;
