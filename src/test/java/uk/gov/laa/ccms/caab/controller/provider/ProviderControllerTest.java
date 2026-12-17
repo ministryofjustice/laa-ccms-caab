@@ -17,9 +17,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.view;
 import static org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup;
+import static uk.gov.laa.ccms.caab.constants.SessionConstants.CASE_SEARCH_RESULTS;
 
 import jakarta.servlet.http.HttpSession;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -32,15 +36,21 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.client.authentication.OAuth2AuthenticationToken;
 import org.springframework.security.oauth2.core.oidc.user.OidcUser;
+import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.web.WebAppConfiguration;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.ui.Model;
 import org.springframework.validation.BindingResult;
 import org.springframework.validation.Errors;
 import org.springframework.web.context.WebApplicationContext;
+import org.springframework.web.servlet.FlashMap;
+import org.springframework.web.servlet.support.SessionFlashMapManager;
+import org.springframework.web.util.WebUtils;
 import reactor.core.publisher.Mono;
 import uk.gov.laa.ccms.caab.advice.GlobalBinderAdvice;
 import uk.gov.laa.ccms.caab.bean.ActiveCase;
@@ -52,6 +62,7 @@ import uk.gov.laa.ccms.caab.security.ProviderContext;
 import uk.gov.laa.ccms.caab.security.SecurityEventLogger;
 import uk.gov.laa.ccms.caab.service.NotificationSearchOptionsCache;
 import uk.gov.laa.ccms.caab.service.UserService;
+import uk.gov.laa.ccms.caab.util.SentApplications;
 import uk.gov.laa.ccms.data.model.BaseProvider;
 import uk.gov.laa.ccms.data.model.UserDetail;
 import uk.gov.laa.ccms.soa.gateway.model.ClientTransactionResponse;
@@ -163,7 +174,12 @@ public class ProviderControllerTest {
               return Mono.just(new ClientTransactionResponse());
             });
     when(userService.getUserByLoginId(loginId))
-        .thenReturn(Mono.just(new UserDetail().loginId(loginId).functions(List.of("CA", "VC"))));
+        .thenReturn(
+            Mono.just(
+                new UserDetail()
+                    .loginId(loginId)
+                    .provider(providerFirm2)
+                    .functions(List.of("CA", "VC"))));
 
     HttpSession session =
         this.mockMvc
@@ -185,6 +201,9 @@ public class ProviderControllerTest {
     assertEquals("67890", ProviderContext.getProviderId());
     assertEquals(providerFirm2, ((UserDetail) session.getAttribute("user")).getProvider());
     assertEquals(List.of("CA", "VC"), ((UserDetail) session.getAttribute("user")).getFunctions());
+    assertThat(session.getAttribute("user")).isNotSameAs(userDetails);
+    assertThat(userDetails.getProvider()).isSameAs(providerFirm1);
+    assertThat(userDetails.getFunctions()).isEmpty();
     verify(notificationSearchOptionsCache).clear();
     // The previous provider's application is not carried over to the new one.
     assertNull(session.getAttribute("activeCase"));
@@ -220,7 +239,12 @@ public class ProviderControllerTest {
     when(userService.updateUserOptions(67890, loginId, "testUserType"))
         .thenReturn(Mono.just(new ClientTransactionResponse()));
     when(userService.getUserByLoginId(loginId))
-        .thenReturn(Mono.just(new UserDetail().loginId(loginId).functions(List.of("NOT", "VC"))));
+        .thenReturn(
+            Mono.just(
+                new UserDetail()
+                    .loginId(loginId)
+                    .provider(providerFirm2)
+                    .functions(List.of("NOT", "VC"))));
 
     try {
       this.mockMvc
@@ -238,6 +262,159 @@ public class ProviderControllerTest {
     } finally {
       SecurityContextHolder.clearContext();
     }
+  }
+
+  @Test
+  void providerAndAuthoritiesBecomeVisibleAtomically() throws Exception {
+    String loginId = "testLoginId";
+    BaseProvider providerA = new BaseProvider().id(12345).name("providerFirm1");
+    BaseProvider providerB = new BaseProvider().id(67890).name("providerFirm2");
+    UserDetail oldUser =
+        new UserDetail()
+            .userId(1)
+            .userType("testUserType")
+            .loginId(loginId)
+            .firms(List.of(providerA, providerB))
+            .provider(providerA)
+            .functions(List.of("CA", "NOT"));
+    UserDetail reloaded =
+        new UserDetail().loginId(loginId).provider(providerB).functions(List.of("NOT", "VC"));
+    ProviderFirmFormData form = new ProviderFirmFormData();
+    form.setProviderFirmId(providerB.getId());
+    CcmsOidcUser principal =
+        new CcmsOidcUser(
+            mock(OidcUser.class),
+            loginId,
+            List.of(
+                new SimpleGrantedAuthority("group1"),
+                new SimpleGrantedAuthority("CA"),
+                new SimpleGrantedAuthority("NOT")));
+    OAuth2AuthenticationToken authentication =
+        new OAuth2AuthenticationToken(principal, principal.getAuthorities(), "silas-identity");
+    MockHttpSession session = new MockHttpSession();
+    session.setAttribute("user", oldUser);
+    AtomicReference<List<String>> observedAuthorities = new AtomicReference<>();
+    AtomicReference<Integer> observedProvider = new AtomicReference<>();
+    CountDownLatch readerStarted = new CountDownLatch(1);
+    CountDownLatch readerFinished = new CountDownLatch(1);
+
+    when(userService.updateUserOptions(providerB.getId(), loginId, "testUserType"))
+        .thenReturn(Mono.just(new ClientTransactionResponse()));
+    when(userService.getUserByLoginId(loginId)).thenReturn(Mono.just(reloaded));
+    doAnswer(
+            invocation -> {
+              Thread reader =
+                  new Thread(
+                      () -> {
+                        readerStarted.countDown();
+                        synchronized (WebUtils.getSessionMutex(session)) {
+                          UserDetail current = (UserDetail) session.getAttribute("user");
+                          SecurityContext context =
+                              (SecurityContext)
+                                  session.getAttribute(
+                                      HttpSessionSecurityContextRepository
+                                          .SPRING_SECURITY_CONTEXT_KEY);
+                          observedProvider.set(current.getProvider().getId());
+                          observedAuthorities.set(
+                              context.getAuthentication().getAuthorities().stream()
+                                  .map(GrantedAuthority::getAuthority)
+                                  .sorted()
+                                  .toList());
+                        }
+                        readerFinished.countDown();
+                      });
+              reader.start();
+              assertThat(readerStarted.await(5, TimeUnit.SECONDS)).isTrue();
+              return null;
+            })
+        .when(notificationSearchOptionsCache)
+        .clear();
+
+    providerController.switchProvider(
+        oldUser, form, mock(BindingResult.class), mock(Model.class), session, authentication);
+    assertThat(readerFinished.await(5, TimeUnit.SECONDS)).isTrue();
+
+    assertThat(observedProvider.get()).isEqualTo(providerB.getId());
+    assertThat(observedAuthorities.get()).containsExactlyInAnyOrder("group1", "NOT", "VC");
+  }
+
+  @Test
+  public void switchingProviderClearsStaleProviderSessionStateWhileKeepingSessionInfrastructure()
+      throws Exception {
+    String loginId = "testLoginId";
+    BaseProvider providerFirm1 = new BaseProvider().id(12345).name("providerFirm1");
+    BaseProvider providerFirm2 = new BaseProvider().id(67890).name("providerFirm2");
+    UserDetail userDetails =
+        new UserDetail()
+            .userId(1)
+            .userType("testUserType")
+            .loginId(loginId)
+            .firms(List.of(providerFirm1, providerFirm2))
+            .provider(providerFirm1);
+
+    when(userService.updateUserOptions(67890, loginId, "testUserType"))
+        .thenReturn(Mono.just(new ClientTransactionResponse()));
+    when(userService.getUserByLoginId(loginId))
+        .thenReturn(
+            Mono.just(
+                new UserDetail()
+                    .loginId(loginId)
+                    .provider(providerFirm2)
+                    .functions(List.of("VC"))));
+
+    MockHttpSession session = new MockHttpSession();
+    session.setAttribute("user", userDetails);
+    session.setAttribute("SPRING_SECURITY_CONTEXT", "security-context");
+    session.setAttribute("org.springframework.security.web.csrf.CSRF_TOKEN", "csrf-token");
+    session.setAttribute(
+        uk.gov.laa.ccms.caab.security.AbsoluteSessionTimeoutFilter.AUTHENTICATED_AT,
+        java.time.Instant.EPOCH);
+    session.setAttribute(
+        uk.gov.laa.ccms.caab.logging.SessionCorrelationFilter.class.getName() + ".sessionID",
+        "corr-id");
+    session.setAttribute("activeCase", "stale-active-case");
+    session.setAttribute("case", "stale-case");
+    session.setAttribute("applicationId", 999);
+    session.setAttribute("notification", "stale-notification");
+    session.setAttribute("notificationSearchCriteria", "stale-criteria");
+    Object sessionMutex = new Object();
+    session.setAttribute(WebUtils.SESSION_MUTEX_ATTRIBUTE, sessionMutex);
+    session.setAttribute(CASE_SEARCH_RESULTS, List.of("previous-provider-search-results"));
+    FlashMap previousProviderFlashMap = new FlashMap();
+    previousProviderFlashMap.put(CASE_SEARCH_RESULTS, List.of("previous-provider-flash-results"));
+    session.setAttribute(
+        SessionFlashMapManager.class.getName() + ".FLASH_MAPS",
+        new ArrayList<>(List.of(previousProviderFlashMap)));
+    SentApplications.record(session, 42, "pending-transaction");
+
+    this.mockMvc
+        .perform(post("/provider-switch").session(session).param("providerFirmId", "67890"))
+        .andExpect(status().is3xxRedirection())
+        .andExpect(redirectedUrl("/home"));
+
+    assertThat(session.getAttribute("activeCase")).isNull();
+    assertThat(session.getAttribute("case")).isNull();
+    assertThat(session.getAttribute("applicationId")).isNull();
+    assertThat(session.getAttribute("notification")).isNull();
+    assertThat(session.getAttribute("notificationSearchCriteria")).isNull();
+    assertThat(session.getAttribute(WebUtils.SESSION_MUTEX_ATTRIBUTE)).isSameAs(sessionMutex);
+    assertThat(session.getAttribute(CASE_SEARCH_RESULTS)).isNull();
+    assertThat(session.getAttribute(SessionFlashMapManager.class.getName() + ".FLASH_MAPS"))
+        .isNull();
+    assertThat(SentApplications.transactionFor(session, 42)).contains("pending-transaction");
+    assertThat(((UserDetail) session.getAttribute("user")).getProvider()).isEqualTo(providerFirm2);
+    assertThat(session.getAttribute("SPRING_SECURITY_CONTEXT")).isEqualTo("security-context");
+    assertThat(session.getAttribute("org.springframework.security.web.csrf.CSRF_TOKEN"))
+        .isEqualTo("csrf-token");
+    assertThat(
+            session.getAttribute(
+                uk.gov.laa.ccms.caab.security.AbsoluteSessionTimeoutFilter.AUTHENTICATED_AT))
+        .isEqualTo(java.time.Instant.EPOCH);
+    assertThat(
+            session.getAttribute(
+                uk.gov.laa.ccms.caab.logging.SessionCorrelationFilter.class.getName()
+                    + ".sessionID"))
+        .isEqualTo("corr-id");
   }
 
   @Test
@@ -278,8 +455,11 @@ public class ProviderControllerTest {
         .andExpect(model().attribute("providerFirms", List.of(providerFirm)));
   }
 
-  @Test
-  public void switchingProviderEndsTheSessionWhenTheUserCannotBeReloaded() throws Exception {
+  @org.junit.jupiter.params.ParameterizedTest
+  @org.junit.jupiter.params.provider.ValueSource(
+      strings = {"missing", "oldProvider", "missingProvider"})
+  public void switchingProviderEndsTheSessionWhenTheUserCannotBeReloaded(String response)
+      throws Exception {
     String loginId = "testLoginId";
     BaseProvider providerFirm1 = new BaseProvider().id(12345).name("providerFirm1");
     BaseProvider providerFirm2 = new BaseProvider().id(67890).name("providerFirm2");
@@ -296,7 +476,14 @@ public class ProviderControllerTest {
 
     when(userService.updateUserOptions(67890, loginId, "testUserType"))
         .thenReturn(Mono.just(new ClientTransactionResponse()));
-    when(userService.getUserByLoginId(loginId)).thenReturn(Mono.empty());
+    when(userService.getUserByLoginId(loginId))
+        .thenReturn(
+            switch (response) {
+              case "oldProvider" ->
+                  Mono.just(new UserDetail().provider(providerFirm1).functions(List.of("CA")));
+              case "missingProvider" -> Mono.just(new UserDetail().functions(List.of("CA")));
+              default -> Mono.empty();
+            });
 
     MockHttpSession session = new MockHttpSession();
     session.setAttribute("user", userDetails);

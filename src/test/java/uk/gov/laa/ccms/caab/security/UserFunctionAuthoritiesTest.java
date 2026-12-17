@@ -53,6 +53,13 @@ class UserFunctionAuthoritiesTest {
         session);
 
     assertThat(currentAuthorities()).containsExactlyInAnyOrder("group1", "NOT", "VC");
+    OAuth2AuthenticationToken refreshed =
+        (OAuth2AuthenticationToken) SecurityContextHolder.getContext().getAuthentication();
+    assertThat(refreshed.getName()).isEqualTo("user");
+    assertThat(refreshed.getAuthorizedClientRegistrationId()).isEqualTo("silas-identity");
+    assertThat(refreshed.getPrincipal().getAuthorities())
+        .extracting(GrantedAuthority::getAuthority)
+        .containsExactlyInAnyOrder("group1", "NOT", "VC");
     assertThat(
             (SecurityContext)
                 session.getAttribute(

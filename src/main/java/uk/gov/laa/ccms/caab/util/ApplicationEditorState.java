@@ -30,8 +30,11 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
+import org.springframework.web.util.WebUtils;
 import uk.gov.laa.ccms.caab.bean.ActiveCase;
+import uk.gov.laa.ccms.caab.logging.SessionCorrelationFilter;
 import uk.gov.laa.ccms.caab.security.AbsoluteSessionTimeoutFilter;
+import uk.gov.laa.ccms.caab.security.ProviderSessionGeneration;
 
 /** The session state the application's editors keep for whichever application is open. */
 public final class ApplicationEditorState {
@@ -79,6 +82,28 @@ public final class ApplicationEditorState {
     Collections.list(session.getAttributeNames()).stream()
         .filter(name -> !name.contains(".") && !KEPT_ON_PROVIDER_CHANGE.contains(name))
         .forEach(session::removeAttribute);
+  }
+
+  /**
+   * Clears all provider-scoped state while preserving session and framework infrastructure.
+   *
+   * @param session the user's session
+   */
+  public static void clearOnProviderChange(HttpSession session) {
+    Collections.list(session.getAttributeNames()).stream()
+        .filter(name -> !isSessionInfrastructureAttribute(name))
+        .forEach(session::removeAttribute);
+  }
+
+  private static boolean isSessionInfrastructureAttribute(String name) {
+    return USER_DETAILS.equals(name)
+        || SentApplications.class.getName().equals(name)
+        || WebUtils.SESSION_MUTEX_ATTRIBUTE.equals(name)
+        || ProviderSessionGeneration.isInfrastructureAttribute(name)
+        || AbsoluteSessionTimeoutFilter.AUTHENTICATED_AT.equals(name)
+        || name.startsWith(SessionCorrelationFilter.class.getName() + ".")
+        || name.startsWith("SPRING_SECURITY_")
+        || name.startsWith("org.springframework.security.");
   }
 
   /**

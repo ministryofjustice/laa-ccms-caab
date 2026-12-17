@@ -10,7 +10,11 @@ import static uk.gov.laa.ccms.caab.constants.SessionConstants.MEANS_REASSESSMENT
 import static uk.gov.laa.ccms.caab.constants.SessionConstants.USER_DETAILS;
 import static uk.gov.laa.ccms.caab.util.AssessmentUtil.getMostRecentAssessmentDetail;
 
+import jakarta.servlet.ServletException;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
+import java.io.IOException;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Locale;
@@ -24,11 +28,14 @@ import org.springframework.context.MessageSource;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
+import org.springframework.util.StringUtils;
+import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.SessionAttribute;
+import org.springframework.web.util.WebUtils;
 import reactor.core.publisher.Mono;
 import reactor.util.function.Tuple3;
 import uk.gov.laa.ccms.caab.assessment.model.AssessmentDetail;
@@ -46,6 +53,8 @@ import uk.gov.laa.ccms.caab.model.ApplicationType;
 import uk.gov.laa.ccms.caab.model.assessment.AssessmentSummaryEntityDisplay;
 import uk.gov.laa.ccms.caab.opa.context.ContextToken;
 import uk.gov.laa.ccms.caab.opa.util.SecurityUtils;
+import uk.gov.laa.ccms.caab.security.NotAuthorisedAccessDeniedHandler;
+import uk.gov.laa.ccms.caab.security.SecurityEventLogger;
 import uk.gov.laa.ccms.caab.service.ApplicationService;
 import uk.gov.laa.ccms.caab.service.AssessmentService;
 import uk.gov.laa.ccms.caab.service.BillingService;
@@ -70,6 +79,7 @@ public class AssessmentController {
   private final ClientService clientService;
   private final SecurityUtils contextSecurityUtil;
   private final MessageSource messageSource;
+  private final SecurityEventLogger securityEventLogger;
 
   @Value("${laa.ccms.oracle-web-determination-server.url}")
   protected String owdUrl;
@@ -306,8 +316,10 @@ public class AssessmentController {
 
     // Required for the connector
     final String ezgovId = UUID.randomUUID().toString();
-    session.setAttribute(
-        assessmentLaunchKey(assessmentRulebase, application.getCaseReferenceNumber()), ezgovId);
+    synchronized (WebUtils.getSessionMutex(session)) {
+      session.setAttribute(
+          assessmentLaunchKey(assessmentRulebase, application.getCaseReferenceNumber()), ezgovId);
+    }
 
     // start opa assessment. The standalone means reassessment (CCMS_MNA05) reuses the prior
     // assessment data, so it must not have the "do not reuse" attributes stripped (old PUI's
@@ -677,16 +689,48 @@ public class AssessmentController {
   public String assessmentConfirm(
       @PathVariable("caseContext") final CaseContext caseContext,
       @RequestParam(value = "val") final String token,
-      @SessionAttribute(USER_DETAILS) final UserDetail user,
+      @SessionAttribute(value = USER_DETAILS, required = false) final UserDetail user,
+      @SessionAttribute(value = ACTIVE_CASE, required = false) final ActiveCase activeCase,
       final HttpSession session,
       final Model model) {
-    final ContextToken contextToken = contextSecurityUtil.createContextToken(token);
-    final Long rulebaseId = contextToken.getRulebaseId();
-    final String providerId = contextToken.getProviderId();
-    final String caseReferenceNumber = contextToken.getCaseId();
-
-    // get the rulebase from the token
+    final ContextToken contextToken;
+    try {
+      contextToken = contextSecurityUtil.createContextToken(token);
+    } catch (CaabApplicationException exception) {
+      throw new AccessDeniedException("Invalid assessment confirmation token", exception);
+    }
+    final Long rulebaseId = contextToken == null ? null : contextToken.getRulebaseId();
+    if (rulebaseId == null) {
+      throw new AccessDeniedException("Invalid assessment rulebase");
+    }
     final AssessmentRulebase assessmentRulebase = AssessmentRulebase.findById(rulebaseId);
+    if (assessmentRulebase == null) {
+      throw new AccessDeniedException("Invalid assessment rulebase");
+    }
+    if (contextToken == null
+        || user == null
+        || user.getProvider() == null
+        || user.getProvider().getId() == null
+        || activeCase == null
+        || (!assessmentRulebase.isFinancialAssessment()
+            && activeCase.getProviderId() != null
+            && !user.getProvider().getId().equals(activeCase.getProviderId()))
+        || !StringUtils.hasText(activeCase.getCaseReferenceNumber())
+        || !StringUtils.hasText(contextToken.getProviderId())
+        || !StringUtils.hasText(contextToken.getCaseId())
+        || !String.valueOf(user.getProvider().getId()).equals(contextToken.getProviderId())
+        || !activeCase.getCaseReferenceNumber().equals(contextToken.getCaseId())) {
+      throw new AccessDeniedException(
+          "Assessment token does not match the current provider and case");
+    }
+    final String providerId = String.valueOf(user.getProvider().getId());
+    final String caseReferenceNumber = activeCase.getCaseReferenceNumber();
+
+    if (!isCurrentAssessmentLaunch(
+        session, assessmentRulebase, caseReferenceNumber, contextToken.getEzgovId())) {
+      throw new AccessDeniedException(
+          "Assessment token does not match the current assessment launch");
+    }
     requireConfirmFunctions(assessmentRulebase, contextToken, user, session);
 
     // get the assessment details mono
@@ -720,12 +764,14 @@ public class AssessmentController {
             .orElseThrow(
                 () -> new CaabApplicationException("Failed to retrieve assessment details"));
 
-    if (isCurrentAssessmentLaunch(
-        session, assessmentRulebase, caseReferenceNumber, contextToken.getEzgovId())) {
+    synchronized (WebUtils.getSessionMutex(session)) {
+      if (!isCurrentAssessmentLaunch(
+          session, assessmentRulebase, caseReferenceNumber, contextToken.getEzgovId())) {
+        throw new AccessDeniedException(
+            "Assessment token is no longer the current assessment launch");
+      }
       assessmentService.clearCheckpointAfterIncompleteSubmit(
-          assessmentRulebase,
-          assessment,
-          user != null ? user.getLoginId() : contextToken.getUserId());
+          assessmentRulebase, assessment, user.getLoginId());
     }
 
     final List<AssessmentSummaryEntityLookupValueDetail> parentSummaryLookups =
@@ -752,5 +798,13 @@ public class AssessmentController {
             : getReturnLinkText(caseContext, contextToken.getInvokedForm()));
 
     return "application/assessments/assessment-confirm";
+  }
+
+  @ExceptionHandler(AccessDeniedException.class)
+  public void assessmentDenied(
+      AccessDeniedException exception, HttpServletRequest request, HttpServletResponse response)
+      throws IOException, ServletException {
+    securityEventLogger.authorisationDenied(request);
+    new NotAuthorisedAccessDeniedHandler().handle(request, response, exception);
   }
 }

@@ -174,18 +174,19 @@ class SecurityEventsEndToEndTest {
             .map(org.springframework.security.core.authority.SimpleGrantedAuthority::new)
             .toList();
     final String path = "/case/outcome-and-awards/" + destination;
-    for (final var request : List.of(get(path), post(path))) {
-      mockMvc
-          .perform(
-              request
-                  .with(user("jane").authorities(authorities))
-                  .with(
-                      org.springframework.security.test.web.servlet.request
-                          .SecurityMockMvcRequestPostProcessors.csrf()))
-          .andExpect(
-              org.springframework.test.web.servlet.result.MockMvcResultMatchers.status()
-                  .is(expectedStatus));
-    }
+    final var csrf =
+        org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors
+            .csrf();
+    mockMvc
+        .perform(get(path).with(user("jane").authorities(authorities)).with(csrf))
+        .andExpect(
+            org.springframework.test.web.servlet.result.MockMvcResultMatchers.status()
+                .is("submit".equals(destination) ? 302 : expectedStatus));
+    mockMvc
+        .perform(post(path).with(user("jane").authorities(authorities)).with(csrf))
+        .andExpect(
+            org.springframework.test.web.servlet.result.MockMvcResultMatchers.status()
+                .is(expectedStatus));
   }
 
   @org.junit.jupiter.params.ParameterizedTest
@@ -239,6 +240,42 @@ class SecurityEventsEndToEndTest {
             .andReturn();
 
     assertThat(result.getResponse().getRedirectedUrl()).isEqualTo("/home");
+  }
+
+  @org.junit.jupiter.params.ParameterizedTest
+  @org.junit.jupiter.params.provider.CsvSource({
+    "GET,valid",
+    "HEAD,valid",
+    "POST,missing",
+    "POST,invalid"
+  })
+  void attachmentRemovalRefusesReadMethodsAndInvalidCsrf(String method, String token)
+      throws Exception {
+    var request =
+        org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request(
+                org.springframework.http.HttpMethod.valueOf(method),
+                "/notifications/234/attachments/567/remove")
+            .header("Sec-Fetch-Mode", "cors")
+            .with(
+                user("user")
+                    .authorities(
+                        new org.springframework.security.core.authority.SimpleGrantedAuthority(
+                            "NOT"),
+                        new org.springframework.security.core.authority.SimpleGrantedAuthority(
+                            "EVID")));
+    if ("valid".equals(token)) {
+      request.with(
+          org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors
+              .csrf());
+    } else if ("invalid".equals(token)) {
+      request.with(
+          org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors
+              .csrf()
+              .useInvalidToken());
+    }
+    assertThat(mockMvc.perform(request).andReturn().getResponse().getStatus()).isEqualTo(403);
+    assertThat(eventTypes())
+        .contains("POST".equals(method) ? "CSRF_REJECTED" : "AUTHORIZATION_DENIED");
   }
 
   @Test
@@ -303,6 +340,102 @@ class SecurityEventsEndToEndTest {
             .orElseThrow();
     assertThat(event.getMDCPropertyMap().get("user_id"))
         .isEqualTo(uk.gov.laa.ccms.caab.logging.UserIdentifier.pseudonymise("jane"));
+  }
+
+  @Test
+  void unlistedRoutesAreDeniedByDefaultAndErrorAndLogoutRemainFunctional() throws Exception {
+    var allFunctions =
+        java.util.Arrays.stream(UserRole.values())
+            .map(
+                role ->
+                    new org.springframework.security.core.authority.SimpleGrantedAuthority(
+                        role.getCode()))
+            .toList();
+    final var csrf =
+        org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors
+            .csrf();
+
+    // Even with every user function, an unmapped path or unmapped method is denied and logged.
+    MvcResult unlistedGet =
+        mockMvc
+            .perform(get("/unlisted-future-endpoint").with(user("jane").authorities(allFunctions)))
+            .andReturn();
+    assertThat(unlistedGet.getResponse().getStatus()).isEqualTo(302);
+    assertThat(unlistedGet.getResponse().getRedirectedUrl()).isEqualTo("/home");
+    assertThat(eventTypes()).contains("AUTHORIZATION_DENIED");
+
+    MvcResult unlistedPost =
+        mockMvc
+            .perform(
+                post("/unlisted-future-endpoint")
+                    .header("Sec-Fetch-Mode", "cors")
+                    .with(user("jane").authorities(allFunctions))
+                    .with(csrf))
+            .andReturn();
+    assertThat(unlistedPost.getResponse().getStatus()).isEqualTo(403);
+
+    // Unauthenticated probes redirect to sign-in without distinguishing existing vs unlisted paths.
+    assertThat(
+            mockMvc.perform(get("/unlisted-future-endpoint")).andReturn().getResponse().getStatus())
+        .isEqualTo(302);
+
+    // Direct external GET /error is denied, while internal servlet ERROR dispatches are permitted.
+    assertThat(
+            mockMvc
+                .perform(
+                    get("/error")
+                        .header("Sec-Fetch-Mode", "cors")
+                        .with(user("jane").authorities(allFunctions)))
+                .andReturn()
+                .getResponse()
+                .getStatus())
+        .isEqualTo(403);
+    assertThat(
+            mockMvc
+                .perform(
+                    get("/error")
+                        .with(
+                            req -> {
+                              req.setDispatcherType(jakarta.servlet.DispatcherType.ERROR);
+                              return req;
+                            })
+                        .with(user("jane").authorities()))
+                .andReturn()
+                .getResponse()
+                .getStatus())
+        .isEqualTo(404);
+
+    // Sign-out confirmation (GET /logout), sign-out submission (POST /logout), and bare context
+    // root (GET /civil) remain reachable, while POST /civil is denied.
+    assertThat(
+            mockMvc
+                .perform(get("/civil").contextPath("/civil").with(user("jane").authorities()))
+                .andReturn()
+                .getResponse()
+                .getStatus())
+        .isEqualTo(404);
+    assertThat(
+            mockMvc
+                .perform(
+                    post("/civil")
+                        .contextPath("/civil")
+                        .header("Sec-Fetch-Mode", "cors")
+                        .with(user("jane").authorities(allFunctions))
+                        .with(csrf))
+                .andReturn()
+                .getResponse()
+                .getStatus())
+        .isEqualTo(403);
+    assertThat(
+            mockMvc
+                .perform(get("/logout").with(user("jane").authorities()))
+                .andReturn()
+                .getResponse()
+                .getStatus())
+        .isEqualTo(200);
+    MvcResult logoutPost =
+        mockMvc.perform(post("/logout").with(user("jane").authorities()).with(csrf)).andReturn();
+    assertThat(logoutPost.getResponse().getStatus()).isEqualTo(302);
   }
 
   private String keyValue(String eventType, String key) {

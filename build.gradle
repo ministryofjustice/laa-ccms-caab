@@ -69,6 +69,12 @@ configurations.configureEach {
             details.useVersion '9.11.1'
             details.because 'Snyk override (SNYK-JAVA-ORGOW2ASM-21715439 and five related); 9.11 still carries an infinite-loop issue'
         }
+        // Reactor Netty transitively packages the Java HTTP/3 and QUIC codecs for WebClient.
+        if (details.requested.group == 'io.netty'
+                && details.requested.name in ['netty-codec-http3', 'netty-codec-classes-quic']) {
+            details.useVersion '4.2.22.Final'
+            details.because 'Snyk override (SNYK-JAVA-IONETTY-24222390, 24222449, 24222450, 24222452)'
+        }
         if (details.requested.group == 'com.fasterxml.jackson.core'
                 && details.requested.name == 'jackson-core') {
             details.useVersion '2.21.10'
@@ -204,7 +210,7 @@ test {
 jacocoTestReport {
     afterEvaluate {
         classDirectories.setFrom(files(classDirectories.files.collect {
-            fileTree(dir: it, exclude: ['**/CaabApplication.class', '**/SecurityConfiguration.class'])
+            fileTree(dir: it, exclude: ['**/CaabApplication.class'])
         }))
     }
 }
@@ -212,7 +218,7 @@ jacocoTestReport {
 jacocoTestCoverageVerification {
     afterEvaluate {
         classDirectories.setFrom(files(classDirectories.files.collect {
-            fileTree(dir: it, exclude: ['**/CaabApplication.class', '**/SecurityConfiguration.class'])
+            fileTree(dir: it, exclude: ['**/CaabApplication.class'])
         }))
     }
 }
