@@ -64,7 +64,19 @@ Unit tests (also included in `build`)
 Integration tests
 
 ```shell
-./gradlew integrationTests
+./gradlew integrationTest
+```
+
+The registration container regression uses real HTTP cookies, the production `/civil` context
+and idle-session settings, and the production session filter and registration interceptor.
+It checks canonical address refresh, rejection before form binding, concurrent MVC session
+write-back, asynchronous redispatch, and error recovery. Downstream services are substituted;
+the production address and registration-reset controllers are used, with test handlers holding
+synchronous/asynchronous requests through MVC. Authentication is excluded, and the Secure cookie flag is disabled
+for local HTTP. It does not validate a replicated session store or keyboard/screen-reader behaviour.
+
+```shell
+./gradlew integrationTest --tests '*ClientRegistrationContainerIntegrationTest'
 ```
 
 #### Confirmed-address accessibility
