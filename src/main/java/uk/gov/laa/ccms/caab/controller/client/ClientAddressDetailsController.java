@@ -19,6 +19,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.SessionAttribute;
 import org.springframework.web.bind.annotation.SessionAttributes;
+import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import uk.gov.laa.ccms.caab.bean.AddressLookupFlowData;
 import uk.gov.laa.ccms.caab.bean.ClientFlowFormData;
 import uk.gov.laa.ccms.caab.bean.ClientFormDataAddressDetails;
@@ -66,6 +67,8 @@ public class ClientAddressDetailsController {
    * @param clientFlowFormData The data for create client flow.
    * @param addressDetails The address details of the client.
    * @param model The model for the view.
+   * @param session The session owning the address flow.
+   * @param redirectAttributes Flash messages retained when redirecting to a new flow's URL.
    * @return The view name for the client address details page
    */
   @GetMapping("/application/client/details/address")
@@ -73,12 +76,22 @@ public class ClientAddressDetailsController {
       @SessionAttribute(CLIENT_FLOW_FORM_DATA) final ClientFlowFormData clientFlowFormData,
       @ModelAttribute("addressDetails") final ClientFormDataAddressDetails addressDetails,
       final Model model,
-      final HttpSession session) {
-
-    populateDropdowns(model);
+      final HttpSession session,
+      final RedirectAttributes redirectAttributes) {
 
     final AddressLookupFlowData<ClientFormDataAddressDetails> addressFlow =
         getOrCreateCreateClientAddressFlow(session, clientFlowFormData);
+    if (session.getAttribute(CREATE_CLIENT_ADDRESS_FLOW) != addressFlow) {
+      session.setAttribute(CREATE_CLIENT_ADDRESS_FLOW, addressFlow);
+      if (model.containsAttribute("addressSubmissionError")) {
+        redirectAttributes.addFlashAttribute(
+            "addressSubmissionError", model.getAttribute("addressSubmissionError"));
+      }
+      return "redirect:" + AddressFlowIdentity.url(ADDRESS_URL, addressFlow);
+    }
+
+    populateDropdowns(model);
+
     // Results belong on the selection page; returning to details restores the search component.
     if (addressFlow.getStep() == AddressLookupFlowData.Step.RESULTS
         || addressFlow.getStep() == AddressLookupFlowData.Step.NO_RESULTS) {

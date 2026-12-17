@@ -284,10 +284,35 @@ public class ClientSummaryControllerTest {
   }
 
   @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void submissionWithoutBasicDetailsReturnsToBasicDetails(final boolean hasSavedAddress)
+      throws Exception {
+    clientFlowFormData.setContactDetails(null);
+    clientFlowFormData.setBasicDetails(null);
+    if (!hasSavedAddress) {
+      clientFlowFormData.setAddressDetails(null);
+    }
+
+    mockMvc
+        .perform(
+            post("/application/client/details/summary")
+                .sessionAttr(USER_DETAILS, userDetails)
+                .sessionAttr(CLIENT_FLOW_FORM_DATA, clientFlowFormData)
+                .sessionAttr(SUBMISSION_RESULT, "previous-result")
+                .sessionAttr(SUBMISSION_TRANSACTION_ID, "previous-transaction"))
+        .andExpect(status().is3xxRedirection())
+        .andExpect(redirectedUrl("/application/client/details/basic"))
+        .andExpect(flash().attributeCount(0))
+        .andExpect(request().sessionAttribute(SUBMISSION_RESULT, "previous-result"))
+        .andExpect(request().sessionAttribute(SUBMISSION_TRANSACTION_ID, "previous-transaction"));
+
+    verify(clientService, never()).createClient(any(), any());
+  }
+
+  @ParameterizedTest
   @ValueSource(
       strings = {
         "missing",
-        "missingBasic",
         "size",
         "characters",
         "doubleSpaces",
@@ -303,10 +328,6 @@ public class ClientSummaryControllerTest {
     final ClientFormDataAddressDetails savedAddress = clientFlowFormData.getAddressDetails();
     switch (invalidAddress) {
       case "missing" -> clientFlowFormData.setAddressDetails(null);
-      case "missingBasic" -> {
-        clientFlowFormData.setContactDetails(null);
-        clientFlowFormData.setBasicDetails(null);
-      }
       case "size" -> savedAddress.setHouseNameNumber("A".repeat(36));
       case "characters" -> savedAddress.setCityTown("Invalid@Town");
       case "doubleSpaces" -> savedAddress.setAddressLine1("Example  Street");

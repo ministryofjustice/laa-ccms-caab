@@ -120,6 +120,10 @@ public class ClientAddressDetailsControllerTest {
         .perform(
             get("/application/client/details/address")
                 .sessionAttr(CLIENT_FLOW_FORM_DATA, clientFlowFormData)
+                .sessionAttr(
+                    CREATE_CLIENT_ADDRESS_FLOW,
+                    new AddressLookupFlowData<>(
+                        CreateClientRegistrationInterceptor.owner(clientFlowFormData)))
                 .flashAttr("addressDetails", addressDetails))
         .andDo(print())
         .andExpect(status().isOk())
