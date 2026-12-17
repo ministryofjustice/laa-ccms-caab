@@ -4,17 +4,27 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static uk.gov.laa.ccms.caab.constants.ClientActionConstants.ACTION_CREATE;
 import static uk.gov.laa.ccms.caab.util.EbsModelUtils.buildClientDetail;
 
+import java.time.Duration;
+import java.time.LocalDate;
+import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpStatus;
+import org.springframework.test.util.ReflectionTestUtils;
 import reactor.core.publisher.Mono;
 import reactor.test.StepVerifier;
 import uk.gov.laa.ccms.caab.bean.ClientFlowFormData;
@@ -27,10 +37,12 @@ import uk.gov.laa.ccms.caab.client.EbsApiClient;
 import uk.gov.laa.ccms.caab.client.EbsApiClientException;
 import uk.gov.laa.ccms.caab.client.SoaApiClient;
 import uk.gov.laa.ccms.caab.mapper.ClientDetailMapper;
+import uk.gov.laa.ccms.caab.model.PossibleDuplicateClient;
 import uk.gov.laa.ccms.data.model.BaseClient;
 import uk.gov.laa.ccms.data.model.BaseProvider;
 import uk.gov.laa.ccms.data.model.CaseDetail;
 import uk.gov.laa.ccms.data.model.ClientDetails;
+import uk.gov.laa.ccms.data.model.ClientSummary;
 import uk.gov.laa.ccms.data.model.SubmittedApplicationDetails;
 import uk.gov.laa.ccms.data.model.TransactionStatus;
 import uk.gov.laa.ccms.data.model.UserDetail;
@@ -208,5 +220,175 @@ public class ClientServiceTest {
         assertThrows(
             EbsApiClientException.class,
             () -> clientService.getClientReferenceForCase("300000000001", user)));
+  }
+
+  private static ClientFlowFormData registration(
+      String firstName, String surname, String nino, String homeOffice, String postcode) {
+    ClientFormDataBasicDetails basic = new ClientFormDataBasicDetails();
+    basic.setFirstName(firstName);
+    basic.setSurname(surname);
+    basic.setSurnameAtBirth("Smith");
+    basic.setDateOfBirth("01/02/1990");
+    basic.setNationalInsuranceNumber(nino);
+    basic.setHomeOfficeNumber(homeOffice);
+    ClientFormDataAddressDetails address = new ClientFormDataAddressDetails();
+    address.setPostcode(postcode);
+    ClientFlowFormData form = new ClientFlowFormData("create");
+    form.setBasicDetails(basic);
+    form.setAddressDetails(address);
+    return form;
+  }
+
+  private static ClientSummary existingClient() {
+    return new ClientSummary()
+        .clientReferenceNumber("12345")
+        .firstName("JOHN")
+        .surname("Jones")
+        .surnameAtBirth("Smith")
+        .dateOfBirth(LocalDate.of(1990, 2, 1))
+        .nationalInsuranceNumber("AB123456C")
+        .homeOfficeReference("HO 123")
+        .postalCode("SW1A 1AA");
+  }
+
+  private void existingClients(ClientSummary... clients) {
+    when(ebsApiClient.getClients(any(), eq(0), eq(200)))
+        .thenReturn(Mono.just(new ClientDetails().content(List.of(clients))));
+  }
+
+  @ParameterizedTest
+  @CsvSource(
+      nullValues = "null",
+      value = {
+        "John, Jones, ab 12 34 56 c, null, null, NATIONAL_INSURANCE_NUMBER",
+        "john, Jones, null, ho123, null, HOME_OFFICE_REFERENCE",
+        "John, Smith, null, null, sw1a1aa, POSTCODE",
+        "John, Jones, ZZ999999Z, null, SW1A 1AA, POSTCODE"
+      })
+  void findPossibleDuplicatesFlagsTheSharedIdentifier(
+      String firstName,
+      String surname,
+      String nino,
+      String homeOffice,
+      String postcode,
+      PossibleDuplicateClient.MatchedOn expected) {
+    existingClients(existingClient());
+
+    List<PossibleDuplicateClient> matches =
+        clientService.findPossibleDuplicates(
+            registration(firstName, surname, nino, homeOffice, postcode));
+
+    assertEquals(1, matches.size());
+    assertEquals("12345", matches.getFirst().clientReferenceNumber());
+    assertEquals(expected, matches.getFirst().matchedOn());
+  }
+
+  @Test
+  void findPossibleDuplicatesSearchesBothSurnamesWithTheDateOfBirth() {
+    existingClients();
+
+    clientService.findPossibleDuplicates(registration("John", "Jones", null, null, null));
+
+    for (String surname : List.of("SMITH", "JONES")) {
+      verify(ebsApiClient)
+          .getClients(
+              argThat(
+                  criteria ->
+                      criteria != null
+                          && "John".equals(criteria.getForename())
+                          && surname.equals(criteria.getSurname())
+                          && "01/02/1990".equals(criteria.getDateOfBirth())),
+              eq(0),
+              eq(200));
+    }
+  }
+
+  @Test
+  void findPossibleDuplicatesFindsAClientSharingOnlyTheCurrentSurname() {
+    when(ebsApiClient.getClients(
+            argThat(c -> c != null && "SMITH".equals(c.getSurname())), eq(0), eq(200)))
+        .thenReturn(Mono.just(new ClientDetails().content(List.of())));
+    when(ebsApiClient.getClients(
+            argThat(c -> c != null && "JONES".equals(c.getSurname())), eq(0), eq(200)))
+        .thenReturn(
+            Mono.just(
+                new ClientDetails().content(List.of(existingClient().surnameAtBirth("Brown")))));
+
+    List<PossibleDuplicateClient> matches =
+        clientService.findPossibleDuplicates(
+            registration("John", "Jones", "AB123456C", null, null));
+
+    assertEquals(List.of("12345"), matches.stream().map(m -> m.clientReferenceNumber()).toList());
+  }
+
+  @Test
+  void findPossibleDuplicatesListsAClientFoundByBothSurnamesOnce() {
+    existingClients(existingClient());
+
+    assertEquals(
+        1,
+        clientService
+            .findPossibleDuplicates(registration("John", "Jones", "AB123456C", null, null))
+            .size());
+  }
+
+  @Test
+  void findPossibleDuplicatesReturnsNothingWhenTheLookupStalls() {
+    ReflectionTestUtils.setField(clientService, "possibleDuplicateTimeout", Duration.ofMillis(50));
+    when(ebsApiClient.getClients(any(), eq(0), eq(200))).thenReturn(Mono.never());
+
+    assertEquals(
+        List.of(),
+        clientService.findPossibleDuplicates(
+            registration("John", "Jones", "AB123456C", null, null)));
+  }
+
+  @Test
+  void findPossibleDuplicatesIgnoresClientsSharingNoIdentifier() {
+    existingClients(existingClient());
+
+    assertEquals(
+        List.of(),
+        clientService.findPossibleDuplicates(
+            registration("John", "Jones", "ZZ999999Z", "HO999", "LS1 1AA")));
+  }
+
+  @Test
+  void findPossibleDuplicatesIgnoresClientsWithADifferentNameOrDateOfBirth() {
+    existingClients(
+        existingClient().firstName("Johnny"),
+        existingClient().dateOfBirth(LocalDate.of(1990, 2, 2)),
+        existingClient().surname("Brown").surnameAtBirth("Smithson"));
+
+    assertEquals(
+        List.of(),
+        clientService.findPossibleDuplicates(
+            registration("John", "Jones", "AB123456C", null, null)));
+  }
+
+  @Test
+  void findPossibleDuplicatesIgnoresThePostcodeOfAClientWithNoFixedAbode() {
+    existingClients(existingClient());
+    ClientFlowFormData form = registration("John", "Jones", null, null, "SW1A 1AA");
+    form.getAddressDetails().setNoFixedAbode(true);
+
+    assertEquals(List.of(), clientService.findPossibleDuplicates(form));
+  }
+
+  @Test
+  void findPossibleDuplicatesReturnsNothingWhenTheLookupFails() {
+    when(ebsApiClient.getClients(any(), eq(0), eq(200)))
+        .thenReturn(Mono.error(new EbsApiClientException("Unavailable")));
+
+    assertEquals(
+        List.of(),
+        clientService.findPossibleDuplicates(
+            registration("John", "Jones", "AB123456C", null, null)));
+  }
+
+  @Test
+  void findPossibleDuplicatesSkipsTheLookupWithoutBasicDetails() {
+    assertEquals(List.of(), clientService.findPossibleDuplicates(new ClientFlowFormData("create")));
+    verify(ebsApiClient, never()).getClients(any(), any(), any());
   }
 }
