@@ -30,6 +30,9 @@ Service Navigation links to Home. The account details can use the remaining spac
 the header is inline and wrap when space is limited. The phase banner is only shown when
 there is an active case.
 
+The generated `moj.css` already includes GOV.UK styles. Replace the previous bundle with
+the regenerated output; appending it would duplicate component rules and font declarations.
+
 ### Rebuild with Gradle
 
 Alternatively, run the Gradle task, which runs `npm ci` and then the same build:
