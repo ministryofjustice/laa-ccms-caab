@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<body>
+<div th:fragment="possibleDuplicateClients(clients)" id="possible-duplicate-clients"
+     th:if="${clients != null and !clients.isEmpty()}">
+    <div class="govuk-warning-text">
+        <span class="govuk-warning-text__icon" aria-hidden="true">!</span>
+        <strong class="govuk-warning-text__text">
+            <span class="govuk-visually-hidden" th:text="#{site.warning}"></span>
+            <span th:text="#{client.possibleDuplicates.warning}"></span>
+        </strong>
+    </div>
+    <table class="govuk-table">
+        <caption class="govuk-table__caption govuk-table__caption--m" th:text="#{client.possibleDuplicates.caption}"></caption>
+        <thead class="govuk-table__head">
+        <tr class="govuk-table__row">
+            <th scope="col" class="govuk-table__header" th:text="#{person.firstName}"></th>
+            <th scope="col" class="govuk-table__header" th:text="#{person.surname}"></th>
+            <th scope="col" class="govuk-table__header" th:text="#{person.dob}"></th>
+            <th scope="col" class="govuk-table__header" th:text="#{address.postcodeDistrict}"></th>
+            <th scope="col" class="govuk-table__header" th:text="#{client.possibleDuplicates.matchesOn}"></th>
+            <th scope="col" class="govuk-table__header" th:text="#{site.action}"></th>
+        </tr>
+        </thead>
+        <tbody class="govuk-table__body">
+        <tr class="govuk-table__row" th:each="client : ${clients}">
+            <td class="govuk-table__cell" th:text="${client.firstName}"></td>
+            <td class="govuk-table__cell" th:text="${client.surname}"></td>
+            <td class="govuk-table__cell" th:text="${client.dateOfBirth != null} ? ${#temporals.format(client.dateOfBirth, 'dd/MM/yyyy')} : ''"></td>
+            <td class="govuk-table__cell" th:text="${client.postcodeDistrict()}"></td>
+            <td class="govuk-table__cell" th:text="#{'client.possibleDuplicates.matchedOn.' + ${client.matchedOn}}"></td>
+            <td class="govuk-table__cell">
+                <a th:href="@{/application/client/{id}/confirm(id=${client.clientReferenceNumber})}" class="govuk-link" th:text="#{site.useThisRecord}"></a>
+            </td>
+        </tr>
+        </tbody>
+    </table>
+</div>
+</body>
+</html>
