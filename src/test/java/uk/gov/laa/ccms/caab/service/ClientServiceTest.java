@@ -12,6 +12,7 @@ import static org.mockito.Mockito.when;
 import static uk.gov.laa.ccms.caab.constants.ClientActionConstants.ACTION_CREATE;
 import static uk.gov.laa.ccms.caab.util.EbsModelUtils.buildClientDetail;
 
+import java.time.Duration;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
@@ -23,6 +24,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpStatus;
+import org.springframework.test.util.ReflectionTestUtils;
 import reactor.core.publisher.Mono;
 import reactor.test.StepVerifier;
 import uk.gov.laa.ccms.caab.bean.ClientFlowFormData;
@@ -250,7 +252,7 @@ public class ClientServiceTest {
   }
 
   private void existingClients(ClientSummary... clients) {
-    when(ebsApiClient.getClients(any(), eq(0), eq(50)))
+    when(ebsApiClient.getClients(any(), eq(0), eq(200)))
         .thenReturn(Mono.just(new ClientDetails().content(List.of(clients))));
   }
 
@@ -282,20 +284,63 @@ public class ClientServiceTest {
   }
 
   @Test
-  void findPossibleDuplicatesSearchesByNameAtBirthAndDateOfBirth() {
+  void findPossibleDuplicatesSearchesBothSurnamesWithTheDateOfBirth() {
     existingClients();
 
     clientService.findPossibleDuplicates(registration("John", "Jones", null, null, null));
 
-    verify(ebsApiClient)
-        .getClients(
-            argThat(
-                criteria ->
-                    "John".equals(criteria.getForename())
-                        && "Smith".equals(criteria.getSurname())
-                        && "01/02/1990".equals(criteria.getDateOfBirth())),
-            eq(0),
-            eq(50));
+    for (String surname : List.of("SMITH", "JONES")) {
+      verify(ebsApiClient)
+          .getClients(
+              argThat(
+                  criteria ->
+                      criteria != null
+                          && "John".equals(criteria.getForename())
+                          && surname.equals(criteria.getSurname())
+                          && "01/02/1990".equals(criteria.getDateOfBirth())),
+              eq(0),
+              eq(200));
+    }
+  }
+
+  @Test
+  void findPossibleDuplicatesFindsAClientSharingOnlyTheCurrentSurname() {
+    when(ebsApiClient.getClients(
+            argThat(c -> c != null && "SMITH".equals(c.getSurname())), eq(0), eq(200)))
+        .thenReturn(Mono.just(new ClientDetails().content(List.of())));
+    when(ebsApiClient.getClients(
+            argThat(c -> c != null && "JONES".equals(c.getSurname())), eq(0), eq(200)))
+        .thenReturn(
+            Mono.just(
+                new ClientDetails().content(List.of(existingClient().surnameAtBirth("Brown")))));
+
+    List<PossibleDuplicateClient> matches =
+        clientService.findPossibleDuplicates(
+            registration("John", "Jones", "AB123456C", null, null));
+
+    assertEquals(List.of("12345"), matches.stream().map(m -> m.clientReferenceNumber()).toList());
+  }
+
+  @Test
+  void findPossibleDuplicatesListsAClientFoundByBothSurnamesOnce() {
+    existingClients(existingClient());
+
+    assertEquals(
+        1,
+        clientService
+            .findPossibleDuplicates(registration("John", "Jones", "AB123456C", null, null))
+            .size());
+  }
+
+  @Test
+  void findPossibleDuplicatesReturnsNothingWhenTheLookupStalls() {
+    ReflectionTestUtils.setField(clientService, "possibleDuplicateTimeout", Duration.ofMillis(50));
+    when(ebsApiClient.getClients(any(), eq(0), eq(200))).thenReturn(Mono.never());
+
+    assertEquals(
+        List.of(),
+        clientService.findPossibleDuplicates(
+            registration("John", "Jones", "AB123456C", null, null)));
   }
 
   @Test
@@ -332,7 +377,7 @@ public class ClientServiceTest {
 
   @Test
   void findPossibleDuplicatesReturnsNothingWhenTheLookupFails() {
-    when(ebsApiClient.getClients(any(), eq(0), eq(50)))
+    when(ebsApiClient.getClients(any(), eq(0), eq(200)))
         .thenReturn(Mono.error(new EbsApiClientException("Unavailable")));
 
     assertEquals(

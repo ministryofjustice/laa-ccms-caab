@@ -1,7 +1,9 @@
 package uk.gov.laa.ccms.caab.service;
 
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -12,6 +14,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
+import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import uk.gov.laa.ccms.caab.bean.ClientFlowFormData;
 import uk.gov.laa.ccms.caab.bean.ClientFormDataAddressDetails;
@@ -46,7 +49,9 @@ public class ClientService {
   private final CaabApiClient caabApiClient;
 
   private final ClientDetailMapper clientDetailsMapper;
-  private static final int POSSIBLE_DUPLICATE_SEARCH_SIZE = 50;
+  private static final int POSSIBLE_DUPLICATE_SEARCH_SIZE = 200;
+
+  private Duration possibleDuplicateTimeout = Duration.ofSeconds(5);
 
   private final EbsApiClient ebsApiClient;
 
@@ -67,8 +72,8 @@ public class ClientService {
   /**
    * Finds existing clients who may be the person being registered. A client matches when the first
    * name, a surname (current or at birth) and the date of birth are the same and so is the NI
-   * number, the Home Office reference or the postcode. A failed lookup returns no matches, so it
-   * never stops a registration.
+   * number, the Home Office reference or the postcode. Both surnames are searched. A failed or slow
+   * lookup returns no matches, so it never stops a registration.
    *
    * @param clientFlowFormData the details entered for the new client
    * @return the possible existing records, or an empty list
@@ -89,29 +94,43 @@ public class ClientService {
       return List.of();
     }
 
-    final ClientSearchCriteria criteria = new ClientSearchCriteria();
-    criteria.setForename(basic.getFirstName().trim());
-    criteria.setSurname(basic.getSurnameAtBirth().trim());
-    criteria.setDateOfBirth(basic.getDateOfBirth());
-
-    final ClientDetails existing;
+    final Set<String> surnames = normalisedValues(basic.getSurname(), basic.getSurnameAtBirth());
+    final List<ClientSummary> candidates;
     try {
-      existing = ebsApiClient.getClients(criteria, 0, POSSIBLE_DUPLICATE_SEARCH_SIZE).block();
+      candidates =
+          Flux.fromIterable(surnames)
+              .flatMap(
+                  surname -> {
+                    final ClientSearchCriteria criteria = new ClientSearchCriteria();
+                    criteria.setForename(basic.getFirstName().trim());
+                    criteria.setSurname(surname);
+                    criteria.setDateOfBirth(basic.getDateOfBirth());
+                    return ebsApiClient.getClients(criteria, 0, POSSIBLE_DUPLICATE_SEARCH_SIZE);
+                  })
+              .flatMapIterable(
+                  details ->
+                      details.getContent() == null
+                          ? List.<ClientSummary>of()
+                          : details.getContent())
+              .collectList()
+              .timeout(possibleDuplicateTimeout)
+              .block();
     } catch (RuntimeException e) {
       log.warn("Possible duplicate client check failed: {}", e.getClass().getSimpleName());
       return List.of();
     }
-    if (existing == null || existing.getContent() == null) {
+    if (candidates == null) {
       return List.of();
     }
 
-    final Set<String> surnames = normalisedValues(basic.getSurname(), basic.getSurnameAtBirth());
     final String postcode =
         Optional.ofNullable(clientFlowFormData.getAddressDetails())
             .filter(address -> !Boolean.TRUE.equals(address.getNoFixedAbode()))
             .map(ClientFormDataAddressDetails::getPostcode)
             .orElse(null);
-    return existing.getContent().stream()
+    final Set<String> seen = new HashSet<>();
+    return candidates.stream()
+        .filter(client -> seen.add(client.getClientReferenceNumber()))
         .filter(client -> basic.getFirstName().trim().equalsIgnoreCase(trim(client.getFirstName())))
         .filter(client -> dateOfBirth.equals(client.getDateOfBirth()))
         .filter(
