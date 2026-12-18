@@ -22,6 +22,7 @@ import org.springframework.web.bind.annotation.SessionAttributes;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import uk.gov.laa.ccms.caab.bean.ClientFlowFormData;
 import uk.gov.laa.ccms.caab.bean.ClientFormDataAddressDetails;
+import uk.gov.laa.ccms.caab.bean.validators.BaselineTextValidator;
 import uk.gov.laa.ccms.caab.bean.validators.client.ClientAddressDetailsValidator;
 import uk.gov.laa.ccms.caab.mapper.ClientDetailMapper;
 import uk.gov.laa.ccms.caab.service.ClientService;
@@ -113,6 +114,7 @@ public class ClientSummaryController extends AbstractClientSummaryController {
     final BeanPropertyBindingResult errors =
         new BeanPropertyBindingResult(addressDetails, "addressDetails");
     addressValidator.validateForAddressComponent(addressDetails, errors);
+    new BaselineTextValidator().validate(addressDetails, errors);
     new SpringValidatorAdapter(beanValidator).validate(addressDetails, errors);
     return !errors.hasErrors();
   }

@@ -59,12 +59,14 @@ import org.thymeleaf.spring6.templateresolver.SpringResourceTemplateResolver;
 import org.thymeleaf.spring6.view.ThymeleafViewResolver;
 import org.thymeleaf.templatemode.TemplateMode;
 import reactor.core.publisher.Mono;
+import uk.gov.laa.ccms.caab.advice.GlobalBinderAdvice;
 import uk.gov.laa.ccms.caab.bean.AddressLookupFlowData;
 import uk.gov.laa.ccms.caab.bean.ClientFlowFormData;
 import uk.gov.laa.ccms.caab.bean.ClientFormDataAddressDetails;
 import uk.gov.laa.ccms.caab.bean.ClientFormDataBasicDetails;
 import uk.gov.laa.ccms.caab.bean.ClientFormDataContactDetails;
 import uk.gov.laa.ccms.caab.bean.ClientFormDataMonitoringDetails;
+import uk.gov.laa.ccms.caab.bean.validators.BaselineTextValidator;
 import uk.gov.laa.ccms.caab.bean.validators.client.AddressSearchValidator;
 import uk.gov.laa.ccms.caab.bean.validators.client.ClientAddressDetailsValidator;
 import uk.gov.laa.ccms.caab.bean.validators.client.ClientContactDetailsValidator;
@@ -157,6 +159,7 @@ class ClientAddressJourneyTest {
                           return request;
                         }))
             .setValidator(beanValidator)
+            .setControllerAdvice(new GlobalBinderAdvice(new BaselineTextValidator()))
             .setViewResolvers(templateViewResolver())
             .build();
 
@@ -475,13 +478,16 @@ class ClientAddressJourneyTest {
 
   @ParameterizedTest
   @CsvSource({
-    "'', houseNameNumber",
-    "'/civil', houseNameNumber",
-    "'', cityTown",
-    "'/civil', cityTown"
+    "'', houseNameNumber, Size",
+    "'/civil', houseNameNumber, Size",
+    "'', cityTown, Size",
+    "'/civil', cityTown, Size",
+    "'', houseNameNumber, invalid.character",
+    "'/civil', houseNameNumber, invalid.character"
   })
   void invalidLookupAddressCanBeCorrectedThroughManualEntry(
-      final String contextPath, final String invalidField) throws Exception {
+      final String contextPath, final String invalidField, final String errorCode)
+      throws Exception {
     supplyDefaultIdentity = false;
     final String addressUrl = contextPath + ADDRESS_PATH;
     final MvcResult initialPage = enterAddress(contextPath).andExpect(status().isOk()).andReturn();
@@ -493,7 +499,7 @@ class ClientAddressJourneyTest {
     address.setPostcode("SA5 8AB");
     address.setAddress("10 Example Street, Swansea, SA5 8AB");
     if ("houseNameNumber".equals(invalidField)) {
-      address.setBuildingName("A".repeat(36));
+      address.setBuildingName("Size".equals(errorCode) ? "A".repeat(36) : "<x>");
     } else {
       // OS Places limits POST_TOWN to 30 characters, below our 35-character limit.
       // This mocked value bypasses that cap to test defensive validation and recovery.
@@ -560,11 +566,16 @@ class ClientAddressJourneyTest {
                     .param("revision", hidden(confirmedPage, "revision"))
                     .param("noFixedAbode", "false"))
             .andExpect(status().isOk())
-            .andExpect(model().attributeHasFieldErrorCode("addressDetails", invalidField, "Size"))
+            .andExpect(
+                model().attributeHasFieldErrorCode("addressDetails", invalidField, errorCode))
             .andExpect(content().string(containsString("href=\"#confirmed-address-errors\"")))
             .andExpect(content().string(not(containsString("href=\"#" + invalidField + "\""))))
             .andReturn();
     final String invalidHtml = invalidNext.getResponse().getContentAsString();
+    final String errorIds =
+        "invalid.character".equals(errorCode)
+            ? "houseNameNumber-error addressLine1-error"
+            : invalidField + "-error";
     assertThat(
         invalidHtml,
         matchesPattern(
@@ -573,8 +584,8 @@ class ClientAddressJourneyTest {
                 + "<fieldset(?=[^>]*\\bid=\"confirmed-address-errors\")"
                 + "(?=[^>]*\\btabindex=\"-1\")"
                 + "(?=[^>]*\\baria-describedby=\"confirmed-address-instruction "
-                + invalidField
-                + "-error\")(?![^>]*\\bdisabled\\b)[^>]*>\\s*"
+                + errorIds
+                + "\")(?![^>]*\\bdisabled\\b)[^>]*>\\s*"
                 + "<legend[^>]*>There is a problem with the selected address</legend>.*"));
     for (final String id :
         List.of(
@@ -640,7 +651,11 @@ class ClientAddressJourneyTest {
     "'', true, application",
     "'/civil', true, application",
     "'', false, application",
-    "'/civil', false, application"
+    "'/civil', false, application",
+    "'', true, baseline",
+    "'/civil', true, baseline",
+    "'', false, baseline",
+    "'/civil', false, baseline"
   })
   void browserHistoryCannotSubmitAnInvalidReplacement(
       final String contextPath, final boolean hasSavedAddress, final String invalidRule)
@@ -671,6 +686,10 @@ class ClientAddressJourneyTest {
       selected.setHouseNameNumber("A".repeat(36));
       invalidField = "houseNameNumber";
       errorCode = "Size";
+    } else if ("baseline".equals(invalidRule)) {
+      selected.setHouseNameNumber("<x>");
+      invalidField = "houseNameNumber";
+      errorCode = BaselineTextValidator.INVALID_CHARACTER_CODE;
     } else {
       selected.setAddressLine1("Uncommitted  Street");
       invalidField = "addressLine1";

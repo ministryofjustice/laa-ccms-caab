@@ -318,6 +318,8 @@ public class ClientSummaryControllerTest {
         "doubleSpaces",
         "postcode",
         "country",
+        "countryMarkup",
+        "buildingMarkup",
         "addressLine1",
         "cityTown",
         "staleVulnerable",
@@ -333,6 +335,8 @@ public class ClientSummaryControllerTest {
       case "doubleSpaces" -> savedAddress.setAddressLine1("Example  Street");
       case "postcode" -> savedAddress.setPostcode("invalid");
       case "country" -> savedAddress.setCountry(null);
+      case "countryMarkup" -> savedAddress.setCountry("<x>");
+      case "buildingMarkup" -> savedAddress.setHouseNameNumber("<x>");
       case "addressLine1" -> savedAddress.setAddressLine1(null);
       case "cityTown" -> savedAddress.setCityTown(null);
       case "staleVulnerable" -> {
