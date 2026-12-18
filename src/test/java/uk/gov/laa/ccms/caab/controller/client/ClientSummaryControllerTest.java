@@ -1,6 +1,8 @@
 package uk.gov.laa.ccms.caab.controller.client;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.any;
@@ -10,7 +12,9 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.flash;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.view;
 import static uk.gov.laa.ccms.caab.constants.CommonValueConstants.COMMON_VALUE_CONTACT_TITLE;
@@ -21,21 +25,27 @@ import static uk.gov.laa.ccms.caab.constants.CommonValueConstants.COMMON_VALUE_E
 import static uk.gov.laa.ccms.caab.constants.CommonValueConstants.COMMON_VALUE_GENDER;
 import static uk.gov.laa.ccms.caab.constants.CommonValueConstants.COMMON_VALUE_MARITAL_STATUS;
 import static uk.gov.laa.ccms.caab.constants.SessionConstants.CLIENT_FLOW_FORM_DATA;
+import static uk.gov.laa.ccms.caab.constants.SessionConstants.SUBMISSION_RESULT;
+import static uk.gov.laa.ccms.caab.constants.SessionConstants.SUBMISSION_TRANSACTION_ID;
 import static uk.gov.laa.ccms.caab.constants.SessionConstants.USER_DETAILS;
 
 import java.util.List;
 import java.util.Optional;
 import org.apache.commons.lang3.tuple.Pair;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.beans.BeanUtils;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.ui.Model;
+import org.springframework.validation.beanvalidation.LocalValidatorFactoryBean;
 import reactor.core.publisher.Mono;
 import uk.gov.laa.ccms.caab.bean.ClientFlowFormData;
 import uk.gov.laa.ccms.caab.bean.ClientFormDataAddressDetails;
@@ -64,13 +74,13 @@ public class ClientSummaryControllerTest {
 
   @Mock private ClientContactDetailsValidator contactValidator;
 
-  @Mock private ClientAddressDetailsValidator addressValidator;
-
   @Mock private ClientEqualOpportunitiesMonitoringDetailsValidator opportunitiesValidator;
 
   @Mock private ClientDetailMapper clientDetailsMapper;
 
-  @InjectMocks private ClientSummaryController clientSummaryController;
+  private ClientSummaryController clientSummaryController;
+
+  private final LocalValidatorFactoryBean beanValidator = new LocalValidatorFactoryBean();
 
   private MockMvc mockMvc;
 
@@ -90,12 +100,25 @@ public class ClientSummaryControllerTest {
 
   @BeforeEach
   public void setup() {
+    beanValidator.afterPropertiesSet();
+    clientSummaryController =
+        new ClientSummaryController(
+            lookupService,
+            clientService,
+            clientDetailsMapper,
+            new ClientAddressDetailsValidator(),
+            beanValidator);
     mockMvc = MockMvcBuilders.standaloneSetup(clientSummaryController).build();
 
     clientFlowFormData = new ClientFlowFormData("create");
     clientFlowFormData.setBasicDetails(new ClientFormDataBasicDetails());
     clientFlowFormData.setContactDetails(new ClientFormDataContactDetails());
-    clientFlowFormData.setAddressDetails(new ClientFormDataAddressDetails());
+    final ClientFormDataAddressDetails addressDetails = new ClientFormDataAddressDetails();
+    addressDetails.setCountry("GBR");
+    addressDetails.setPostcode("SA5 8AB");
+    addressDetails.setAddressLine1("10 Example Street");
+    addressDetails.setCityTown("Swansea");
+    clientFlowFormData.setAddressDetails(addressDetails);
     clientFlowFormData.setMonitoringDetails(new ClientFormDataMonitoringDetails());
 
     titleLookupValueDetail = new CommonLookupValueDetail();
@@ -106,6 +129,11 @@ public class ClientSummaryControllerTest {
     disabilityLookupValueDetail = new CommonLookupValueDetail();
     correspondenceMethodLookupValueDetail = new CommonLookupValueDetail();
     correspondenceLanguageLookupValueDetail = new CommonLookupValueDetail();
+  }
+
+  @AfterEach
+  void closeValidator() {
+    beanValidator.close();
   }
 
   @Test
@@ -184,8 +212,6 @@ public class ClientSummaryControllerTest {
 
   @Test
   void testClientDetailsSummary_Post() throws Exception {
-    final ClientFlowFormData clientFlowFormData = new ClientFlowFormData("create");
-
     when(clientService.createClient(any(), any()))
         .thenReturn(Mono.just(new ClientTransactionResponse()));
 
@@ -232,5 +258,130 @@ public class ClientSummaryControllerTest {
         .andExpect(status().is3xxRedirection());
 
     assertNull(clientFlowFormData.getBasicDetails().getDateOfBirth());
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void submissionWithoutBasicDetailsReturnsToBasicDetails(final boolean hasSavedAddress)
+      throws Exception {
+    clientFlowFormData.setContactDetails(null);
+    clientFlowFormData.setBasicDetails(null);
+    if (!hasSavedAddress) {
+      clientFlowFormData.setAddressDetails(null);
+    }
+
+    mockMvc
+        .perform(
+            post("/application/client/details/summary")
+                .sessionAttr(USER_DETAILS, userDetails)
+                .sessionAttr(CLIENT_FLOW_FORM_DATA, clientFlowFormData)
+                .sessionAttr(SUBMISSION_RESULT, "previous-result")
+                .sessionAttr(SUBMISSION_TRANSACTION_ID, "previous-transaction"))
+        .andExpect(status().is3xxRedirection())
+        .andExpect(redirectedUrl("/application/client/details/basic"))
+        .andExpect(flash().attributeCount(0))
+        .andExpect(request().sessionAttribute(SUBMISSION_RESULT, "previous-result"))
+        .andExpect(request().sessionAttribute(SUBMISSION_TRANSACTION_ID, "previous-transaction"));
+
+    verify(clientService, never()).createClient(any(), any());
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "missing",
+        "size",
+        "characters",
+        "doubleSpaces",
+        "postcode",
+        "country",
+        "countryMarkup",
+        "buildingMarkup",
+        "addressLine1",
+        "cityTown",
+        "staleVulnerable",
+        "noFixedAbodeWithAddress"
+      })
+  void submissionRejectsMissingOrInvalidSavedAddresses(final String invalidAddress)
+      throws Exception {
+    final ClientFormDataAddressDetails savedAddress = clientFlowFormData.getAddressDetails();
+    switch (invalidAddress) {
+      case "missing" -> clientFlowFormData.setAddressDetails(null);
+      case "size" -> savedAddress.setHouseNameNumber("A".repeat(36));
+      case "characters" -> savedAddress.setCityTown("Invalid@Town");
+      case "doubleSpaces" -> savedAddress.setAddressLine1("Example  Street");
+      case "postcode" -> savedAddress.setPostcode("invalid");
+      case "country" -> savedAddress.setCountry(null);
+      case "countryMarkup" -> savedAddress.setCountry("<x>");
+      case "buildingMarkup" -> savedAddress.setHouseNameNumber("<x>");
+      case "addressLine1" -> savedAddress.setAddressLine1(null);
+      case "cityTown" -> savedAddress.setCityTown(null);
+      case "staleVulnerable" -> {
+        savedAddress.setVulnerableClient(true);
+        savedAddress.setCityTown(null);
+      }
+      case "noFixedAbodeWithAddress" -> savedAddress.setNoFixedAbode(true);
+      default -> throw new IllegalArgumentException(invalidAddress);
+    }
+    final ClientFormDataAddressDetails original = new ClientFormDataAddressDetails();
+    BeanUtils.copyProperties(savedAddress, original);
+
+    mockMvc
+        .perform(
+            post("/application/client/details/summary")
+                .sessionAttr(USER_DETAILS, userDetails)
+                .sessionAttr(CLIENT_FLOW_FORM_DATA, clientFlowFormData)
+                .sessionAttr(SUBMISSION_RESULT, "previous-result")
+                .sessionAttr(SUBMISSION_TRANSACTION_ID, "previous-transaction")
+                .param("addressDetails.cityTown", "Forged town"))
+        .andExpect(status().is3xxRedirection())
+        .andExpect(redirectedUrl("/application/client/details/address"))
+        .andExpect(flash().attribute("addressSubmissionError", true))
+        .andExpect(request().sessionAttribute(SUBMISSION_RESULT, "previous-result"))
+        .andExpect(request().sessionAttribute(SUBMISSION_TRANSACTION_ID, "previous-transaction"));
+
+    verify(clientService, never()).createClient(any(), any());
+    assertEquals(original, savedAddress);
+    assertEquals(original.getVulnerableClient(), savedAddress.getVulnerableClient());
+    assertSame(
+        "missing".equals(invalidAddress) ? null : savedAddress,
+        clientFlowFormData.getAddressDetails());
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "UK",
+        "international",
+        "internationalWithoutPostcode",
+        "vulnerable",
+        "noFixedAbode"
+      })
+  void submissionPreservesValidAddressAndExemptionRules(final String addressType) throws Exception {
+    if ("international".equals(addressType) || "internationalWithoutPostcode".equals(addressType)) {
+      clientFlowFormData.getAddressDetails().setCountry("FRA");
+      clientFlowFormData
+          .getAddressDetails()
+          .setPostcode("international".equals(addressType) ? "75001" : null);
+    } else if ("vulnerable".equals(addressType) || "noFixedAbode".equals(addressType)) {
+      clientFlowFormData.setAddressDetails(new ClientFormDataAddressDetails());
+      clientFlowFormData.getBasicDetails().setVulnerableClient("vulnerable".equals(addressType));
+      clientFlowFormData.getAddressDetails().setNoFixedAbode("noFixedAbode".equals(addressType));
+    }
+    when(clientService.createClient(clientFlowFormData, userDetails))
+        .thenReturn(Mono.just(new ClientTransactionResponse().transactionId("new-transaction")));
+
+    mockMvc
+        .perform(
+            post("/application/client/details/summary")
+                .sessionAttr(USER_DETAILS, userDetails)
+                .sessionAttr(CLIENT_FLOW_FORM_DATA, clientFlowFormData)
+                .sessionAttr(SUBMISSION_RESULT, "previous-result"))
+        .andExpect(status().is3xxRedirection())
+        .andExpect(redirectedUrl("/application/client-create"))
+        .andExpect(request().sessionAttributeDoesNotExist(SUBMISSION_RESULT))
+        .andExpect(request().sessionAttribute(SUBMISSION_TRANSACTION_ID, "new-transaction"));
+
+    verify(clientService).createClient(clientFlowFormData, userDetails);
   }
 }

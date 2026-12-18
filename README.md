@@ -64,8 +64,80 @@ Unit tests (also included in `build`)
 Integration tests
 
 ```shell
-./gradlew integrationTests
+./gradlew integrationTest
 ```
+
+The registration container regression uses real HTTP cookies, the production `/civil` context
+and idle-session settings, and the production session filter and registration interceptor.
+It checks canonical address refresh, rejection before form binding, concurrent MVC session
+write-back, asynchronous redispatch, and error recovery. Downstream services are substituted;
+the production address and registration-reset controllers are used, with test handlers holding
+synchronous/asynchronous requests through MVC. Authentication is excluded, and the Secure cookie flag is disabled
+for local HTTP. It does not validate a replicated session store or keyboard/screen-reader behaviour.
+
+```shell
+./gradlew integrationTest --tests '*ClientRegistrationContainerIntegrationTest'
+```
+
+#### Confirmed-address accessibility
+
+Confirmed lookup fields remain disabled. If an address fails validation, its error-summary links
+focus an enabled recovery section outside the disabled fieldset. Use **Change address** or
+**Enter address manually** to correct it.
+
+In create-client registration, selecting a lookup result only creates a candidate. **Next**
+restores the selected result and applies both application address rules and Jakarta Bean
+Validation before saving it. A failed validation leaves any previously saved address unchanged.
+Returning to the summary through browser history submits only the saved address, never an
+uncommitted replacement. Final submission revalidates the saved address; a missing or invalid
+address returns the user to the address page with a review message, preserving any current
+candidate. Select **Next** successfully before submitting again.
+
+In edit-client address lookup, revisiting or submitting an old results page redirects to address
+details when the flow or usable results are missing. Recovery preserves the current draft, pending
+selection and search terms without repeating the address lookup. The address-details page applies
+any pending selection to the draft; the committed client address remains unchanged until confirmation.
+This applies to both application and amendment journeys, including non-root context paths.
+
+Run the focused regression checks:
+
+```shell
+./gradlew test \
+  --tests '*ClientAddressJourneyTest' \
+  --tests '*AddressFragmentsRenderTest' \
+  --tests '*ClientAddressDetailsControllerTest' \
+  --tests '*ClientAddressDetailsSearchControllerTest' \
+  --tests '*ClientSummaryControllerTest' \
+  --tests '*ClientSummaryRenderTest' \
+  --tests '*CreateClientRegistrationOwnershipTest' \
+  --tests '*ClientAddressDetailsValidatorTest' \
+  --tests '*EditClientAddressDetails*Test' \
+  spotlessCheck checkstyleMain checkstyleTest
+```
+
+For a local UI regression, save a valid address and reach the summary, then change the address
+using a controlled lookup response (for example, a 36-character `BUILDING_NAME`, or a
+`THOROUGHFARE_NAME` containing double spaces). Select it and press **Next**. After the error,
+use browser Back to return to the cached summary: it must still show the previous saved address,
+and submitting must use that address. A fresh summary GET must also show the saved address.
+Correct the candidate through manual entry and successfully select **Next**; the summary must
+then show the corrected address. Missing/invalid saved-address recovery, including direct
+summary POSTs, is covered by the summary controller and journey regression tests without relying
+on the live lookup API returning invalid data.
+
+Choosing **No fixed abode**, or continuing for a vulnerable client, clears unused address fields
+before baseline text and Jakarta validation for both **Next** and **Find address**. Discarded
+manual-entry values must not leave errors on fields that the exempt component no longer displays.
+Binding errors on retained input still prevent saving, leaving any previously saved address unchanged.
+Flow action and vulnerability metadata are restored from the registration rather than bound from
+hidden fields. Lookup submissions validate the restored selected address, not discarded posted fields.
+The same text-validation baseline also checks the committed address before final submission.
+
+With GOV.UK JavaScript initialized, activate each address error-summary link using the keyboard.
+Check that `document.activeElement.id` is `confirmed-address-errors`, the selected-address heading
+and associated errors are announced by a screen reader, and Tab reaches the enabled recovery links.
+Repeat with multiple errors and a non-root context path; manual-entry errors should still focus
+their editable fields.
 
 ### 5. Styling
 

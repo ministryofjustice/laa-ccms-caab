@@ -24,6 +24,9 @@ files into `src/main/resources/static/assets`. Review and commit the regenerated
 the dependency update. MoJ Frontend 12 uses the GOV.UK Sass configuration, so `moj.scss`
 configures GOV.UK before loading MoJ to keep asset URLs under `/civil/assets/`.
 
+The generated `moj.css` already includes GOV.UK styles. Replace the previous bundle with
+the regenerated output; appending it would duplicate component rules and font declarations.
+
 ### Rebuild with Gradle
 
 Alternatively, run the Gradle task, which runs `npm ci` and then the same build:
