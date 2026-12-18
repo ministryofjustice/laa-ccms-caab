@@ -47,10 +47,12 @@ import org.springframework.web.bind.annotation.SessionAttributes;
 import org.springframework.web.context.request.async.DeferredResult;
 import org.springframework.web.util.UriComponentsBuilder;
 import reactor.core.publisher.Mono;
+import uk.gov.laa.ccms.caab.advice.GlobalBinderAdvice;
 import uk.gov.laa.ccms.caab.bean.AddressLookupFlowData;
 import uk.gov.laa.ccms.caab.bean.ApplicationFormData;
 import uk.gov.laa.ccms.caab.bean.ClientFlowFormData;
 import uk.gov.laa.ccms.caab.bean.ClientFormDataBasicDetails;
+import uk.gov.laa.ccms.caab.bean.validators.BaselineTextValidator;
 import uk.gov.laa.ccms.caab.bean.validators.client.ClientAddressDetailsValidator;
 import uk.gov.laa.ccms.caab.bean.validators.client.FindAddressValidator;
 import uk.gov.laa.ccms.caab.config.CreateClientRegistrationMvcConfig;
@@ -153,17 +155,66 @@ class ClientRegistrationContainerIntegrationTest {
   @Test
   void staleIdentityIsRejectedBeforeBindingSessionOwnedForm() throws Exception {
     try (HttpClient client = client()) {
-      assertEquals(200, get(client, "/test/start").statusCode());
+      HttpResponse<String> start = get(client, "/test/start");
+      assertEquals(200, start.statusCode());
       assertEquals(
           409,
           post(
                   client,
                   "/application/client/details/basic",
-                  "registrationId=expired&basicDetails.firstName=Must+not+bind")
+                  "registrationId=expired&action=edit&basicDetails.firstName=Must+not+bind")
               .statusCode());
+      assertEquals(ACTION_CREATE, get(client, "/test/action").body());
       assertEquals("Current client", get(client, "/test/name").body());
       assertEquals(1L, controller.entered.getCount());
+
+      controller.release.countDown();
+      assertEquals(
+          200,
+          post(
+                  client,
+                  "/application/client/details/basic",
+                  "registrationId=" + start.body() + "&action=edit")
+              .statusCode());
+      assertEquals("edit", get(client, "/test/action").body());
+      assertEquals(0L, controller.entered.getCount());
       verifyNoInteractions(addressService, lookupService);
+    }
+  }
+
+  @Test
+  void manualCountryMarkupIsRejectedWithTheProductionGlobalBinder() throws Exception {
+    try (HttpClient client = client()) {
+      String registrationId = get(client, "/test/start").body();
+      HttpResponse<String> entry = get(client, ADDRESS + "?registrationId=" + registrationId);
+      assertEquals(302, entry.statusCode());
+      URI redirect = entry.uri().resolve(entry.headers().firstValue("Location").orElseThrow());
+      String flowId =
+          UriComponentsBuilder.fromUri(redirect).build().getQueryParams().getFirst("flowId");
+      assertEquals(
+          302,
+          get(
+                  client,
+                  ADDRESS
+                      + "/manual?registrationId="
+                      + registrationId
+                      + "&flowId="
+                      + flowId
+                      + "&revision=0")
+              .statusCode());
+      when(lookupService.getCountries()).thenReturn(Mono.just(new CommonLookupDetail()));
+      HttpResponse<String> invalid =
+          post(
+              client,
+              ADDRESS,
+              "registrationId="
+                  + registrationId
+                  + "&flowId="
+                  + flowId
+                  + "&revision=1&country=%3Cx%3E&postcode=75001&addressLine1=Example+Street&cityTown=Paris");
+      assertEquals(200, invalid.statusCode());
+      assertTrue(invalid.body().contains("id=\"country-error\""));
+      assertTrue(invalid.body().contains("invalid character"));
     }
   }
 
@@ -187,7 +238,7 @@ class ClientRegistrationContainerIntegrationTest {
                   asynchronous
                       ? "/application/client/details/contact"
                       : "/application/client/details/basic",
-                  "registrationId=" + originalId + "&basicDetails.firstName=Bound+client"),
+                  "registrationId=" + originalId + "&action=edit"),
               HttpResponse.BodyHandlers.ofString());
       try {
         assertTrue(controller.entered.await(5, TimeUnit.SECONDS));
@@ -211,7 +262,8 @@ class ClientRegistrationContainerIntegrationTest {
                     "/application/client/results",
                     "registrationId=" + otherSession.body())
                 .statusCode());
-        // /test/name is outside the filter, so its real HTTP session exposes premature binding.
+        // These endpoints bypass the filter to expose binding and mutation during the held request.
+        assertEquals("edit", get(first, "/test/action").body());
         assertEquals("Bound client", get(first, "/test/name").body());
 
         if (asynchronous) {
@@ -233,6 +285,7 @@ class ClientRegistrationContainerIntegrationTest {
         assertTrue(replacementId != null && !replacementId.isBlank());
         assertNotEquals(originalId, replacementId);
         assertEquals(replacementId, get(first, "/test/registration").body());
+        assertEquals(ACTION_CREATE, get(first, "/test/action").body());
         assertEquals("missing", get(first, "/test/name").body());
       } finally {
         completeRequests();
@@ -291,6 +344,8 @@ class ClientRegistrationContainerIntegrationTest {
       })
   @Import({
     SessionStateLockFilter.class,
+    GlobalBinderAdvice.class,
+    BaselineTextValidator.class,
     CreateClientRegistrationMvcConfig.class,
     ClientAddressDetailsController.class,
     ClientSearchResultsController.class,
@@ -331,6 +386,11 @@ class ClientRegistrationContainerIntegrationTest {
       return client.getRegistrationId();
     }
 
+    @GetMapping("/test/action")
+    String action(@ModelAttribute(CLIENT_FLOW_FORM_DATA) ClientFlowFormData client) {
+      return client.getAction();
+    }
+
     @GetMapping("/test/flow")
     String flow(HttpSession session) {
       return ((AddressLookupFlowData<?>) session.getAttribute(CREATE_CLIENT_ADDRESS_FLOW))
@@ -346,6 +406,7 @@ class ClientRegistrationContainerIntegrationTest {
     @PostMapping("/application/client/details/basic")
     String hold(@ModelAttribute(CLIENT_FLOW_FORM_DATA) ClientFlowFormData client)
         throws InterruptedException {
+      client.getBasicDetails().setFirstName("Bound client");
       entered.countDown();
       if (!release.await(5, TimeUnit.SECONDS)) {
         throw new IllegalStateException("Test request was not released");
@@ -356,6 +417,7 @@ class ClientRegistrationContainerIntegrationTest {
     @PostMapping("/application/client/details/contact")
     DeferredResult<String> holdAsync(
         @ModelAttribute(CLIENT_FLOW_FORM_DATA) ClientFlowFormData client) {
+      client.getBasicDetails().setFirstName("Bound client");
       entered.countDown();
       return asyncResult;
     }

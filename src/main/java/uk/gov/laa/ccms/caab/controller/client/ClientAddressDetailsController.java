@@ -12,7 +12,9 @@ import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.validation.BindingResult;
 import org.springframework.validation.beanvalidation.SpringValidatorAdapter;
+import org.springframework.web.bind.WebDataBinder;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.InitBinder;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -22,6 +24,7 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import uk.gov.laa.ccms.caab.bean.AddressLookupFlowData;
 import uk.gov.laa.ccms.caab.bean.ClientFlowFormData;
 import uk.gov.laa.ccms.caab.bean.ClientFormDataAddressDetails;
+import uk.gov.laa.ccms.caab.bean.validators.BaselineTextValidator;
 import uk.gov.laa.ccms.caab.bean.validators.client.ClientAddressDetailsValidator;
 import uk.gov.laa.ccms.caab.bean.validators.client.FindAddressValidator;
 import uk.gov.laa.ccms.caab.builders.DropdownBuilder;
@@ -54,6 +57,20 @@ public class ClientAddressDetailsController {
 
   private static final String ACTION_FIND_ADDRESS = "find_address";
   private static final String ADDRESS_URL = "/application/client/details/address";
+
+  /** Flow metadata comes from the registration, not the submitted hidden fields. */
+  @InitBinder("addressDetails")
+  public void initAddressBinder(final WebDataBinder binder) {
+    binder.setAllowedFields(
+        "noFixedAbode",
+        "country",
+        "houseNameNumber",
+        "postcode",
+        "addressLine1",
+        "addressLine2",
+        "cityTown",
+        "county");
+  }
 
   @ModelAttribute("addressDetails")
   public ClientFormDataAddressDetails getAddressDetails() {
@@ -170,29 +187,28 @@ public class ClientAddressDetailsController {
 
     final AddressLookupFlowData<ClientFormDataAddressDetails> addressFlow =
         getOrCreateCreateClientAddressFlow(session, clientFlowFormData);
-    addressDetails.setVulnerableClient(clientFlowFormData.getBasicDetails().getVulnerableClient());
+    addressDetails.setVulnerableClient(
+        Boolean.TRUE.equals(clientFlowFormData.getBasicDetails().getVulnerableClient()));
+    addressDetails.setClientFlowFormAction(clientFlowFormData.getAction());
+    if (addressDetails.getNoFixedAbode() == null) {
+      bindingResult.rejectValue("noFixedAbode", "typeMismatch", "Enter a valid value.");
+    }
+    addressDetails.setNoFixedAbode(Boolean.TRUE.equals(addressDetails.getNoFixedAbode()));
     final boolean addressExempt =
         Boolean.TRUE.equals(addressDetails.getVulnerableClient())
             || Boolean.TRUE.equals(addressDetails.getNoFixedAbode());
+    final boolean findAddress = ACTION_FIND_ADDRESS.equals(action) && !addressExempt;
 
     if (addressExempt) {
       clearAddressFields(addressDetails);
       addressFlow.searchAgain();
-      addressFlow.setAddressDetails(addressDetails);
-      clientFlowFormData.setAddressDetails(addressDetails);
-      session.setAttribute(CREATE_CLIENT_ADDRESS_FLOW, addressFlow);
-      return "redirect:/application/client/details/equal-opportunities-monitoring";
-    }
-
-    new SpringValidatorAdapter(beanValidator).validate(addressDetails, bindingResult);
-
-    if (ACTION_FIND_ADDRESS.equals(action)) {
+    } else if (findAddress) {
       addressFlow.beginSearch(addressDetails.getPostcode(), addressDetails.getHouseNameNumber());
       addressFlow.setAddressDetails(addressDetails);
       session.setAttribute(CREATE_CLIENT_ADDRESS_FLOW, addressFlow);
       findAddressValidator.validate(addressDetails, bindingResult);
     } else {
-      if (!addressExempt && addressFlow.getSource() == AddressLookupFlowData.Source.SEARCHED) {
+      if (addressFlow.getSource() == AddressLookupFlowData.Source.SEARCHED) {
         if (addressFlow.getStep() != AddressLookupFlowData.Step.CONFIRMED_ADDRESS
             || addressFlow.getSelectedAddress() == null) {
           bindingResult.reject("address.selection.invalid", "Select an address from the results");
@@ -200,16 +216,21 @@ public class ClientAddressDetailsController {
           addressService.updateClientFormDataAddressDetails(
               addressDetails, addressFlow.getSelectedAddress());
           clientAddressDetailsValidator.validateForAddressComponent(addressDetails, bindingResult);
-          // Revalidate after restoring disabled address fields from the lookup.
-          new SpringValidatorAdapter(beanValidator).validate(addressDetails, bindingResult);
         }
       } else if (addressFlow.getSource() == AddressLookupFlowData.Source.MANUAL
           && addressFlow.getStep() == AddressLookupFlowData.Step.MANUAL_ENTRY) {
+        if ("GBR".equals(addressDetails.getCountry())) {
+          addressDetails.setPostcode(UkPostcode.normalize(addressDetails.getPostcode()));
+        }
         clientAddressDetailsValidator.validateForAddressComponent(addressDetails, bindingResult);
       } else {
         bindingResult.reject("address.selection.invalid", "Enter an address manually");
       }
     }
+
+    // Validate the canonical address, retaining binding errors on fields that are still relevant.
+    new BaselineTextValidator().validate(addressDetails, bindingResult);
+    new SpringValidatorAdapter(beanValidator).validate(addressDetails, bindingResult);
 
     if (bindingResult.hasErrors()) {
       populateDropdowns(model);
@@ -219,7 +240,7 @@ public class ClientAddressDetailsController {
       return "application/client/address-client-details";
     }
 
-    if (ACTION_FIND_ADDRESS.equals(action)) {
+    if (findAddress) {
       // Search for addresses
       final ResultsDisplay<AddressResultRowDisplay> clientAddressSearchResults;
       try {
@@ -240,10 +261,7 @@ public class ClientAddressDetailsController {
       addressFlow.setSearchResults(filteredAddressResults);
       session.setAttribute(CREATE_CLIENT_ADDRESS_FLOW, addressFlow);
     } else {
-      if (addressFlow.getSource() != AddressLookupFlowData.Source.SEARCHED) {
-        if ("GBR".equals(addressDetails.getCountry())) {
-          addressDetails.setPostcode(UkPostcode.normalize(addressDetails.getPostcode()));
-        }
+      if (!addressExempt && addressFlow.getSource() != AddressLookupFlowData.Source.SEARCHED) {
         addressFlow.setSource(AddressLookupFlowData.Source.MANUAL);
       }
       addressFlow.setAddressDetails(addressDetails);
@@ -252,7 +270,7 @@ public class ClientAddressDetailsController {
       session.setAttribute(CREATE_CLIENT_ADDRESS_FLOW, addressFlow);
     }
 
-    return ACTION_FIND_ADDRESS.equals(action)
+    return findAddress
         ? "redirect:/application/client/details/address/search"
         : "redirect:/application/client/details/equal-opportunities-monitoring";
   }

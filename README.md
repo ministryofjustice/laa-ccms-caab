@@ -120,8 +120,12 @@ summary POSTs, is covered by the summary controller and journey regression tests
 on the live lookup API returning invalid data.
 
 Choosing **No fixed abode**, or continuing for a vulnerable client, clears unused address fields
-before length validation for both **Next** and **Find address**. An overlong manual-entry value
-must not leave an error on a field that the exempt address component no longer displays.
+before baseline text and Jakarta validation for both **Next** and **Find address**. Discarded
+manual-entry values must not leave errors on fields that the exempt component no longer displays.
+Binding errors on retained input still prevent saving, leaving any previously saved address unchanged.
+Flow action and vulnerability metadata are restored from the registration rather than bound from
+hidden fields. Lookup submissions validate the restored selected address, not discarded posted fields.
+The same text-validation baseline also checks the committed address before final submission.
 
 With GOV.UK JavaScript initialized, activate each address error-summary link using the keyboard.
 Check that `document.activeElement.id` is `confirmed-address-errors`, the selected-address heading
