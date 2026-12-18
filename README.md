@@ -93,6 +93,12 @@ uncommitted replacement. Final submission revalidates the saved address; a missi
 address returns the user to the address page with a review message, preserving any current
 candidate. Select **Next** successfully before submitting again.
 
+In edit-client address lookup, revisiting or submitting an old results page redirects to address
+details when the flow or usable results are missing. Recovery preserves the current draft, pending
+selection and search terms without repeating the address lookup. The address-details page applies
+any pending selection to the draft; the committed client address remains unchanged until confirmation.
+This applies to both application and amendment journeys, including non-root context paths.
+
 Run the focused regression checks:
 
 ```shell
