@@ -7,6 +7,7 @@ import static uk.gov.laa.ccms.caab.constants.SessionConstants.EDIT_CLIENT_ADDRES
 import jakarta.servlet.http.HttpSession;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.lang.Nullable;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.validation.BindingResult;
@@ -47,18 +48,25 @@ public class EditClientAddressDetailsSearchController {
    * Handles the GET request for edit client address search page.
    *
    * @param caseContext The context for the application (e.g. application or amendments).
-   * @param addressFlow the address lookup flow data.
+   * @param addressFlow the address lookup flow data, if present.
    * @param addressSearch The address search model containing the uprn.
    * @param model The model for the view.
-   * @return The view name for the client basic details page
+   * @return The results view, or a redirect to address details when results are unavailable.
    */
   @GetMapping("/{caseContext}/sections/client/details/address/search")
   public String clientDetailsAddressSearch(
       @PathVariable("caseContext") final CaseContext caseContext,
-      @SessionAttribute(EDIT_CLIENT_ADDRESS_FLOW)
+      @SessionAttribute(name = EDIT_CLIENT_ADDRESS_FLOW, required = false) @Nullable
           final AddressLookupFlowData<ClientFormDataAddressDetails> addressFlow,
       @ModelAttribute("addressSearch") final AddressSearchFormData addressSearch,
       final Model model) {
+
+    if (addressFlow == null
+        || addressFlow.getSearchResults() == null
+        || addressFlow.getSearchResults().getContent() == null
+        || addressFlow.getSearchResults().getContent().isEmpty()) {
+      return "redirect:/%s/sections/client/details/address".formatted(caseContext.getPathValue());
+    }
 
     model.addAttribute(ADDRESS_SEARCH_RESULTS, addressFlow.getSearchResults());
 
@@ -69,24 +77,31 @@ public class EditClientAddressDetailsSearchController {
    * Handles the client address results submission.
    *
    * @param caseContext The context for the application (e.g. application or amendments).
-   * @param addressFlow the address lookup flow data.
+   * @param addressFlow the address lookup flow data, if present.
    * @param clientFlowFormData The data for create client flow.
    * @param addressSearch The address search model containing the uprn.
    * @param model The model for the view.
    * @param bindingResult Validation result.
    * @param session The session data for the endpoint.
-   * @return A redirect string to the agreement page.
+   * @return The results view on validation failure, or a redirect to address details.
    */
   @PostMapping("/{caseContext}/sections/client/details/address/search")
   public String clientDetailsAddressSearch(
       @PathVariable("caseContext") final CaseContext caseContext,
-      @SessionAttribute(EDIT_CLIENT_ADDRESS_FLOW)
+      @SessionAttribute(name = EDIT_CLIENT_ADDRESS_FLOW, required = false) @Nullable
           final AddressLookupFlowData<ClientFormDataAddressDetails> addressFlow,
       @SessionAttribute(CLIENT_FLOW_FORM_DATA) final ClientFlowFormData clientFlowFormData,
       @ModelAttribute("addressSearch") final AddressSearchFormData addressSearch,
       final Model model,
       final BindingResult bindingResult,
       final HttpSession session) {
+
+    if (addressFlow == null
+        || addressFlow.getSearchResults() == null
+        || addressFlow.getSearchResults().getContent() == null
+        || addressFlow.getSearchResults().getContent().isEmpty()) {
+      return "redirect:/%s/sections/client/details/address".formatted(caseContext.getPathValue());
+    }
 
     // validate if an address is selected
     addressSearchValidator.validateSelection(
