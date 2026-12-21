@@ -21,7 +21,9 @@
             </div>
             <th:block th:with="errorSummaryTargets=${componentEnabled == true
                 and addressDetails.vulnerableClient != true
-                and addressFlow != null and addressFlow.step.name() == 'CONFIRMED_ADDRESS'}
+                and addressFlow != null
+                and (addressFlow.step.name() == 'CONFIRMED_ADDRESS'
+                    or addressFlow.step.name() == 'EXISTING_ADDRESS')}
                 ? ${({'houseNameNumber': 'confirmed-address-errors',
                     'addressLine1': 'confirmed-address-errors',
                     'addressLine2': 'confirmed-address-errors',

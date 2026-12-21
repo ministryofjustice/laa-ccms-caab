@@ -161,10 +161,13 @@ public class AddressLookupFlowData<T> {
     revision++;
   }
 
-  public void showExistingAddress() {
+  /** Shows a saved address read-only, keeping how it was captured when that is known. */
+  public void showExistingAddress(final T savedAddressDetails) {
+    addressDetails = savedAddressDetails;
     searchResults = null;
-    selectedAddress = null;
-    source = Source.EXISTING;
+    if (source == Source.UNKNOWN) {
+      source = Source.EXISTING;
+    }
     step = Step.EXISTING_ADDRESS;
     revision++;
   }
