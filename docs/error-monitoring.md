@@ -44,5 +44,5 @@ silencing them in code.
 
 ### Trying it locally
 
-Set `SENTRY_DSN` to the project's DSN and run the application. Events are tagged `local`; resolve
-them in Sentry afterwards.
+Set `SENTRY_DSN` to the project's DSN and run the application. Events arrive with the environment
+`local` (unless `SENTRY_ENVIRONMENT` is set); resolve them in Sentry afterwards.
