@@ -322,7 +322,12 @@ public class ClientAddressDetailsControllerTest {
         "A".repeat(length),
         new BeanWrapperImpl(addressFlow.getAddressDetails()).getPropertyValue(field));
     assertSame(selectedAddress, addressFlow.getSelectedAddress());
-    assertEquals(AddressLookupFlowData.Step.CONFIRMED_ADDRESS, addressFlow.getStep());
+    assertEquals(
+        valid
+            ? AddressLookupFlowData.Step.EXISTING_ADDRESS
+            : AddressLookupFlowData.Step.CONFIRMED_ADDRESS,
+        addressFlow.getStep());
+    assertEquals(AddressLookupFlowData.Source.SEARCHED, addressFlow.getSource());
     verify(clientAddressDetailsValidator).validateForAddressComponent(any(), any());
     verifyNoInteractions(findAddressValidator);
   }

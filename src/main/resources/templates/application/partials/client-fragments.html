@@ -488,9 +488,11 @@
         </fieldset>
       </div>
       <th:block th:if="${componentEnabled}">
-        <th:block th:if="${addressFlow.step.name() == 'CONFIRMED_ADDRESS'}">
+        <th:block th:if="${addressFlow.step.name() == 'CONFIRMED_ADDRESS'
+            or addressFlow.step.name() == 'EXISTING_ADDRESS'}">
           <div th:replace="~{application/partials/address-fragments :: savedAddress(
-              #{address.component.selected.title},
+              ${addressFlow.step.name() == 'CONFIRMED_ADDRESS'}
+                  ? #{address.component.selected.title} : #{address.component.existing.title},
               ${addressDetails}, ${countries}, ${changeAddressUrl}, ${manualEntryUrl})}"></div>
         </th:block>
         <th:block th:if="${addressFlow.step.name() == 'MANUAL_ENTRY'}">
