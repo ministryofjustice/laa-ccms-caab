@@ -273,6 +273,11 @@ class OutcomeSummaryControllerTest {
         .containsOnlyOnce("ccms-phase-banner-active")
         .containsOnlyOnce(">case<")
         .containsPattern("<link(?=[^>]*href=\"/ccms/ccms.css\")(?=[^>]*media=\"screen\")[^>]*>")
+        .containsSubsequence(
+            "data-module=\"moj-header\"",
+            "window.GOVUKFrontend.initAll()",
+            "src=\"/assets/moj/all.bundle.js\"",
+            "window.MOJFrontend.initAll()")
         .doesNotContain(
             "Request Case Discharge", "Discharge details", "<form", "nextOutcomeSummary", "??");
     assertThat(html.split("href=\"" + SUMMARY + "\\?mode=RETURN\"", -1)).hasSize(3);

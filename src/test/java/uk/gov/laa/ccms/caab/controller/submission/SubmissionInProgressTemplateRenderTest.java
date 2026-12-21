@@ -75,6 +75,20 @@ class SubmissionInProgressTemplateRenderTest {
     assertThat(html).contains("role=\"main\" data-submission-in-progress");
   }
 
+  @Test
+  void loadsAndInitialisesMojFrontendForTheSharedHeader() {
+    final String html =
+        render(Map.of("caseContext", CaseContext.APPLICATION, "submissionType", "client-create"));
+
+    assertThat(html)
+        .containsSubsequence(
+            "data-module=\"moj-header\"",
+            "window.GOVUKFrontend.initAll()",
+            "<script src=\"/assets/moj/all.bundle.js\" nonce=\"test-nonce\"></script>",
+            "<script nonce=\"test-nonce\">",
+            "window.MOJFrontend.initAll()");
+  }
+
   private String render(final Map<String, Object> model) {
     final MockServletContext servletContext = new MockServletContext();
     final JakartaServletWebApplication application =

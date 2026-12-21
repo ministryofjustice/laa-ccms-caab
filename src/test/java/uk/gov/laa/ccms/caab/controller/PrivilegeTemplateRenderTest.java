@@ -221,6 +221,47 @@ class PrivilegeTemplateRenderTest {
   }
 
   @Test
+  void headerShowsAccountDetailsBesideSignOutAndServiceNameBeforeNavigation() {
+    final String html = renderHome("YCA", "NOT");
+
+    assertThat(html)
+        .contains(
+            ">Legal Aid Agency</a>",
+            "aria-label=\"Service information\"",
+            "aria-label=\"Menu\"",
+            ">Menu</button>",
+            ">Cases and applications</strong>",
+            ">Actions and notifications</a>",
+            ">Help</a>")
+        .containsPattern(
+            "(?s)<nav [^>]*aria-label=\"Account navigation\"[^>]*>.*?"
+                + "Logged in as:.*?>user</span>.*?On behalf of:.*?>Test Provider</span>.*?"
+                + "href=\"/logout\">Sign out</a>\\s*</li>\\s*</ul>\\s*</nav>")
+        .containsPattern(
+            "(?s)class=\"govuk-service-navigation__service-name\">\\s*"
+                + "<a [^>]*href=\"/home\"\\s+aria-current=\"page\">"
+                + "Client and Cost Management System</a>\\s*</span>\\s*<nav")
+        .doesNotContainPattern("(?s)<a\\b[^>]*>\\s*Home\\s*</a>")
+        .doesNotContain("switch-provider-link", "class=\"govuk-phase-banner");
+  }
+
+  @Test
+  void accountNavigationPreservesTheProviderSwitchLinkForUsersWithMultipleFirms() {
+    final var provider = new BaseProvider().name("Test Provider");
+    final var user =
+        new UserDetail()
+            .functions(List.of("YCA"))
+            .provider(provider)
+            .firms(List.of(provider, new BaseProvider().name("Other Provider")));
+
+    assertThat(renderHome(Map.of("user", user), "YCA"))
+        .containsOnlyOnce("id=\"switch-provider-link\"")
+        .containsPattern(
+            "(?s)<nav [^>]*aria-label=\"Account navigation\"[^>]*>.*?"
+                + "id=\"switch-provider-link\"[^>]*href=\"/provider-switch\">Test Provider</a>");
+  }
+
+  @Test
   @DisplayName("A refused action shows the not-authorised error on the returned-to page")
   void showsNotAuthorisedError() {
     assertThat(renderHome(Map.of("notAuthorised", true), "YCA"))

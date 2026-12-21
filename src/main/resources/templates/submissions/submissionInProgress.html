@@ -54,6 +54,12 @@
           window.GOVUKFrontend.initAll();
       }
   </script>
+  <script th:src="@{/assets/moj/all.bundle.js}" th:nonce="${cspNonce}"></script>
+  <script th:nonce="${cspNonce}">
+      if (window.MOJFrontend) {
+          window.MOJFrontend.initAll();
+      }
+  </script>
   <script th:nonce="${cspNonce}">
       // Polls without reloading, so assistive technology is not interrupted until the result is ready.
       // The error page is served as 200, so anything other than this page is shown by reloading.

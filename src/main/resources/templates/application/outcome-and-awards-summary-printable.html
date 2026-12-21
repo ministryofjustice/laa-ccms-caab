@@ -13,12 +13,10 @@
     @media print {
       .moj-header,
       .govuk-service-navigation,
-      .govuk-phase-banner .govuk-grid-row > :last-child,
       .outcome-print-navigation,
       .govuk-footer__crown,
       .govuk-footer__meta-item--grow { display: none; }
       .govuk-phase-banner { display: block; }
-      .govuk-phase-banner .govuk-grid-column-one-half { width: 100%; }
       .govuk-footer { display: block; }
       .govuk-footer__copyright-logo {
         background: none;
@@ -54,6 +52,14 @@
   if (window.GOVUKFrontend) {
     window.GOVUKFrontend.initAll();
   }
+</script>
+<script th:src="@{/assets/moj/all.bundle.js}" th:nonce="${cspNonce}"></script>
+<script th:nonce="${cspNonce}">
+  if (window.MOJFrontend) {
+    window.MOJFrontend.initAll();
+  }
+</script>
+<script th:nonce="${cspNonce}">
   document.querySelectorAll('[data-print-outcome]').forEach(button => {
     button.addEventListener('click', () => window.print());
     button.hidden = false;
