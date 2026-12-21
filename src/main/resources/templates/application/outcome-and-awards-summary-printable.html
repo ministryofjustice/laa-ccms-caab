@@ -52,6 +52,14 @@
   if (window.GOVUKFrontend) {
     window.GOVUKFrontend.initAll();
   }
+</script>
+<script th:src="@{/assets/moj/all.bundle.js}" th:nonce="${cspNonce}"></script>
+<script th:nonce="${cspNonce}">
+  if (window.MOJFrontend) {
+    window.MOJFrontend.initAll();
+  }
+</script>
+<script th:nonce="${cspNonce}">
   document.querySelectorAll('[data-print-outcome]').forEach(button => {
     button.addEventListener('click', () => window.print());
     button.hidden = false;
