@@ -254,6 +254,7 @@ GET /case/outcome-and-awards/{awardPath:cost-award|financial-award|land|asset}/{
 GET /case/outcome-and-awards/{awardPath:cost-award|financial-award|land|asset}/{awardId}/liable-parties/organisation/create => VC+PO|VC+POD
 GET /case/outcome-and-awards/{awardPath:cost-award|financial-award|land|asset}/{awardId}/liable-parties/organisation/search => VC+PO|VC+POD
 GET /case/outcome-and-awards/{awardPath:cost-award|financial-award|land|asset}/{awardId}/liable-parties/organisation/search/results => VC+PO|VC+POD
+GET /case/outcome-and-awards/{awardPath:cost-award|financial-award|land|asset}/{awardId}/liable-parties/organisation/{opponentId}/edit => VC+PO|VC+POD
 GET /case/outcome-and-awards/{awardPath:cost-award|financial-award|land|asset}/{awardId}/liable-parties/organisation/{partyId}/select => VC+PO|VC+POD
 GET /case/outcome-and-awards/{awardPath:cost-award|financial-award|land|asset}/{awardId}/liable-parties/{partyId}/remove => VC+PO|VC+POD
 GET /case/outcome-and-awards/{awardPath:cost-award|financial-award}/{awardId}/recovery => VC+PO|VC+POD
@@ -464,6 +465,8 @@ POST /case/outcome-and-awards/{awardPath:cost-award|financial-award|land|asset}/
 POST /case/outcome-and-awards/{awardPath:cost-award|financial-award|land|asset}/{awardId}/liable-parties/organisation/create => VC+PO|VC+POD
 POST /case/outcome-and-awards/{awardPath:cost-award|financial-award|land|asset}/{awardId}/liable-parties/organisation/search => VC+PO|VC+POD
 POST /case/outcome-and-awards/{awardPath:cost-award|financial-award|land|asset}/{awardId}/liable-parties/organisation/select => VC+PO|VC+POD
+POST /case/outcome-and-awards/{awardPath:cost-award|financial-award|land|asset}/{awardId}/liable-parties/organisation/{opponentId}/edit => VC+PO|VC+POD
+POST /case/outcome-and-awards/{awardPath:cost-award|financial-award|land|asset}/{awardId}/liable-parties/organisation/{opponentId}/edit/relationships => VC+PO|VC+POD
 POST /case/outcome-and-awards/{awardPath:cost-award|financial-award|land|asset}/{awardId}/liable-parties/{partyId}/remove => VC+PO|VC+POD
 POST /case/outcome-and-awards/{awardPath:cost-award|financial-award}/{awardId}/recovery => VC+PO|VC+POD
 POST /case/outcome-and-awards/{awardPath:land|asset}/{awardId}/time-related-recovery => VC+PO|VC+POD
