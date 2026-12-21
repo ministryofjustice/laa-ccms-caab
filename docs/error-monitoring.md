@@ -23,8 +23,8 @@ applies the production log rules to every event before it leaves the application
 | Exception types and stack traces | Exception messages (kept as `HTTP <status>` for a failed API call) |
 | Log message templates that have arguments | Log message arguments, and messages with no arguments |
 | Request method | URL, query string, headers, cookies, body, transaction name |
-| `request_id` tag, to find the matching log lines | User, IP address, session, breadcrumbs, extras, other tags and contexts |
-| Environment, release, server name | |
+| `request_id` tag, to find the matching log lines | User, IP address, session, breadcrumbs, extras, every other tag and context |
+| Environment, release, server name, and the `app`, `os`, `runtime` and `trace` contexts (application, JVM and OS versions, trace id) | |
 
 `send-default-pii` is `false`, and the Sentry project has server-side data scrubbing on and IP
 storage off as a second safety net. This is recorded in CAAB's DPIA: sending more, or turning on
