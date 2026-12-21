@@ -114,27 +114,6 @@
     </div>
   </th:block>
 
-  <th:block th:fragment="confirmation(selectedAddress, confirmAction, changeUrl, searchAgainUrl, manualEntryUrl)">
-    <h1 class="govuk-heading-l" th:text="#{address.component.confirm.title}"></h1>
-    <div class="govuk-inset-text" th:text="${selectedAddress.fullAddress}"></div>
-    <form th:action="@{${confirmAction}}" method="post">
-      <button type="submit"
-              name="action"
-              value="confirm_address"
-              class="govuk-button"
-              data-module="govuk-button"
-              th:text="#{address.component.useAddress}"></button>
-    </form>
-    <ul class="govuk-list">
-      <li><a class="govuk-link" th:href="@{${changeUrl}}"
-             th:text="#{address.component.useDifferentAddress}"></a></li>
-      <li><a class="govuk-link" th:href="@{${searchAgainUrl}}"
-             th:text="#{address.component.searchAgain}"></a></li>
-      <li><a class="govuk-link" th:href="@{${manualEntryUrl}}"
-             th:text="#{address.component.enterManual}"></a></li>
-    </ul>
-  </th:block>
-
   <th:block th:fragment="manualEntry(countries, searchUrl)">
     <h2 class="govuk-heading-m" th:text="#{address.component.manual.title}"></h2>
     <p class="govuk-body">
@@ -238,54 +217,6 @@
                 th:text="${country.description}"></option>
       </select>
     </div>
-  </th:block>
-
-  <th:block th:fragment="existingAddress(addressDetails, countryName, changeUrl)">
-    <h2 class="govuk-heading-m" th:text="#{address.component.existing.title}"></h2>
-    <dl class="govuk-summary-list">
-      <div class="govuk-summary-list__row"
-           th:if="${addressDetails.careOf != null and !addressDetails.careOf.isEmpty()}">
-        <dt class="govuk-summary-list__key" th:text="#{address.careOf}"></dt>
-        <dd class="govuk-summary-list__value" th:text="${addressDetails.careOf}"></dd>
-      </div>
-      <div class="govuk-summary-list__row"
-           th:if="${addressDetails.houseNameNumber != null and !addressDetails.houseNameNumber.isEmpty()}">
-        <dt class="govuk-summary-list__key" th:text="#{address.house}"></dt>
-        <dd class="govuk-summary-list__value" th:text="${addressDetails.houseNameNumber}"></dd>
-      </div>
-      <div class="govuk-summary-list__row"
-           th:if="${addressDetails.addressLine1 != null and !addressDetails.addressLine1.isEmpty()}">
-        <dt class="govuk-summary-list__key" th:text="#{address.address1}"></dt>
-        <dd class="govuk-summary-list__value" th:text="${addressDetails.addressLine1}"></dd>
-      </div>
-      <div class="govuk-summary-list__row"
-           th:if="${addressDetails.addressLine2 != null and !addressDetails.addressLine2.isEmpty()}">
-        <dt class="govuk-summary-list__key" th:text="#{address.address2}"></dt>
-        <dd class="govuk-summary-list__value" th:text="${addressDetails.addressLine2}"></dd>
-      </div>
-      <div class="govuk-summary-list__row"
-           th:if="${addressDetails.cityTown != null and !addressDetails.cityTown.isEmpty()}">
-        <dt class="govuk-summary-list__key" th:text="#{address.city}"></dt>
-        <dd class="govuk-summary-list__value" th:text="${addressDetails.cityTown}"></dd>
-      </div>
-      <div class="govuk-summary-list__row"
-           th:if="${addressDetails.county != null and !addressDetails.county.isEmpty()}">
-        <dt class="govuk-summary-list__key" th:text="#{address.county}"></dt>
-        <dd class="govuk-summary-list__value" th:text="${addressDetails.county}"></dd>
-      </div>
-      <div class="govuk-summary-list__row"
-           th:if="${addressDetails.postcode != null and !addressDetails.postcode.isEmpty()}">
-        <dt class="govuk-summary-list__key" th:text="#{address.postcode}"></dt>
-        <dd class="govuk-summary-list__value" th:text="${addressDetails.postcode}"></dd>
-      </div>
-      <div class="govuk-summary-list__row"
-           th:if="${countryName != null and !countryName.isEmpty()}">
-        <dt class="govuk-summary-list__key" th:text="#{address.country}"></dt>
-        <dd class="govuk-summary-list__value" th:text="${countryName}"></dd>
-      </div>
-    </dl>
-    <div th:replace="~{application/partials/address-fragments :: addressActions(
-        ${changeUrl}, ${manualEntryUrl})}"></div>
   </th:block>
 
 </th:block>

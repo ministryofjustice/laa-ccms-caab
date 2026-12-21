@@ -303,21 +303,13 @@ class AddressFragmentsRenderTest {
   }
 
   @Test
-  void noResultsAndConfirmationUseProvidedNavigationAndEscapeAddressText() throws Exception {
+  void noResultsUsesProvidedNavigation() throws Exception {
     mockMvc
         .perform(get("/test/address-fragments/no-results"))
         .andExpect(status().isOk())
         .andExpect(content().string(containsString("No addresses matched your search.")))
         .andExpect(content().string(containsString("href=\"/test/search\"")))
         .andExpect(content().string(containsString("href=\"/test/manual\"")));
-
-    mockMvc
-        .perform(get("/test/address-fragments/confirmation"))
-        .andExpect(status().isOk())
-        .andExpect(content().string(containsString("&lt;img src=x onerror=alert(1)&gt;")))
-        .andExpect(content().string(not(containsString("<img src=x"))))
-        .andExpect(content().string(containsString("action=\"/test/confirm\"")))
-        .andExpect(content().string(containsString("href=\"/test/change\"")));
   }
 
   @Test
@@ -325,9 +317,9 @@ class AddressFragmentsRenderTest {
     mockMvc
         .perform(get("/test/address-fragments/existing"))
         .andExpect(status().isOk())
-        .andExpect(content().string(containsString("12A")))
-        .andExpect(content().string(containsString("Office")))
-        .andExpect(content().string(containsString("United Kingdom")))
+        .andExpect(content().string(containsString("<span>12A</span>")))
+        .andExpect(content().string(containsString("<span>&lt;b&gt;12 Example Street</span>")))
+        .andExpect(content().string(containsString("<span>United Kingdom</span>")))
         .andExpect(content().string(containsString("href=\"/test/change\"")))
         .andExpect(content().string(containsString("Change address")))
         .andExpect(content().string(not(containsString("Enter address manually"))))
@@ -611,8 +603,7 @@ class AddressFragmentsRenderTest {
   @ParameterizedTest
   @ValueSource(strings = {"", "/civil", "/custom-context"})
   void sharedAddressNavigationIncludesTheContextPath(final String contextPath) throws Exception {
-    for (final String view :
-        List.of("search", "results", "no-results", "confirmation", "existing", "manual")) {
+    for (final String view : List.of("search", "results", "no-results", "existing", "manual")) {
       final String html =
           mockMvc
               .perform(
@@ -624,13 +615,10 @@ class AddressFragmentsRenderTest {
       if (!List.of("existing", "manual").contains(view)) {
         assertThat(html, containsString("href=\"" + contextPath + "/test/manual\""));
       }
-      if ("confirmation".equals(view)) {
-        assertThat(html, containsString("action=\"" + contextPath + "/test/confirm\""));
-      }
-      if (List.of("results", "no-results", "confirmation", "manual").contains(view)) {
+      if (List.of("results", "no-results", "manual").contains(view)) {
         assertThat(html, containsString("href=\"" + contextPath + "/test/search\""));
       }
-      if (List.of("confirmation", "existing").contains(view)) {
+      if ("existing".equals(view)) {
         assertThat(html, containsString("href=\"" + contextPath + "/test/change\""));
       }
     }
@@ -750,8 +738,8 @@ class AddressFragmentsRenderTest {
       final AddressFormData addressDetails = new AddressFormData();
       if ("existing".equals(view)) {
         addressDetails.setHouseNameNumber("12A");
-        addressDetails.setCareOf("Office");
-        addressDetails.setAddressLine1("12 Example Street");
+        addressDetails.setAddressLine1("<b>12 Example Street");
+        addressDetails.setCountry("GBR");
       }
       final AddressResultRowDisplay firstResult = new AddressResultRowDisplay();
       firstResult.setUprn("1001");
