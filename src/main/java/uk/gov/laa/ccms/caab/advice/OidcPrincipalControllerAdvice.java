@@ -1,5 +1,7 @@
 package uk.gov.laa.ccms.caab.advice;
 
+import static uk.gov.laa.ccms.caab.constants.SessionConstants.USER_DETAILS;
+
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
 import java.util.Objects;
@@ -10,13 +12,17 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.core.oidc.user.OidcUser;
 import org.springframework.ui.Model;
+import org.springframework.web.bind.WebDataBinder;
 import org.springframework.web.bind.annotation.ControllerAdvice;
+import org.springframework.web.bind.annotation.InitBinder;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.method.HandlerMethod;
 import org.springframework.web.servlet.HandlerMapping;
+import org.springframework.web.util.WebUtils;
 import uk.gov.laa.ccms.caab.controller.HomeController;
 import uk.gov.laa.ccms.caab.exception.CaabApplicationException;
 import uk.gov.laa.ccms.caab.security.ProviderContext;
+import uk.gov.laa.ccms.caab.security.ProviderSessionGeneration;
 import uk.gov.laa.ccms.caab.security.SecurityEventLogger;
 import uk.gov.laa.ccms.caab.security.UserFunctionAuthorities;
 import uk.gov.laa.ccms.caab.service.UserService;
@@ -36,6 +42,12 @@ public class OidcPrincipalControllerAdvice {
 
   private final SecurityEventLogger securityEventLogger;
 
+  /** Prevent request parameters from mutating the session-backed user model attribute. */
+  @InitBinder(USER_DETAILS)
+  void disallowUserDetailsBinding(WebDataBinder binder) {
+    binder.setAllowedFields("__request_binding_disabled__");
+  }
+
   /**
    * Adds the OIDC authenticated principal and user details to the model.
    *
@@ -46,54 +58,64 @@ public class OidcPrincipalControllerAdvice {
   @ModelAttribute
   public void addOidcPrincipalToModel(
       Authentication authentication, Model model, HttpSession session, HttpServletRequest request) {
-
     if (authentication != null
         && authentication.getPrincipal() instanceof OidcUser oidcUser
         && !requestIsForController(
             request, uk.gov.laa.ccms.caab.controller.CspReportController.class)) {
-
-      String loginId = authentication.getName();
-
-      UserDetail user = new UserDetail();
-      user.setLoginId(loginId);
-      UserDetail previous = (UserDetail) session.getAttribute("user");
-
-      // When the home page is requested, user details must be retrieved from the database to
-      // ensure the correct provider is displayed, as it can be updated outside the control of
-      // this service (via legacy PUI or EBS). See https://dsdmoj.atlassian.net/browse/CCMSPUI-949.
-      if (session.getAttribute("user") != null
-          && !requestIsForController(request, HomeController.class)) {
-        user = (UserDetail) session.getAttribute("user");
-
-        if (!user.getLoginId().equals(loginId)) {
-          final Integer userId = user.getUserId();
-          user = loadUser(() -> userService.getUser(userId).block(), loginId);
-        }
-
-      } else {
-        user = loadUser(() -> userService.getUserByLoginId(loginId).block(), loginId);
-        if (previous != null && user != null) {
-          UserFunctionAuthorities.replace(authentication, previous, user, session);
-          securityEventLogger.privilegesReloaded(previous.getFunctions(), user.getFunctions());
-          // Switched elsewhere (legacy PUI or EBS): nothing open under the old provider carries
-          // over.
-          if (!Objects.equals(providerId(previous), providerId(user))) {
-            ApplicationEditorState.clearOpenApplication(session);
-          }
-        }
+      synchronized (WebUtils.getSessionMutex(session)) {
+        addOidcPrincipalToModelLocked(authentication, oidcUser, model, session, request);
       }
-
-      if (user == null) {
-        endLogin(session);
-        throw new CaabApplicationException("Unable to retrieve user details for " + loginId);
-      }
-
-      model.addAttribute("user", user);
-      model.addAttribute("userAttributes", oidcUser.getClaims());
-
-      session.setAttribute("user", user);
-      ProviderContext.setFromUser(user);
     }
+  }
+
+  private void addOidcPrincipalToModelLocked(
+      Authentication authentication,
+      OidcUser oidcUser,
+      Model model,
+      HttpSession session,
+      HttpServletRequest request) {
+    String loginId = authentication.getName();
+
+    UserDetail user = new UserDetail();
+    user.setLoginId(loginId);
+    UserDetail previous = (UserDetail) session.getAttribute("user");
+
+    // When the home page is requested, user details must be retrieved from the database to
+    // ensure the correct provider is displayed, as it can be updated outside the control of
+    // this service (via legacy PUI or EBS). See https://dsdmoj.atlassian.net/browse/CCMSPUI-949.
+    if (session.getAttribute("user") != null
+        && !requestIsForController(request, HomeController.class)) {
+      user = (UserDetail) session.getAttribute("user");
+
+      if (!user.getLoginId().equals(loginId)) {
+        final Integer userId = user.getUserId();
+        user = loadUser(() -> userService.getUser(userId).block(), loginId);
+      }
+
+    } else {
+      user = loadUser(() -> userService.getUserByLoginId(loginId).block(), loginId);
+      if (previous != null && user != null) {
+        UserFunctionAuthorities.replace(authentication, previous, user, session);
+        securityEventLogger.privilegesReloaded(previous.getFunctions(), user.getFunctions());
+        // Switched elsewhere (legacy PUI or EBS): nothing open under the old provider carries
+        // over.
+        if (!Objects.equals(providerId(previous), providerId(user))) {
+          ProviderSessionGeneration.advance(request, session);
+          ApplicationEditorState.clearOnProviderChange(session);
+        }
+      }
+    }
+
+    if (user == null) {
+      endLogin(session);
+      throw new CaabApplicationException("Unable to retrieve user details for " + loginId);
+    }
+
+    model.addAttribute("user", user);
+    model.addAttribute("userAttributes", oidcUser.getClaims());
+
+    session.setAttribute("user", user);
+    ProviderContext.setFromUser(user);
   }
 
   private static Integer providerId(UserDetail user) {

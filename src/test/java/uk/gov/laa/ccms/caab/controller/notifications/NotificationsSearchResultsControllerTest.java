@@ -2,8 +2,12 @@ package uk.gov.laa.ccms.caab.controller.notifications;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
@@ -21,10 +25,13 @@ import static uk.gov.laa.ccms.caab.constants.NotificationConstants.SORT_FIELD;
 import static uk.gov.laa.ccms.caab.constants.SessionConstants.ACTIVE_CASE;
 import static uk.gov.laa.ccms.caab.constants.SessionConstants.NOTIFICATIONS_SEARCH_RESULTS;
 import static uk.gov.laa.ccms.caab.constants.SessionConstants.NOTIFICATION_SEARCH_CRITERIA;
+import static uk.gov.laa.ccms.caab.constants.SessionConstants.USER_DETAILS;
 
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -34,17 +41,21 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.beans.MutablePropertyValues;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.web.WebAppConfiguration;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.web.bind.WebDataBinder;
 import org.springframework.web.context.WebApplicationContext;
+import org.springframework.web.util.WebUtils;
 import reactor.core.publisher.Mono;
 import uk.gov.laa.ccms.caab.advice.NotificationsActiveCaseModelAdvice;
 import uk.gov.laa.ccms.caab.bean.ActiveCase;
 import uk.gov.laa.ccms.caab.bean.NotificationSearchCriteria;
 import uk.gov.laa.ccms.caab.exception.CaabApplicationException;
+import uk.gov.laa.ccms.caab.security.ProviderContextFilter;
 import uk.gov.laa.ccms.caab.service.NotificationService;
+import uk.gov.laa.ccms.caab.util.ApplicationEditorState;
 import uk.gov.laa.ccms.data.model.BaseProvider;
 import uk.gov.laa.ccms.data.model.NotificationInfo;
 import uk.gov.laa.ccms.data.model.Notifications;
@@ -64,7 +75,10 @@ class NotificationsSearchResultsControllerTest {
 
   @BeforeEach
   void setUp() {
-    mockMvc = standaloneSetup(notificationsSearchResultsController).build();
+    mockMvc =
+        standaloneSetup(notificationsSearchResultsController)
+            .addFilters(new ProviderContextFilter())
+            .build();
   }
 
   @Test
@@ -244,6 +258,79 @@ class NotificationsSearchResultsControllerTest {
   }
 
   @Test
+  void anOverlappingNotificationGetCannotRestoreThePreviousProviderUser() throws Exception {
+    UserDetail providerA =
+        new UserDetail()
+            .loginId("testLoginId")
+            .provider(new BaseProvider().id(1))
+            .userType("testUserType");
+    UserDetail providerB =
+        new UserDetail()
+            .loginId("testLoginId")
+            .provider(new BaseProvider().id(2))
+            .userType("testUserType");
+    MockHttpSession session = new MockHttpSession();
+    session.setAttribute(USER_DETAILS, providerA);
+    session.setAttribute(NOTIFICATION_SEARCH_CRITERIA, buildNotificationSearchCriteria());
+    session.setAttribute(NOTIFICATIONS_SEARCH_RESULTS, getNotificationsMock());
+    CountDownLatch searchStarted = new CountDownLatch(1);
+    CountDownLatch releaseSearch = new CountDownLatch(1);
+    CountDownLatch providerSwitchAttempted = new CountDownLatch(1);
+    CountDownLatch providerSwitchFinished = new CountDownLatch(1);
+    AtomicReference<Throwable> requestFailure = new AtomicReference<>();
+    when(notificationService.getNotifications(any(), anyInt(), any(), any()))
+        .thenAnswer(
+            invocation -> {
+              searchStarted.countDown();
+              assertTrue(releaseSearch.await(5, TimeUnit.SECONDS));
+              return Mono.just(getNotificationsMock());
+            });
+
+    Thread request =
+        new Thread(
+            () -> {
+              try {
+                mockMvc
+                    .perform(
+                        get("/notifications/search-results")
+                            .session(session)
+                            .queryParam("page", "0")
+                            .queryParam("size", "10")
+                            .queryParam("pageSort", "dateAssigned,asc"))
+                    .andReturn();
+              } catch (Throwable e) {
+                requestFailure.set(e);
+              }
+            });
+    Thread providerSwitch =
+        new Thread(
+            () -> {
+              providerSwitchAttempted.countDown();
+              synchronized (WebUtils.getSessionMutex(session)) {
+                ApplicationEditorState.clearOnProviderChange(session);
+                session.setAttribute(USER_DETAILS, providerB);
+                providerSwitchFinished.countDown();
+              }
+            });
+
+    request.start();
+    assertTrue(searchStarted.await(5, TimeUnit.SECONDS));
+    providerSwitch.start();
+    assertTrue(providerSwitchAttempted.await(5, TimeUnit.SECONDS));
+    assertFalse(providerSwitchFinished.await(100, TimeUnit.MILLISECONDS));
+    releaseSearch.countDown();
+    request.join(5_000);
+    providerSwitch.join(5_000);
+
+    assertFalse(request.isAlive());
+    assertFalse(providerSwitch.isAlive());
+    assertNull(requestFailure.get());
+    assertSame(providerB, session.getAttribute(USER_DETAILS));
+    assertNull(session.getAttribute(NOTIFICATION_SEARCH_CRITERIA));
+    assertNull(session.getAttribute(NOTIFICATIONS_SEARCH_RESULTS));
+  }
+
+  @Test
   void testGetSearchResults_noData() throws Exception {
     Notifications notificationsMock = new Notifications().content(new ArrayList<>());
 
@@ -268,9 +355,6 @@ class NotificationsSearchResultsControllerTest {
     NotificationSearchCriteria criteria = buildNotificationSearchCriteria();
     criteria.setAssignedToUserId("mildew@rot.com");
 
-    Map<String, Object> flashMap = new HashMap<>();
-    flashMap.put("user", userDetails);
-    flashMap.put(NOTIFICATION_SEARCH_CRITERIA, criteria);
     when(notificationService.getNotifications(any(), anyInt(), any(), any()))
         .thenReturn(Mono.empty());
 
@@ -283,7 +367,8 @@ class NotificationsSearchResultsControllerTest {
                         .queryParam("page", "0")
                         .queryParam("size", "10")
                         .queryParam("pageSort", "dateAssigned,asc")
-                        .flashAttrs(flashMap)));
+                        .sessionAttr(USER_DETAILS, userDetails)
+                        .sessionAttr(NOTIFICATION_SEARCH_CRITERIA, criteria)));
 
     assertInstanceOf(CaabApplicationException.class, exception.getCause());
     assertEquals("Error retrieving notifications", exception.getCause().getMessage());

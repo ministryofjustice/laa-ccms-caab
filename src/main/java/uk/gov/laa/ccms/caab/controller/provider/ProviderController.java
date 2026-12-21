@@ -16,10 +16,12 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.SessionAttribute;
+import org.springframework.web.util.WebUtils;
 import uk.gov.laa.ccms.caab.bean.provider.ProviderFirmFormData;
 import uk.gov.laa.ccms.caab.bean.validators.provider.ProviderFirmValidator;
 import uk.gov.laa.ccms.caab.exception.CaabApplicationException;
 import uk.gov.laa.ccms.caab.security.ProviderContext;
+import uk.gov.laa.ccms.caab.security.ProviderSessionGeneration;
 import uk.gov.laa.ccms.caab.security.SecurityEventLogger;
 import uk.gov.laa.ccms.caab.security.UserFunctionAuthorities;
 import uk.gov.laa.ccms.caab.service.NotificationSearchOptionsCache;
@@ -102,22 +104,25 @@ public class ProviderController {
     // functions apply to the very next request. Without them the old provider's functions would
     // apply to the new provider, so the session is ended and the user logs in again.
     UserDetail reloadedUser = reloadUser(user.getLoginId());
-    if (reloadedUser == null) {
-      log.error("User {} could not be reloaded after switching provider", user.getLoginId());
+    if (reloadedUser == null
+        || reloadedUser.getProvider() == null
+        || !newProvider.getId().equals(reloadedUser.getProvider().getId())) {
+      log.error("User {} could not be reloaded for the selected provider", user.getLoginId());
       SecurityContextHolder.clearContext();
+      ProviderContext.clear();
       session.invalidate();
       return "redirect:/home";
     }
 
-    user.setProvider(newProvider);
-    ProviderContext.setFromUser(user);
-    UserFunctionAuthorities.replace(authentication, user, reloadedUser, session);
-    securityEventLogger.privilegesReloaded(user.getFunctions(), reloadedUser.getFunctions());
-    user.setFunctions(reloadedUser.getFunctions());
-    notificationSearchOptionsCache.clear();
-    ApplicationEditorState.clearOpenApplication(session);
-
-    session.setAttribute("user", user);
+    synchronized (WebUtils.getSessionMutex(session)) {
+      UserFunctionAuthorities.replace(authentication, user, reloadedUser, session);
+      securityEventLogger.privilegesReloaded(user.getFunctions(), reloadedUser.getFunctions());
+      ProviderContext.setFromUser(reloadedUser);
+      ProviderSessionGeneration.advance(session);
+      ApplicationEditorState.clearOnProviderChange(session);
+      notificationSearchOptionsCache.clear();
+      session.setAttribute(USER_DETAILS, reloadedUser);
+    }
 
     return "redirect:/home";
   }

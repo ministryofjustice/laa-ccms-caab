@@ -6,6 +6,7 @@ import static uk.gov.laa.ccms.caab.constants.SessionConstants.CLIENT_FLOW_FORM_D
 import static uk.gov.laa.ccms.caab.constants.SessionConstants.CLIENT_SEARCH_CRITERIA;
 import static uk.gov.laa.ccms.caab.constants.SessionConstants.CLIENT_SEARCH_RESULTS;
 import static uk.gov.laa.ccms.caab.constants.SessionConstants.USER_DETAILS;
+import static uk.gov.laa.ccms.caab.constants.UniqueIdentifierTypeConstants.UNIQUE_IDENTIFIER_CASE_REFERENCE_NUMBER;
 
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
@@ -25,6 +26,7 @@ import uk.gov.laa.ccms.caab.bean.ClientSearchCriteria;
 import uk.gov.laa.ccms.caab.constants.SearchConstants;
 import uk.gov.laa.ccms.caab.logging.SearchCriteriaFields;
 import uk.gov.laa.ccms.caab.mapper.ResultDisplayMapper;
+import uk.gov.laa.ccms.caab.model.ClientResultsDisplay;
 import uk.gov.laa.ccms.caab.security.SecurityEventLogger;
 import uk.gov.laa.ccms.caab.service.ClientService;
 import uk.gov.laa.ccms.data.model.ClientDetails;
@@ -72,8 +74,13 @@ public class ClientSearchResultsController {
       Model model) {
     final List<String> criteriaFields = SearchCriteriaFields.populated(clientSearchCriteria);
     ClientDetails clientSearchResults;
+    ClientResultsDisplay resultsDisplay = null;
     try {
       clientSearchResults = clientService.getClients(clientSearchCriteria, page, size).block();
+      if (hasResults(clientSearchResults) && !tooManyResults(clientSearchResults)) {
+        resultsDisplay = resultDisplayMapper.toClientResultsDisplay(clientSearchResults);
+        flagUniqueIdentifierMatches(clientSearchCriteria, resultsDisplay, user);
+      }
     } catch (RuntimeException e) {
       securityEventLogger.searched(
           "CLIENT", criteriaFields, null, page, false, e.getClass().getSimpleName());
@@ -86,22 +93,52 @@ public class ClientSearchResultsController {
           "CLIENT", criteriaFields, clientSearchResults.getTotalElements(), page, true, null);
     }
 
-    if (clientSearchResults != null
-        && clientSearchResults.getContent() != null
-        && clientSearchResults.getTotalElements() > 0) {
-      if (clientSearchResults.getTotalElements() > searchConstants.getMaxSearchResultsClients()) {
-        return "application/application-client-search-too-many-results";
-      }
-      String currentUrl = request.getRequestURL().toString();
-      model.addAttribute("currentUrl", currentUrl);
-
-      model.addAttribute(
-          CLIENT_SEARCH_RESULTS, resultDisplayMapper.toClientResultsDisplay(clientSearchResults));
-
-      return "application/application-client-search-results";
-    } else {
+    if (!hasResults(clientSearchResults)) {
       return "application/application-client-search-no-results";
     }
+    if (tooManyResults(clientSearchResults)) {
+      return "application/application-client-search-too-many-results";
+    }
+    model.addAttribute("currentUrl", request.getRequestURL().toString());
+    model.addAttribute(CLIENT_SEARCH_RESULTS, resultsDisplay);
+    return "application/application-client-search-results";
+  }
+
+  private static boolean hasResults(final ClientDetails results) {
+    return results != null && results.getContent() != null && results.getTotalElements() > 0;
+  }
+
+  private boolean tooManyResults(final ClientDetails results) {
+    return results.getTotalElements() > searchConstants.getMaxSearchResultsClients();
+  }
+
+  private void flagUniqueIdentifierMatches(
+      final ClientSearchCriteria criteria,
+      final ClientResultsDisplay results,
+      final UserDetail user) {
+    if (results.getContent() == null) {
+      return;
+    }
+    String caseReference = criteria.getUniqueIdentifier(UNIQUE_IDENTIFIER_CASE_REFERENCE_NUMBER);
+    if (caseReference != null && !caseReference.isBlank()) {
+      String caseClientReference =
+          clientService.getClientReferenceForCase(caseReference.trim(), user).orElse(null);
+      results
+          .getContent()
+          .forEach(
+              row ->
+                  row.setUniqueIdentifierMatched(
+                      caseClientReference != null
+                          && caseClientReference.equals(row.getClientReferenceNumber())));
+      return;
+    }
+    results
+        .getContent()
+        .forEach(
+            row ->
+                row.setUniqueIdentifierMatched(
+                    criteria.matchesUniqueIdentifier(
+                        row.getNationalInsuranceNumber(), row.getHomeOfficeReference())));
   }
 
   /**

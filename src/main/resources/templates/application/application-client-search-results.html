@@ -21,7 +21,9 @@
                 <th scope="col" class="govuk-table__header" th:text="#{person.surname}"></th>
                 <th scope="col" class="govuk-table__header" th:text="#{person.surnameAtBirth}"></th>
                 <th scope="col" class="govuk-table__header" th:text="#{address.postcodeDistrict}"></th>
-                <th scope="col" class="govuk-table__header">LAA ref result</th>
+                <th scope="col" class="govuk-table__header" th:if="${clientSearchCriteria.searchedUniqueIdentifierType() == 1}" th:text="#{client.search.results.niResult}"></th>
+                <th scope="col" class="govuk-table__header" th:if="${clientSearchCriteria.searchedUniqueIdentifierType() == 2}" th:text="#{client.search.results.homeOfficeResult}"></th>
+                <th scope="col" class="govuk-table__header" th:if="${clientSearchCriteria.searchedUniqueIdentifierType() == 3}" th:text="#{client.search.results.laaRefResult}"></th>
                 <th scope="col" class="govuk-table__header" th:text="#{site.action}"></th>
             </tr>
             </thead>
@@ -31,9 +33,10 @@
                 <td class="govuk-table__cell" th:text="${client.surname}"></td>
                 <td class="govuk-table__cell" th:text="${client.surnameAtBirth}"></td>
                 <td class="govuk-table__cell" th:text="${client.getPostCodeDistrict()}"></td>
-                <td class="govuk-table__cell" th:text="${client.clientReferenceNumber}"></td>
+                <td class="govuk-table__cell" th:if="${client.uniqueIdentifierMatched != null}"
+                    th:text="${client.uniqueIdentifierMatched} ? #{client.search.results.numberMatched} : #{client.search.results.numberNotMatched}"></td>
                 <td class="govuk-table__cell">
-                    <a th:href="@{/application/client/{id}/confirm(id=${client.clientReferenceNumber})}" class="govuk-link" th:text="#{site.useThisRecord}"></a>
+                    <a th:href="@{/application/client/{id}/confirm(id=${client.clientReferenceNumber})}" class="govuk-link"><th:block th:text="#{site.useThisRecord}"/><span class="govuk-visually-hidden" th:text="${client.getPostCodeDistrict() != null} ? #{client.useThisRecord.hiddenWithPostcode(${client.firstName},${client.surname},${client.getPostCodeDistrict()})} : #{client.useThisRecord.hidden(${client.firstName},${client.surname})}"></span></a>
                 </td>
             </tr>
             </tbody>

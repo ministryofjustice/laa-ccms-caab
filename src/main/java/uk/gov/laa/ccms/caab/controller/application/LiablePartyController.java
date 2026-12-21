@@ -21,6 +21,7 @@ import org.springframework.ui.Model;
 import org.springframework.util.StringUtils;
 import org.springframework.validation.BeanPropertyBindingResult;
 import org.springframework.validation.BindingResult;
+import org.springframework.validation.Errors;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.WebDataBinder;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -122,6 +123,7 @@ public class LiablePartyController {
     final String partyListUrl =
         "/case/outcome-and-awards/" + awardPath + "/" + awardId + "/liable-parties";
     model.addAttribute("individualBackUrl", partyListUrl);
+    model.addAttribute("partyListUrl", partyListUrl);
     model.addAttribute("organisationFormUrl", partyListUrl + "/organisation");
   }
 
@@ -863,15 +865,14 @@ public class LiablePartyController {
       organisationOpponentValidator.validate(organisation, errors);
       if (!errors.hasErrors()) {
         try {
-          if (caseOutcomeService.hasSharedOrganisationLiableParty(
+          if (caseOutcomeService.hasDuplicateOrganisationLiableParty(
               flow.getCaseReference(),
               flow.getProviderId(),
               awardPath,
               awardId,
-              organisation.getPartyId())) {
-            errors.reject(
-                "liableParty.organisation.duplicate",
-                "This organisation has already been added to this award.");
+              organisation,
+              null)) {
+            rejectDuplicate(errors);
           } else {
             caseOutcomeService.createOrganisationLiableParty(
                 flow.getCaseReference(),
@@ -966,13 +967,23 @@ public class LiablePartyController {
       organisationOpponentValidator.validate(organisation, errors);
       if (!errors.hasErrors()) {
         try {
-          caseOutcomeService.createOrganisationLiableParty(
+          if (caseOutcomeService.hasDuplicateOrganisationLiableParty(
               flow.getCaseReference(),
               flow.getProviderId(),
               awardPath,
               awardId,
-              user.getLoginId(),
-              organisation);
+              organisation,
+              null)) {
+            rejectDuplicate(errors);
+          } else {
+            caseOutcomeService.createOrganisationLiableParty(
+                flow.getCaseReference(),
+                flow.getProviderId(),
+                awardPath,
+                awardId,
+                user.getLoginId(),
+                organisation);
+          }
         } catch (CaabApiClientException | IllegalStateException ex) {
           log.warn("Failed to save new organisation for {} award {}", awardPath, awardId, ex);
           errors.reject(
@@ -1010,6 +1021,192 @@ public class LiablePartyController {
       session.removeAttribute(ORGANISATION_LIABLE_PARTY_FLOW);
       return liablePartiesRedirect(awardPath, awardId);
     }
+  }
+
+  /**
+   * Displays an award-linked organisation for editing. Organisations created within the award can
+   * be fully edited; shared organisations and case opponents can only have their relationships
+   * edited.
+   *
+   * @param awardPath the award type's URL path segment
+   * @param awardId the selected award
+   * @param opponentId the organisation to edit
+   * @param ebsCase the current case
+   * @param user the current provider user
+   * @param model the model to populate
+   * @return the full organisation form, or the read-only summary with relationship fields
+   */
+  @GetMapping("/organisation/{opponentId}/edit")
+  public String editOrganisation(
+      @PathVariable final String awardPath,
+      @PathVariable final Integer awardId,
+      @PathVariable final Integer opponentId,
+      @SessionAttribute(CASE) final ApplicationDetail ebsCase,
+      @SessionAttribute(USER_DETAILS) final UserDetail user,
+      final Model model) {
+    requireEditPermission(ebsCase);
+    final var organisation =
+        caseOutcomeService.getOrganisationLiableParty(
+            ebsCase.getCaseReferenceNumber(), providerId(user), awardPath, awardId, opponentId);
+    final String editUrl = organisationEditUrl(awardPath, awardId, opponentId);
+    if (Boolean.TRUE.equals(organisation.getEditable())) {
+      model.addAttribute("organisationEditUrl", editUrl);
+      model.addAttribute(ORGANISATION_CREATE_FORM, organisation);
+      return organisationCreatePage(model);
+    }
+    model.addAttribute("organisationEditUrl", editUrl + "/relationships");
+    model.addAttribute(ORGANISATION_SHARED_FORM, organisation);
+    return organisationSharedPage(model);
+  }
+
+  /**
+   * Validates and saves all details of an organisation created within the award.
+   *
+   * @param awardPath the award type's URL path segment
+   * @param awardId the selected award
+   * @param opponentId the organisation to update
+   * @param ebsCase the current case
+   * @param user the current provider user
+   * @param organisation the submitted organisation
+   * @param errors the binding and validation result
+   * @param model the model to populate on validation or save failure
+   * @return the organisation form on failure, otherwise a redirect to the liable parties
+   * @throws CaabApplicationException if the organisation is not fully editable
+   */
+  @PostMapping("/organisation/{opponentId}/edit")
+  public String updateOrganisation(
+      @PathVariable final String awardPath,
+      @PathVariable final Integer awardId,
+      @PathVariable final Integer opponentId,
+      @SessionAttribute(CASE) final ApplicationDetail ebsCase,
+      @SessionAttribute(USER_DETAILS) final UserDetail user,
+      @Validated @ModelAttribute(ORGANISATION_CREATE_FORM)
+          final OrganisationOpponentFormData organisation,
+      final BindingResult errors,
+      final Model model) {
+    requireEditPermission(ebsCase);
+    final String caseReference = ebsCase.getCaseReferenceNumber();
+    final var stored =
+        caseOutcomeService.getOrganisationLiableParty(
+            caseReference, providerId(user), awardPath, awardId, opponentId);
+    if (!Boolean.TRUE.equals(stored.getEditable())) {
+      throw new CaabApplicationException("Only this organisation's relationships can be edited");
+    }
+    organisation.setType(OPPONENT_TYPE_ORGANISATION);
+    organisation.setShared(false);
+    organisationOpponentValidator.validate(organisation, errors);
+    if (!errors.hasErrors()) {
+      try {
+        final boolean renamed =
+            !CaseOutcomeService.normaliseName(organisation.getOrganisationName())
+                .equals(CaseOutcomeService.normaliseName(stored.getOrganisationName()));
+        if (renamed
+            && caseOutcomeService.hasDuplicateOrganisationLiableParty(
+                caseReference, providerId(user), awardPath, awardId, organisation, opponentId)) {
+          rejectDuplicate(errors);
+        } else {
+          saveOrganisation(ebsCase, user, awardPath, awardId, opponentId, organisation);
+        }
+      } catch (CaabApiClientException | IllegalStateException ex) {
+        rejectSaveFailure(awardPath, awardId, ex, errors);
+      }
+    }
+    if (errors.hasErrors()) {
+      model.addAttribute(
+          "organisationEditUrl", organisationEditUrl(awardPath, awardId, opponentId));
+      return organisationCreatePage(model);
+    }
+    return liablePartiesRedirect(awardPath, awardId);
+  }
+
+  /**
+   * Validates and saves the relationships and other information of a shared organisation or case
+   * opponent, whose other details are read-only.
+   *
+   * @param awardPath the award type's URL path segment
+   * @param awardId the selected award
+   * @param opponentId the organisation to update
+   * @param ebsCase the current case
+   * @param user the current provider user
+   * @param submitted the submitted relationship details
+   * @param bindingErrors the binding and baseline validation result
+   * @param model the model to populate on validation or save failure
+   * @return the organisation summary on failure, otherwise a redirect to the liable parties
+   * @throws CaabApplicationException if the organisation is fully editable
+   */
+  @PostMapping("/organisation/{opponentId}/edit/relationships")
+  public String updateOrganisationRelationships(
+      @PathVariable final String awardPath,
+      @PathVariable final Integer awardId,
+      @PathVariable final Integer opponentId,
+      @SessionAttribute(CASE) final ApplicationDetail ebsCase,
+      @SessionAttribute(USER_DETAILS) final UserDetail user,
+      @Validated @ModelAttribute(ORGANISATION_SHARED_FORM)
+          final OrganisationOpponentFormData submitted,
+      final BindingResult bindingErrors,
+      final Model model) {
+    requireEditPermission(ebsCase);
+    final String caseReference = ebsCase.getCaseReferenceNumber();
+    // Redisplay and validate the stored organisation, so its read-only details are trusted.
+    final var organisation =
+        caseOutcomeService.getOrganisationLiableParty(
+            caseReference, providerId(user), awardPath, awardId, opponentId);
+    if (Boolean.TRUE.equals(organisation.getEditable())) {
+      throw new CaabApplicationException("This organisation must be edited in full");
+    }
+    organisation.setRelationshipToCase(submitted.getRelationshipToCase());
+    organisation.setRelationshipToClient(submitted.getRelationshipToClient());
+    organisation.setOtherInformation(submitted.getOtherInformation());
+    // Only the relationships and other information are validated, as for a shared organisation.
+    organisation.setShared(true);
+    final var errors = new BeanPropertyBindingResult(organisation, ORGANISATION_SHARED_FORM);
+    errors.addAllErrors(bindingErrors);
+    organisationOpponentValidator.validate(organisation, errors);
+    if (!errors.hasErrors()) {
+      try {
+        saveOrganisation(ebsCase, user, awardPath, awardId, opponentId, organisation);
+      } catch (CaabApiClientException | IllegalStateException ex) {
+        rejectSaveFailure(awardPath, awardId, ex, errors);
+      }
+    }
+    if (errors.hasErrors()) {
+      model.addAttribute(
+          "organisationEditUrl",
+          organisationEditUrl(awardPath, awardId, opponentId) + "/relationships");
+      model.addAttribute(ORGANISATION_SHARED_FORM, organisation);
+      model.addAttribute(BindingResult.MODEL_KEY_PREFIX + ORGANISATION_SHARED_FORM, errors);
+      return organisationSharedPage(model);
+    }
+    return liablePartiesRedirect(awardPath, awardId);
+  }
+
+  private void saveOrganisation(
+      final ApplicationDetail ebsCase,
+      final UserDetail user,
+      final String awardPath,
+      final Integer awardId,
+      final Integer opponentId,
+      final OrganisationOpponentFormData organisation) {
+    caseOutcomeService.updateOrganisationLiableParty(
+        ebsCase.getCaseReferenceNumber(),
+        providerId(user),
+        awardPath,
+        awardId,
+        opponentId,
+        user.getLoginId(),
+        organisation);
+  }
+
+  private static void rejectSaveFailure(
+      final String awardPath, final Integer awardId, final Exception ex, final Errors errors) {
+    log.warn("Failed to update organisation for {} award {}", awardPath, awardId, ex);
+    errors.reject("liableParty.save.failed", "We could not save the party. Please try again.");
+  }
+
+  private static void rejectDuplicate(final Errors errors) {
+    errors.reject(
+        "liableParty.organisation.duplicate",
+        "This organisation has already been added to this award.");
   }
 
   private String completeOrganisationFlow(
@@ -1105,6 +1302,11 @@ public class LiablePartyController {
 
   private static String organisationBasePath(final String awardPath, final Integer awardId) {
     return "/case/outcome-and-awards/" + awardPath + "/" + awardId + "/liable-parties/organisation";
+  }
+
+  private static String organisationEditUrl(
+      final String awardPath, final Integer awardId, final Integer opponentId) {
+    return organisationBasePath(awardPath, awardId) + "/" + opponentId + "/edit";
   }
 
   private static String liablePartiesRedirect(final String awardPath, final Integer awardId) {
