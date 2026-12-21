@@ -55,7 +55,7 @@ Fields the UI adds to each line:
 | Field | Use |
 |---|---|
 | `request_id` | One request; Sentry events carry the same value |
-| `sessionID` | One session |
+| `sessionID` | A random ID kept for the life of the HTTP session, so it groups a signed-in user's requests. A request without a session gets a new one. It isn't the session cookie |
 | `user_id` | A hashed user identifier |
 | `source.ip`, `network.forwarded_ip` | The caller's address, when `LOG_SOURCE_ADDRESS` is on |
 | `event_type`, `outcome` | Security events, e.g. `AUTHORIZATION_DENIED` / `DENIED` |
