@@ -48,6 +48,8 @@ public class ClientSummaryController extends AbstractClientSummaryController {
       final Model model) {
 
     populateSummaryListLookups(clientFlowFormData, model).block();
+    model.addAttribute(
+        "possibleDuplicateClients", clientService.findPossibleDuplicates(clientFlowFormData));
 
     return "application/client/client-summary-details";
   }

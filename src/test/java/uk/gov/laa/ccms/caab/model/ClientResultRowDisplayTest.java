@@ -26,7 +26,7 @@ class ClientResultRowDisplayTest {
   void testGetPostCodeDistrictWithoutSpace() {
     clientResultRowDisplay.setPostalCode("SW1A1AA");
     String postCodeDistrict = clientResultRowDisplay.getPostCodeDistrict();
-    assertEquals("SW1A1AA", postCodeDistrict);
+    assertEquals("SW1A", postCodeDistrict);
   }
 
   @Test
@@ -54,6 +54,6 @@ class ClientResultRowDisplayTest {
   void testGetPostCodeDistrictWithOnlySpaces() {
     clientResultRowDisplay.setPostalCode("   ");
     String postCodeDistrict = clientResultRowDisplay.getPostCodeDistrict();
-    assertEquals("   ", postCodeDistrict);
+    assertEquals("", postCodeDistrict);
   }
 }
