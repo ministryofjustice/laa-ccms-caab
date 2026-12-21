@@ -63,22 +63,15 @@ class TemplateAccessibilityGuardTest {
   }
 
   @Test
-  @DisplayName("Each address result's label is tied to its own radio button")
-  void addressResultLabelsPointAtTheirRadios() throws IOException {
+  @DisplayName("The address results label is tied to the results dropdown")
+  void addressResultsLabelPointsAtTheDropdown() throws IOException {
     String template = read("application/partials/address-fragments.html");
 
-    Matcher input =
-        Pattern.compile("<input[^>]*name=\"uprn\"[^>]*th:id=\"([^\"]*)\"", Pattern.DOTALL)
-            .matcher(template);
-    Matcher label =
-        Pattern.compile("<label[^>]*th:for=\"([^\"]*)\"", Pattern.DOTALL).matcher(template);
-
-    assertThat(input.find()).as("the result radio has a th:id").isTrue();
-    assertThat(label.find()).as("the result label has a th:for").isTrue();
-    assertThat(label.group(1)).isEqualTo(input.group(1));
     assertThat(template)
         .as("the address results fragment exists")
         .contains("th:fragment=\"results(");
+    assertThat(template).containsPattern("<label[^>]*\\sfor=\"uprn\"");
+    assertThat(template).containsPattern("<select[^>]*\\sid=\"uprn\"");
   }
 
   @Test

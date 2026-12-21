@@ -33,7 +33,7 @@
     </div>
   </th:block>
 
-  <th:block th:fragment="results(originalPostcode, originalBuildingSearch, searchAgainUrl, manualEntryUrl, radioIdPrefix)">
+  <th:block th:fragment="results(originalPostcode, originalBuildingSearch, searchAgainUrl, manualEntryUrl)">
     <h1 class="govuk-heading-l" th:text="#{address.component.results.title}"></h1>
     <p class="govuk-body"
        th:text="#{address.component.results.count(${#lists.size(addressSearchResults.content)})}"></p>
@@ -51,33 +51,23 @@
 
     <div class="govuk-form-group"
          th:classappend="${#fields.hasErrors('uprn')} ? 'govuk-form-group--error' : ''">
+      <label class="govuk-label govuk-label--m" for="uprn"
+             th:text="#{address.component.results.legend}"></label>
       <span th:if="${#fields.hasErrors('uprn')}"
             th:errors="*{uprn}"
             id="uprn-error"
             class="govuk-error-message"></span>
-      <fieldset class="govuk-fieldset"
-                id="uprn"
-                tabindex="-1"
-                th:attr="aria-describedby=${#fields.hasErrors('uprn')
-                    ? 'address-results-hint uprn-error' : 'address-results-hint'}">
-        <legend class="govuk-fieldset__legend govuk-fieldset__legend--m"
-                th:text="#{address.component.results.legend}"></legend>
-        <div id="address-results-hint" class="govuk-hint"
-             th:text="#{address.component.results.hint}"></div>
-        <div class="govuk-radios govuk-radios--small" data-module="govuk-radios">
-          <div class="govuk-radios__item"
-               th:each="result, iter : ${addressSearchResults.content}">
-            <input class="govuk-radios__input"
-                   type="radio"
-                   name="uprn"
-                   th:id="${radioIdPrefix + '-result-' + iter.index}"
-                   th:value="${result.uprn}">
-            <label class="govuk-label govuk-radios__label"
-                   th:for="${radioIdPrefix + '-result-' + iter.index}"
-                   th:text="${result.fullAddress}"></label>
-          </div>
-        </div>
-      </fieldset>
+      <select class="govuk-select"
+              id="uprn"
+              name="uprn"
+              th:classappend="${#fields.hasErrors('uprn')} ? 'govuk-select--error' : ''"
+              th:attr="aria-describedby=${#fields.hasErrors('uprn') ? 'uprn-error' : null}">
+        <option value=""
+                th:text="#{address.component.results.found(${#lists.size(addressSearchResults.content)})}"></option>
+        <option th:each="result : ${addressSearchResults.content}"
+                th:value="${result.uprn}"
+                th:text="${result.fullAddress}"></option>
+      </select>
     </div>
 
     <div class="govuk-button-group">
@@ -124,27 +114,6 @@
     </div>
   </th:block>
 
-  <th:block th:fragment="confirmation(selectedAddress, confirmAction, changeUrl, searchAgainUrl, manualEntryUrl)">
-    <h1 class="govuk-heading-l" th:text="#{address.component.confirm.title}"></h1>
-    <div class="govuk-inset-text" th:text="${selectedAddress.fullAddress}"></div>
-    <form th:action="@{${confirmAction}}" method="post">
-      <button type="submit"
-              name="action"
-              value="confirm_address"
-              class="govuk-button"
-              data-module="govuk-button"
-              th:text="#{address.component.useAddress}"></button>
-    </form>
-    <ul class="govuk-list">
-      <li><a class="govuk-link" th:href="@{${changeUrl}}"
-             th:text="#{address.component.useDifferentAddress}"></a></li>
-      <li><a class="govuk-link" th:href="@{${searchAgainUrl}}"
-             th:text="#{address.component.searchAgain}"></a></li>
-      <li><a class="govuk-link" th:href="@{${manualEntryUrl}}"
-             th:text="#{address.component.enterManual}"></a></li>
-    </ul>
-  </th:block>
-
   <th:block th:fragment="manualEntry(countries, searchUrl)">
     <h2 class="govuk-heading-m" th:text="#{address.component.manual.title}"></h2>
     <p class="govuk-body">
@@ -154,32 +123,37 @@
     <div th:replace="~{application/partials/address-fragments :: addressFields(${countries})}"></div>
   </th:block>
 
-  <th:block th:fragment="confirmedAddress(countries, changeUrl, manualEntryUrl)"
+  <th:block th:fragment="savedAddress(title, address, countries, changeUrl, manualEntryUrl)"
             th:with="addressFieldNames=${({'houseNameNumber', 'addressLine1', 'addressLine2',
                 'cityTown', 'county', 'postcode', 'country'})},
-                invalidAddressFields=${addressFieldNames.?[#fields.hasErrors(#this)]},
-                invalidAddressErrorIds=${invalidAddressFields.![#this + '-error']}">
-    <fieldset class="govuk-fieldset" disabled>
-      <legend class="govuk-fieldset__legend govuk-fieldset__legend--m">
-        <h2 class="govuk-fieldset__heading" th:text="#{address.component.existing.title}"></h2>
-      </legend>
-      <div th:replace="~{partials/forms :: textInput(
-          'houseNameNumber', #{address.house}, 'govuk-input--width-20')}"></div>
-      <div th:replace="~{application/partials/address-fragments :: addressFields(${countries})}"></div>
-    </fieldset>
-    <fieldset th:if="${!#lists.isEmpty(invalidAddressFields)}"
-              class="govuk-fieldset govuk-!-margin-bottom-3"
-              id="confirmed-address-errors"
-              tabindex="-1"
-              th:attr="aria-describedby=${'confirmed-address-instruction '
-                  + #strings.listJoin(invalidAddressErrorIds, ' ')}">
-      <legend class="govuk-fieldset__legend govuk-fieldset__legend--s"
-              th:text="#{address.component.confirm.errors.title}"></legend>
+                invalidAddressFields=${addressFieldNames.?[#fields.hasErrors(#this)]}">
+    <h2 class="govuk-heading-m" th:text="${title}"></h2>
+    <div th:if="${!#lists.isEmpty(invalidAddressFields)}"
+         class="govuk-form-group govuk-form-group--error"
+         id="confirmed-address-errors"
+         tabindex="-1">
+      <p class="govuk-body govuk-!-font-weight-bold"
+         th:text="#{address.component.confirm.errors.title}"></p>
       <p class="govuk-body" id="confirmed-address-instruction"
          th:text="${manualEntryUrl != null}
              ? #{address.component.confirm.errors.instruction}
              : #{address.component.confirm.errors.changeOnly}"></p>
-    </fieldset>
+      <span th:each="field : ${invalidAddressFields}"
+            th:errors="*{__${field}__}"
+            th:id="${field + '-error'}"
+            class="govuk-error-message"></span>
+    </div>
+    <p class="govuk-body" id="saved-address">
+      <th:block th:each="line : ${ {address.houseNameNumber, address.addressLine1,
+          address.addressLine2, address.cityTown, address.county, address.postcode} }"
+                th:if="${!#strings.isEmpty(line)}">
+        <span th:text="${line}"></span><br>
+      </th:block>
+      <th:block th:each="country : ${countries}"
+                th:if="${country.code == address.country}">
+        <span th:text="${country.description}"></span>
+      </th:block>
+    </p>
     <div th:replace="~{application/partials/address-fragments :: addressActions(
         ${changeUrl}, ${manualEntryUrl})}"></div>
   </th:block>
@@ -243,54 +217,6 @@
                 th:text="${country.description}"></option>
       </select>
     </div>
-  </th:block>
-
-  <th:block th:fragment="existingAddress(addressDetails, countryName, changeUrl)">
-    <h2 class="govuk-heading-m" th:text="#{address.component.existing.title}"></h2>
-    <dl class="govuk-summary-list">
-      <div class="govuk-summary-list__row"
-           th:if="${addressDetails.careOf != null and !addressDetails.careOf.isEmpty()}">
-        <dt class="govuk-summary-list__key" th:text="#{address.careOf}"></dt>
-        <dd class="govuk-summary-list__value" th:text="${addressDetails.careOf}"></dd>
-      </div>
-      <div class="govuk-summary-list__row"
-           th:if="${addressDetails.houseNameNumber != null and !addressDetails.houseNameNumber.isEmpty()}">
-        <dt class="govuk-summary-list__key" th:text="#{address.house}"></dt>
-        <dd class="govuk-summary-list__value" th:text="${addressDetails.houseNameNumber}"></dd>
-      </div>
-      <div class="govuk-summary-list__row"
-           th:if="${addressDetails.addressLine1 != null and !addressDetails.addressLine1.isEmpty()}">
-        <dt class="govuk-summary-list__key" th:text="#{address.address1}"></dt>
-        <dd class="govuk-summary-list__value" th:text="${addressDetails.addressLine1}"></dd>
-      </div>
-      <div class="govuk-summary-list__row"
-           th:if="${addressDetails.addressLine2 != null and !addressDetails.addressLine2.isEmpty()}">
-        <dt class="govuk-summary-list__key" th:text="#{address.address2}"></dt>
-        <dd class="govuk-summary-list__value" th:text="${addressDetails.addressLine2}"></dd>
-      </div>
-      <div class="govuk-summary-list__row"
-           th:if="${addressDetails.cityTown != null and !addressDetails.cityTown.isEmpty()}">
-        <dt class="govuk-summary-list__key" th:text="#{address.city}"></dt>
-        <dd class="govuk-summary-list__value" th:text="${addressDetails.cityTown}"></dd>
-      </div>
-      <div class="govuk-summary-list__row"
-           th:if="${addressDetails.county != null and !addressDetails.county.isEmpty()}">
-        <dt class="govuk-summary-list__key" th:text="#{address.county}"></dt>
-        <dd class="govuk-summary-list__value" th:text="${addressDetails.county}"></dd>
-      </div>
-      <div class="govuk-summary-list__row"
-           th:if="${addressDetails.postcode != null and !addressDetails.postcode.isEmpty()}">
-        <dt class="govuk-summary-list__key" th:text="#{address.postcode}"></dt>
-        <dd class="govuk-summary-list__value" th:text="${addressDetails.postcode}"></dd>
-      </div>
-      <div class="govuk-summary-list__row"
-           th:if="${countryName != null and !countryName.isEmpty()}">
-        <dt class="govuk-summary-list__key" th:text="#{address.country}"></dt>
-        <dd class="govuk-summary-list__value" th:text="${countryName}"></dd>
-      </div>
-    </dl>
-    <div th:replace="~{application/partials/address-fragments :: addressActions(
-        ${changeUrl}, ${manualEntryUrl})}"></div>
   </th:block>
 
 </th:block>

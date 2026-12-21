@@ -31,10 +31,10 @@ import static uk.gov.laa.ccms.caab.constants.SessionConstants.CREATE_CLIENT_ADDR
 import static uk.gov.laa.ccms.caab.constants.SessionConstants.USER_DETAILS;
 
 import java.util.List;
-import java.util.Map;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -346,6 +346,91 @@ class ClientAddressJourneyTest {
   }
 
   @ParameterizedTest
+  @ValueSource(strings = {"", "/civil"})
+  void savedManualAddressIsReadOnlyWhenReturningToTheStep(final String contextPath)
+      throws Exception {
+    final String addressUrl = contextPath + ADDRESS_PATH;
+    enterAddress(contextPath).andExpect(status().isOk());
+    mockMvc
+        .perform(get(addressUrl + "/manual").contextPath(contextPath).session(session))
+        .andExpect(status().is3xxRedirection());
+    mockMvc
+        .perform(
+            post(addressUrl)
+                .contextPath(contextPath)
+                .session(session)
+                .param("noFixedAbode", "false")
+                .param("addressLine1", "1 Howell Drive")
+                .param("cityTown", "Swansea")
+                .param("postcode", "sa58ab")
+                .param("country", "GBR"))
+        .andExpect(status().is3xxRedirection())
+        .andExpect(
+            redirectTo(contextPath + "/application/client/details/equal-opportunities-monitoring"));
+
+    final String html =
+        mockMvc
+            .perform(get(addressUrl).contextPath(contextPath).session(session))
+            .andExpect(status().isOk())
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+    assertThat(html, containsString("Current address"));
+    assertThat(html, containsString("<span>1 Howell Drive</span>"));
+    assertThat(html, containsString("<span>SA5 8AB</span>"));
+    assertThat(html, not(containsString("name=\"addressLine1\"")));
+    assertThat(html, containsString("Change address"));
+    assertThat(html, containsString("Enter address manually"));
+    final AddressLookupFlowData<?> flow =
+        (AddressLookupFlowData<?>) session.getAttribute(CREATE_CLIENT_ADDRESS_FLOW);
+    assertEquals(AddressLookupFlowData.Step.EXISTING_ADDRESS, flow.getStep());
+    assertEquals(AddressLookupFlowData.Source.MANUAL, flow.getSource());
+
+    mockMvc
+        .perform(
+            post(addressUrl)
+                .contextPath(contextPath)
+                .session(session)
+                .param("noFixedAbode", "false")
+                .param("addressLine1", "Edited in the browser"))
+        .andExpect(status().is3xxRedirection())
+        .andExpect(
+            redirectTo(contextPath + "/application/client/details/equal-opportunities-monitoring"));
+    assertEquals("1 Howell Drive", clientFlowFormData.getAddressDetails().getAddressLine1());
+    assertEquals("SA5 8AB", clientFlowFormData.getAddressDetails().getPostcode());
+  }
+
+  @Test
+  void savedAddressWithoutAFlowIsReadOnlyAndChangeSearchesItsPostcode() throws Exception {
+    final ClientFormDataAddressDetails saved = new ClientFormDataAddressDetails();
+    saved.setNoFixedAbode(false);
+    saved.setAddressLine1("1 Howell Drive");
+    saved.setCityTown("Swansea");
+    saved.setPostcode("SA5 8AB");
+    saved.setCountry("GBR");
+    clientFlowFormData.setAddressDetails(saved);
+
+    final MvcResult page = enterAddress("").andExpect(status().isOk()).andReturn();
+    final String html = page.getResponse().getContentAsString();
+    assertThat(html, containsString("Current address"));
+    assertThat(html, containsString("<span>1 Howell Drive</span>"));
+    assertThat(html, not(containsString("name=\"postcode\"")));
+    final AddressLookupFlowData<?> flow =
+        (AddressLookupFlowData<?>) session.getAttribute(CREATE_CLIENT_ADDRESS_FLOW);
+    assertEquals(AddressLookupFlowData.Step.EXISTING_ADDRESS, flow.getStep());
+    assertEquals(AddressLookupFlowData.Source.EXISTING, flow.getSource());
+
+    mockMvc
+        .perform(get(link(page, "Change address")).session(session))
+        .andExpect(status().is3xxRedirection());
+    mockMvc
+        .perform(get(ADDRESS_PATH).session(session))
+        .andExpect(status().isOk())
+        .andExpect(content().string(containsString("Find an address")))
+        .andExpect(content().string(containsString("value=\"SA5 8AB\"")));
+  }
+
+  @ParameterizedTest
   @ValueSource(strings = {"", "/civil", "/custom-context"})
   void searchSelectionReturnsDirectlyToPopulatedAddressFields(final String contextPath)
       throws Exception {
@@ -433,33 +518,17 @@ class ClientAddressJourneyTest {
                         containsString("href=\"" + addressUrl + "/search-again?registrationId=")))
             .andReturn();
     final String html = addressPage.getResponse().getContentAsString();
-    for (final var field :
-        Map.of(
-                "houseNameNumber",
-                "10",
-                "addressLine1",
-                "Example Office",
-                "addressLine2",
-                "10,Example Street",
-                "cityTown",
-                "Swansea",
-                "postcode",
-                "SA5 8AB")
-            .entrySet()) {
+    for (final String line :
+        List.of(
+            "10", "Example Office", "10,Example Street", "Swansea", "SA5 8AB", "United Kingdom")) {
       assertThat(
           html,
           matchesPattern(
-              "(?s).*<fieldset[^>]*\\bdisabled\\b[^>]*>.*<input"
-                  + "(?=[^>]*\\bname=\""
-                  + field.getKey()
-                  + "\")"
-                  + "(?=[^>]*\\bvalue=\""
-                  + field.getValue()
-                  + "\")[^>]*>.*</fieldset>.*"));
+              "(?s).*<p[^>]*id=\"saved-address\"[^>]*>.*<span>" + line + "</span>.*</p>.*"));
     }
-    assertThat(html, containsString("value=\"GBR\" selected=\"selected\">United Kingdom"));
+    assertThat(html, not(containsString("name=\"addressLine1\"")));
 
-    // Browsers omit disabled address fields; Next must use the trusted selection in the session.
+    // The read-only view posts no address fields; Next must use the selection in the session.
     mockMvc
         .perform(
             post(addressUrl)
@@ -579,14 +648,12 @@ class ClientAddressJourneyTest {
     assertThat(
         invalidHtml,
         matchesPattern(
-            "(?s).*<fieldset(?=[^>]*\\bdisabled\\b)[^>]*>"
-                + "(?:(?!<fieldset\\b).)*</fieldset>\\s*"
-                + "<fieldset(?=[^>]*\\bid=\"confirmed-address-errors\")"
-                + "(?=[^>]*\\btabindex=\"-1\")"
-                + "(?=[^>]*\\baria-describedby=\"confirmed-address-instruction "
-                + errorIds
-                + "\")(?![^>]*\\bdisabled\\b)[^>]*>\\s*"
-                + "<legend[^>]*>There is a problem with the selected address</legend>.*"));
+            "(?s).*<div(?=[^>]*\\bid=\"confirmed-address-errors\")"
+                + "(?=[^>]*\\btabindex=\"-1\")[^>]*>\\s*"
+                + "<p[^>]*>There is a problem with the selected address</p>.*"));
+    for (final String errorId : errorIds.split(" ")) {
+      assertThat(invalidHtml, containsString("id=\"" + errorId + "\""));
+    }
     for (final String id :
         List.of(
             "confirmed-address-errors", "confirmed-address-instruction", invalidField + "-error")) {
@@ -986,13 +1053,12 @@ class ClientAddressJourneyTest {
       if (step == AddressLookupFlowData.Step.MANUAL_ENTRY
           || step == AddressLookupFlowData.Step.CONFIRMED_ADDRESS) {
         final String html = page.getResponse().getContentAsString();
-        assertThat(html, containsString("value=\"Draft address line\""));
         assertThat(html, not(containsString("value=\"find_address\"")));
         assertThat(
             html,
             step == AddressLookupFlowData.Step.CONFIRMED_ADDRESS
-                ? matchesPattern("(?s).*<fieldset[^>]*\\bdisabled\\b[^>]*>.*</fieldset>.*")
-                : not(matchesPattern("(?s).*<fieldset[^>]*\\bdisabled\\b[^>]*>.*</fieldset>.*")));
+                ? containsString("<span>Draft address line</span>")
+                : containsString("value=\"Draft address line\""));
       } else {
         assertSearchComponent(page);
       }
