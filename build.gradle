@@ -1,10 +1,7 @@
 plugins {
-    id 'uk.gov.justice.service.laa.laa-spring-boot-gradle-plugin' version '4.2.2'
+    id 'uk.gov.justice.service.laa.laa-spring-boot-gradle-plugin' version '4.2.3'
     id 'com.diffplug.spotless' version '8.12.0'
 }
-
-// Override Spring Boot's Netty BOM to address the QUIC/HTTP3 image scan findings.
-ext['netty.version'] = '4.2.22.Final'
 
 configurations {
     mockitoAgent {
@@ -51,30 +48,6 @@ configurations.configureEach {
     exclude group: 'io.netty', module: 'netty-codec-native-quic'
 
     resolutionStrategy.eachDependency { details ->
-        // Build-time only: reaches us via checkstyle's doxia transitives, never the app classpath.
-        if (details.requested.group == 'org.codehaus.plexus'
-                && details.requested.name == 'plexus-utils') {
-            details.useVersion '3.6.1'
-            details.because 'Snyk override (SNYK-JAVA-ORGCODEHAUSPLEXUS-15766699); checkstyle pins the vulnerable 3.3.0'
-        }
-        // Logback classic pulled in by Spring Boot starter logging
-        if (details.requested.group == 'ch.qos.logback'
-                && details.requested.name in ['logback-classic', 'logback-core']) {
-            details.useVersion '1.6.5'
-            details.because 'Snyk override (SNYK-JAVA-CHQOSLOGBACK-20824362); directory traversal vulnerability in 1.6.3'
-        }
-        // Reaches us via the OIDC stack: oauth2-oidc-sdk -> json-smart -> accessors-smart.
-        if (details.requested.group == 'org.ow2.asm'
-                && details.requested.name == 'asm') {
-            details.useVersion '9.11.1'
-            details.because 'Snyk override (SNYK-JAVA-ORGOW2ASM-21715439 and five related); 9.11 still carries an infinite-loop issue'
-        }
-        // Reactor Netty transitively packages the Java HTTP/3 and QUIC codecs for WebClient.
-        if (details.requested.group == 'io.netty'
-                && details.requested.name in ['netty-codec-http3', 'netty-codec-classes-quic']) {
-            details.useVersion '4.2.22.Final'
-            details.because 'Snyk override (SNYK-JAVA-IONETTY-24222390, 24222449, 24222450, 24222452)'
-        }
         if (details.requested.group == 'com.fasterxml.jackson.core'
                 && details.requested.name == 'jackson-core') {
             details.useVersion '2.21.10'
