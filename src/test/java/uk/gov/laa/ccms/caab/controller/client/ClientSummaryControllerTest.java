@@ -10,6 +10,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.model;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.view;
@@ -47,6 +48,8 @@ import uk.gov.laa.ccms.caab.bean.validators.client.ClientBasicDetailsValidator;
 import uk.gov.laa.ccms.caab.bean.validators.client.ClientContactDetailsValidator;
 import uk.gov.laa.ccms.caab.bean.validators.client.ClientEqualOpportunitiesMonitoringDetailsValidator;
 import uk.gov.laa.ccms.caab.mapper.ClientDetailMapper;
+import uk.gov.laa.ccms.caab.model.PossibleDuplicateClient;
+import uk.gov.laa.ccms.caab.model.PossibleDuplicateClient.MatchedOn;
 import uk.gov.laa.ccms.caab.service.ClientService;
 import uk.gov.laa.ccms.caab.service.LookupService;
 import uk.gov.laa.ccms.data.model.CommonLookupValueDetail;
@@ -106,6 +109,26 @@ public class ClientSummaryControllerTest {
     disabilityLookupValueDetail = new CommonLookupValueDetail();
     correspondenceMethodLookupValueDetail = new CommonLookupValueDetail();
     correspondenceLanguageLookupValueDetail = new CommonLookupValueDetail();
+  }
+
+  @Test
+  @DisplayName("Client summary lists existing records the new client may duplicate")
+  void clientDetailsSummaryAddsPossibleDuplicates() throws Exception {
+    when(lookupService.getClientLookups(any())).thenReturn(List.of());
+    when(lookupService.addCommonLookupsToModel(anyList(), any(Model.class)))
+        .thenReturn(Mono.empty());
+    List<PossibleDuplicateClient> duplicates =
+        List.of(
+            new PossibleDuplicateClient(
+                "12345", "John", "Smith", null, "SW1A 1AA", MatchedOn.NATIONAL_INSURANCE_NUMBER));
+    when(clientService.findPossibleDuplicates(clientFlowFormData)).thenReturn(duplicates);
+
+    mockMvc
+        .perform(
+            get("/application/client/details/summary")
+                .flashAttr(CLIENT_FLOW_FORM_DATA, clientFlowFormData))
+        .andExpect(status().isOk())
+        .andExpect(model().attribute("possibleDuplicateClients", duplicates));
   }
 
   @Test

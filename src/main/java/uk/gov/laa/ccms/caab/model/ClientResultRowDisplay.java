@@ -2,6 +2,7 @@ package uk.gov.laa.ccms.caab.model;
 
 import lombok.Data;
 import lombok.RequiredArgsConstructor;
+import uk.gov.laa.ccms.caab.util.PostcodeUtils;
 
 /** Represents the display details for a single client result row. */
 @Data
@@ -23,15 +24,6 @@ public class ClientResultRowDisplay {
    * @return the district part of the postal code or the full postal code if not separated by space.
    */
   public String getPostCodeDistrict() {
-    String postCodeDistrict = null;
-    if (this.postalCode != null) {
-      if (this.postalCode.trim().length() > 2 && this.postalCode.trim().contains(" ")) {
-        int spacePos = this.postalCode.indexOf(' ');
-        postCodeDistrict = this.postalCode.substring(0, spacePos);
-      } else {
-        postCodeDistrict = this.postalCode;
-      }
-    }
-    return postCodeDistrict;
+    return PostcodeUtils.outwardCode(this.postalCode);
   }
 }

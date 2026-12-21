@@ -83,6 +83,9 @@ class ClientSearchResultsTemplateRenderTest {
     final int headers = html.split("govuk-table__header", -1).length - 1;
     final int cells = html.split("govuk-table__cell", -1).length - 1;
     assertThat(cells).isEqualTo(headers);
+    assertThat(html)
+        .contains(
+            ">Use this record<span class=\"govuk-visually-hidden\"> for Ski Monday, postcode SW1H</span></a>");
     if (expectedHeader == null) {
       assertThat(html).doesNotContain("Result</th>", "Number Not Matched");
     } else {
@@ -104,6 +107,7 @@ class ClientSearchResultsTemplateRenderTest {
       row.setFirstName("Ski");
       row.setSurname("Monday");
       row.setClientReferenceNumber("1");
+      row.setPostalCode("SW1H0AA");
       if (criteria.searchedUniqueIdentifierType() != null) {
         row.setUniqueIdentifierMatched(false);
       }
