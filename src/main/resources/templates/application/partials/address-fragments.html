@@ -33,7 +33,7 @@
     </div>
   </th:block>
 
-  <th:block th:fragment="results(originalPostcode, originalBuildingSearch, searchAgainUrl, manualEntryUrl, radioIdPrefix)">
+  <th:block th:fragment="results(originalPostcode, originalBuildingSearch, searchAgainUrl, manualEntryUrl)">
     <h1 class="govuk-heading-l" th:text="#{address.component.results.title}"></h1>
     <p class="govuk-body"
        th:text="#{address.component.results.count(${#lists.size(addressSearchResults.content)})}"></p>
@@ -51,33 +51,23 @@
 
     <div class="govuk-form-group"
          th:classappend="${#fields.hasErrors('uprn')} ? 'govuk-form-group--error' : ''">
+      <label class="govuk-label govuk-label--m" for="uprn"
+             th:text="#{address.component.results.legend}"></label>
       <span th:if="${#fields.hasErrors('uprn')}"
             th:errors="*{uprn}"
             id="uprn-error"
             class="govuk-error-message"></span>
-      <fieldset class="govuk-fieldset"
-                id="uprn"
-                tabindex="-1"
-                th:attr="aria-describedby=${#fields.hasErrors('uprn')
-                    ? 'address-results-hint uprn-error' : 'address-results-hint'}">
-        <legend class="govuk-fieldset__legend govuk-fieldset__legend--m"
-                th:text="#{address.component.results.legend}"></legend>
-        <div id="address-results-hint" class="govuk-hint"
-             th:text="#{address.component.results.hint}"></div>
-        <div class="govuk-radios govuk-radios--small" data-module="govuk-radios">
-          <div class="govuk-radios__item"
-               th:each="result, iter : ${addressSearchResults.content}">
-            <input class="govuk-radios__input"
-                   type="radio"
-                   name="uprn"
-                   th:id="${radioIdPrefix + '-result-' + iter.index}"
-                   th:value="${result.uprn}">
-            <label class="govuk-label govuk-radios__label"
-                   th:for="${radioIdPrefix + '-result-' + iter.index}"
-                   th:text="${result.fullAddress}"></label>
-          </div>
-        </div>
-      </fieldset>
+      <select class="govuk-select"
+              id="uprn"
+              name="uprn"
+              th:classappend="${#fields.hasErrors('uprn')} ? 'govuk-select--error' : ''"
+              th:attr="aria-describedby=${#fields.hasErrors('uprn') ? 'uprn-error' : null}">
+        <option value=""
+                th:text="#{address.component.results.found(${#lists.size(addressSearchResults.content)})}"></option>
+        <option th:each="result : ${addressSearchResults.content}"
+                th:value="${result.uprn}"
+                th:text="${result.fullAddress}"></option>
+      </select>
     </div>
 
     <div class="govuk-button-group">
