@@ -287,7 +287,7 @@ public class ClientServiceTest {
   void findPossibleDuplicatesSearchesBothSurnamesWithTheDateOfBirth() {
     existingClients();
 
-    clientService.findPossibleDuplicates(registration("John", "Jones", null, null, null));
+    clientService.findPossibleDuplicates(registration("John", "Jones", "AB123456C", null, null));
 
     for (String surname : List.of("SMITH", "JONES")) {
       verify(ebsApiClient)
@@ -369,7 +369,7 @@ public class ClientServiceTest {
   @Test
   void findPossibleDuplicatesIgnoresThePostcodeOfAClientWithNoFixedAbode() {
     existingClients(existingClient());
-    ClientFlowFormData form = registration("John", "Jones", null, null, "SW1A 1AA");
+    ClientFlowFormData form = registration("John", "Jones", "ZZ999999Z", null, "SW1A 1AA");
     form.getAddressDetails().setNoFixedAbode(true);
 
     assertEquals(List.of(), clientService.findPossibleDuplicates(form));
@@ -384,6 +384,18 @@ public class ClientServiceTest {
         List.of(),
         clientService.findPossibleDuplicates(
             registration("John", "Jones", "AB123456C", null, null)));
+  }
+
+  @Test
+  void findPossibleDuplicatesSkipsTheLookupWithoutAnIdentifierToMatchOn() {
+    ClientFlowFormData noFixedAbode = registration("John", "Jones", " ", null, "SW1A 1AA");
+    noFixedAbode.getAddressDetails().setNoFixedAbode(true);
+
+    assertEquals(
+        List.of(),
+        clientService.findPossibleDuplicates(registration("John", "Jones", null, null, null)));
+    assertEquals(List.of(), clientService.findPossibleDuplicates(noFixedAbode));
+    verify(ebsApiClient, never()).getClients(any(), any(), any());
   }
 
   @Test

@@ -21,12 +21,17 @@ public record PossibleDuplicateClient(
     POSTCODE
   }
 
+  // The inward code is always the last three characters, so a postcode stored without its space
+  // still splits correctly.
   public String postcodeDistrict() {
     if (postcode == null || postcode.isBlank()) {
       return null;
     }
     String trimmed = postcode.trim();
     int space = trimmed.indexOf(' ');
-    return space > 0 ? trimmed.substring(0, space) : trimmed;
+    if (space > 0) {
+      return trimmed.substring(0, space);
+    }
+    return trimmed.length() >= 5 ? trimmed.substring(0, trimmed.length() - 3) : trimmed;
   }
 }

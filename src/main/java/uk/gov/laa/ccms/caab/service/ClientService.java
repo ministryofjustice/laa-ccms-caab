@@ -72,8 +72,9 @@ public class ClientService {
   /**
    * Finds existing clients who may be the person being registered. A client matches when the first
    * name, a surname (current or at birth) and the date of birth are the same and so is the NI
-   * number, the Home Office reference or the postcode. Both surnames are searched. A failed or slow
-   * lookup returns no matches, so it never stops a registration.
+   * number, the Home Office reference or the postcode. Both surnames are searched, and nothing is
+   * looked up without an identifier to match on. A failed or slow lookup returns no matches, so it
+   * never stops a registration.
    *
    * @param clientFlowFormData the details entered for the new client
    * @return the possible existing records, or an empty list
@@ -91,6 +92,17 @@ public class ClientService {
     try {
       dateOfBirth = DateUtils.convertToLocalDate(basic.getDateOfBirth());
     } catch (DateTimeParseException e) {
+      return List.of();
+    }
+
+    final String postcode =
+        Optional.ofNullable(clientFlowFormData.getAddressDetails())
+            .filter(address -> !Boolean.TRUE.equals(address.getNoFixedAbode()))
+            .map(ClientFormDataAddressDetails::getPostcode)
+            .orElse(null);
+    if (!StringUtils.hasText(basic.getNationalInsuranceNumber())
+        && !StringUtils.hasText(basic.getHomeOfficeNumber())
+        && !StringUtils.hasText(postcode)) {
       return List.of();
     }
 
@@ -123,11 +135,6 @@ public class ClientService {
       return List.of();
     }
 
-    final String postcode =
-        Optional.ofNullable(clientFlowFormData.getAddressDetails())
-            .filter(address -> !Boolean.TRUE.equals(address.getNoFixedAbode()))
-            .map(ClientFormDataAddressDetails::getPostcode)
-            .orElse(null);
     final Set<String> seen = new HashSet<>();
     return candidates.stream()
         .filter(client -> seen.add(client.getClientReferenceNumber()))
