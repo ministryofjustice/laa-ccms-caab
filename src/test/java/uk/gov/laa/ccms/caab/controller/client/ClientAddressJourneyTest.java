@@ -31,7 +31,6 @@ import static uk.gov.laa.ccms.caab.constants.SessionConstants.CREATE_CLIENT_ADDR
 import static uk.gov.laa.ccms.caab.constants.SessionConstants.USER_DETAILS;
 
 import java.util.List;
-import java.util.Map;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -433,33 +432,17 @@ class ClientAddressJourneyTest {
                         containsString("href=\"" + addressUrl + "/search-again?registrationId=")))
             .andReturn();
     final String html = addressPage.getResponse().getContentAsString();
-    for (final var field :
-        Map.of(
-                "houseNameNumber",
-                "10",
-                "addressLine1",
-                "Example Office",
-                "addressLine2",
-                "10,Example Street",
-                "cityTown",
-                "Swansea",
-                "postcode",
-                "SA5 8AB")
-            .entrySet()) {
+    for (final String line :
+        List.of(
+            "10", "Example Office", "10,Example Street", "Swansea", "SA5 8AB", "United Kingdom")) {
       assertThat(
           html,
           matchesPattern(
-              "(?s).*<fieldset[^>]*\\bdisabled\\b[^>]*>.*<input"
-                  + "(?=[^>]*\\bname=\""
-                  + field.getKey()
-                  + "\")"
-                  + "(?=[^>]*\\bvalue=\""
-                  + field.getValue()
-                  + "\")[^>]*>.*</fieldset>.*"));
+              "(?s).*<p[^>]*id=\"saved-address\"[^>]*>.*<span>" + line + "</span>.*</p>.*"));
     }
-    assertThat(html, containsString("value=\"GBR\" selected=\"selected\">United Kingdom"));
+    assertThat(html, not(containsString("name=\"addressLine1\"")));
 
-    // Browsers omit disabled address fields; Next must use the trusted selection in the session.
+    // The read-only view posts no address fields; Next must use the selection in the session.
     mockMvc
         .perform(
             post(addressUrl)
@@ -579,14 +562,12 @@ class ClientAddressJourneyTest {
     assertThat(
         invalidHtml,
         matchesPattern(
-            "(?s).*<fieldset(?=[^>]*\\bdisabled\\b)[^>]*>"
-                + "(?:(?!<fieldset\\b).)*</fieldset>\\s*"
-                + "<fieldset(?=[^>]*\\bid=\"confirmed-address-errors\")"
-                + "(?=[^>]*\\btabindex=\"-1\")"
-                + "(?=[^>]*\\baria-describedby=\"confirmed-address-instruction "
-                + errorIds
-                + "\")(?![^>]*\\bdisabled\\b)[^>]*>\\s*"
-                + "<legend[^>]*>There is a problem with the selected address</legend>.*"));
+            "(?s).*<div(?=[^>]*\\bid=\"confirmed-address-errors\")"
+                + "(?=[^>]*\\btabindex=\"-1\")[^>]*>\\s*"
+                + "<p[^>]*>There is a problem with the selected address</p>.*"));
+    for (final String errorId : errorIds.split(" ")) {
+      assertThat(invalidHtml, containsString("id=\"" + errorId + "\""));
+    }
     for (final String id :
         List.of(
             "confirmed-address-errors", "confirmed-address-instruction", invalidField + "-error")) {
@@ -986,13 +967,12 @@ class ClientAddressJourneyTest {
       if (step == AddressLookupFlowData.Step.MANUAL_ENTRY
           || step == AddressLookupFlowData.Step.CONFIRMED_ADDRESS) {
         final String html = page.getResponse().getContentAsString();
-        assertThat(html, containsString("value=\"Draft address line\""));
         assertThat(html, not(containsString("value=\"find_address\"")));
         assertThat(
             html,
             step == AddressLookupFlowData.Step.CONFIRMED_ADDRESS
-                ? matchesPattern("(?s).*<fieldset[^>]*\\bdisabled\\b[^>]*>.*</fieldset>.*")
-                : not(matchesPattern("(?s).*<fieldset[^>]*\\bdisabled\\b[^>]*>.*</fieldset>.*")));
+                ? containsString("<span>Draft address line</span>")
+                : containsString("value=\"Draft address line\""));
       } else {
         assertSearchComponent(page);
       }
