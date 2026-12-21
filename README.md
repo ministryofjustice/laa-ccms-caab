@@ -85,6 +85,8 @@ JSON, in line with the LAA monitoring and logging guardrail. This is configured 
 `logging.structured` in [`application.yml`](./src/main/resources/application.yml); there is deliberately no
 `logback-spring.xml`, as one would override this configuration.
 
+Unexpected errors also go to Sentry; see [Error monitoring](docs/error-monitoring.md).
+
 ### Running locally
 
 The `local` profile (see [Run the application](#3-run-the-application)) switches structured logging off in favour of a readable console pattern, which
