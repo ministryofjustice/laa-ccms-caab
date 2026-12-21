@@ -144,32 +144,37 @@
     <div th:replace="~{application/partials/address-fragments :: addressFields(${countries})}"></div>
   </th:block>
 
-  <th:block th:fragment="confirmedAddress(countries, changeUrl, manualEntryUrl)"
+  <th:block th:fragment="savedAddress(title, address, countries, changeUrl, manualEntryUrl)"
             th:with="addressFieldNames=${({'houseNameNumber', 'addressLine1', 'addressLine2',
                 'cityTown', 'county', 'postcode', 'country'})},
-                invalidAddressFields=${addressFieldNames.?[#fields.hasErrors(#this)]},
-                invalidAddressErrorIds=${invalidAddressFields.![#this + '-error']}">
-    <fieldset class="govuk-fieldset" disabled>
-      <legend class="govuk-fieldset__legend govuk-fieldset__legend--m">
-        <h2 class="govuk-fieldset__heading" th:text="#{address.component.existing.title}"></h2>
-      </legend>
-      <div th:replace="~{partials/forms :: textInput(
-          'houseNameNumber', #{address.house}, 'govuk-input--width-20')}"></div>
-      <div th:replace="~{application/partials/address-fragments :: addressFields(${countries})}"></div>
-    </fieldset>
-    <fieldset th:if="${!#lists.isEmpty(invalidAddressFields)}"
-              class="govuk-fieldset govuk-!-margin-bottom-3"
-              id="confirmed-address-errors"
-              tabindex="-1"
-              th:attr="aria-describedby=${'confirmed-address-instruction '
-                  + #strings.listJoin(invalidAddressErrorIds, ' ')}">
-      <legend class="govuk-fieldset__legend govuk-fieldset__legend--s"
-              th:text="#{address.component.confirm.errors.title}"></legend>
+                invalidAddressFields=${addressFieldNames.?[#fields.hasErrors(#this)]}">
+    <h2 class="govuk-heading-m" th:text="${title}"></h2>
+    <div th:if="${!#lists.isEmpty(invalidAddressFields)}"
+         class="govuk-form-group govuk-form-group--error"
+         id="confirmed-address-errors"
+         tabindex="-1">
+      <p class="govuk-body govuk-!-font-weight-bold"
+         th:text="#{address.component.confirm.errors.title}"></p>
       <p class="govuk-body" id="confirmed-address-instruction"
          th:text="${manualEntryUrl != null}
              ? #{address.component.confirm.errors.instruction}
              : #{address.component.confirm.errors.changeOnly}"></p>
-    </fieldset>
+      <span th:each="field : ${invalidAddressFields}"
+            th:errors="*{__${field}__}"
+            th:id="${field + '-error'}"
+            class="govuk-error-message"></span>
+    </div>
+    <p class="govuk-body" id="saved-address">
+      <th:block th:each="line : ${ {address.houseNameNumber, address.addressLine1,
+          address.addressLine2, address.cityTown, address.county, address.postcode} }"
+                th:if="${!#strings.isEmpty(line)}">
+        <span th:text="${line}"></span><br>
+      </th:block>
+      <th:block th:each="country : ${countries}"
+                th:if="${country.code == address.country}">
+        <span th:text="${country.description}"></span>
+      </th:block>
+    </p>
     <div th:replace="~{application/partials/address-fragments :: addressActions(
         ${changeUrl}, ${manualEntryUrl})}"></div>
   </th:block>

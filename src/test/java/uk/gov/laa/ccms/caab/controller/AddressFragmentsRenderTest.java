@@ -12,7 +12,6 @@ import static org.springframework.test.web.servlet.setup.MockMvcBuilders.standal
 
 import java.util.Collections;
 import java.util.List;
-import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -697,47 +696,36 @@ class AddressFragmentsRenderTest {
 
   private void assertConfirmedClientAddressFields(final MvcResult result) throws Exception {
     final String html = result.getResponse().getContentAsString();
-    for (final var field :
-        Map.of(
-                "houseNameNumber", "10",
-                "addressLine1", "10 Example Street",
-                "addressLine2", "Example district",
-                "cityTown", "Swansea",
-                "county", "West Glamorgan",
-                "postcode", "SA5 8AB")
-            .entrySet()) {
+    for (final String line :
+        List.of(
+            "10",
+            "10 Example Street",
+            "Example district",
+            "Swansea",
+            "West Glamorgan",
+            "SA5 8AB",
+            "United Kingdom")) {
       assertThat(
           html,
           matchesPattern(
-              "(?s).*<fieldset[^>]*\\bdisabled\\b[^>]*>.*<input"
-                  + "(?=[^>]*\\bname=\""
-                  + field.getKey()
-                  + "\")"
-                  + "(?=[^>]*\\bvalue=\""
-                  + field.getValue()
-                  + "\")[^>]*>.*</fieldset>.*"));
+              "(?s).*<p[^>]*id=\"saved-address\"[^>]*>.*<span>" + line + "</span>.*</p>.*"));
     }
-    assertThat(html, containsString("name=\"country\""));
-    assertThat(html, containsString("value=\"GBR\" selected=\"selected\">United Kingdom"));
+    assertThat(html, not(containsString("disabled")));
+    for (final String field :
+        List.of("houseNameNumber", "addressLine1", "addressLine2", "cityTown", "postcode")) {
+      assertThat(html, not(containsString("name=\"" + field + "\"")));
+    }
   }
 
   private void assertConfirmedAddressErrorTarget(final MvcResult result, final List<String> fields)
       throws Exception {
     final String html = result.getResponse().getContentAsString();
-    final String describedBy =
-        "confirmed-address-instruction "
-            + String.join(" ", fields.stream().map(field -> field + "-error").toList());
     assertThat(
         html,
         matchesPattern(
-            "(?s).*<fieldset(?=[^>]*\\bdisabled\\b)[^>]*>"
-                + "(?:(?!<fieldset\\b).)*</fieldset>\\s*"
-                + "<fieldset(?=[^>]*\\bid=\"confirmed-address-errors\")"
-                + "(?=[^>]*\\btabindex=\"-1\")"
-                + "(?=[^>]*\\baria-describedby=\""
-                + describedBy
-                + "\")(?![^>]*\\bdisabled\\b)[^>]*>\\s*"
-                + "<legend[^>]*>There is a problem with the selected address</legend>.*"));
+            "(?s).*<div(?=[^>]*\\bid=\"confirmed-address-errors\")"
+                + "(?=[^>]*\\btabindex=\"-1\")[^>]*>\\s*"
+                + "<p[^>]*>There is a problem with the selected address</p>.*"));
     assertEquals(1, html.split("id=\"confirmed-address-errors\"", -1).length - 1);
     assertEquals(1, html.split("id=\"confirmed-address-instruction\"", -1).length - 1);
     assertThat(
