@@ -38,6 +38,8 @@ class PossibleDuplicateClientsRenderTest {
         .contains(">National Insurance number<", ">Postcode<")
         .contains("/application/client/12345/confirm", "/application/client/67890/confirm")
         .contains("<span class=\"govuk-visually-hidden\"> for John Smith, postcode SW1A</span>")
+        .contains("<span class=\"govuk-visually-hidden\"> for John Smith, postcode EC1A</span>")
+        .doesNotContain("EC1A1BB")
         .doesNotContain("AB123456C");
   }
 
@@ -75,7 +77,7 @@ class PossibleDuplicateClientsRenderTest {
                       "John",
                       "Smith",
                       LocalDate.of(1990, 2, 1),
-                      "SW1A 1AA",
+                      "EC1A1BB",
                       MatchedOn.POSTCODE))
               : List.of());
       return "test/possible-duplicate-clients-harness";

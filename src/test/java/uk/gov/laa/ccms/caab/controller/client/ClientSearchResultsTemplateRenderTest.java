@@ -85,7 +85,7 @@ class ClientSearchResultsTemplateRenderTest {
     assertThat(cells).isEqualTo(headers);
     assertThat(html)
         .contains(
-            ">Use this record<span class=\"govuk-visually-hidden\"> for Ski Monday</span></a>");
+            ">Use this record<span class=\"govuk-visually-hidden\"> for Ski Monday, postcode SW1H</span></a>");
     if (expectedHeader == null) {
       assertThat(html).doesNotContain("Result</th>", "Number Not Matched");
     } else {
@@ -107,6 +107,7 @@ class ClientSearchResultsTemplateRenderTest {
       row.setFirstName("Ski");
       row.setSurname("Monday");
       row.setClientReferenceNumber("1");
+      row.setPostalCode("SW1H0AA");
       if (criteria.searchedUniqueIdentifierType() != null) {
         row.setUniqueIdentifierMatched(false);
       }
