@@ -50,15 +50,17 @@ public class ClientAddressDetailsValidator extends AbstractClientAddressValidato
       final Errors errors,
       final boolean requireHouseNameNumber) {
     if (!addressDetails.getVulnerableClient() && !addressDetails.getNoFixedAbode()) {
-      validateRequiredField("country", addressDetails.getCountry(), "Country", errors);
       if (requireHouseNameNumber) {
+        validateRequiredField("country", addressDetails.getCountry(), "Country", errors);
         validateRequiredField(
             "houseNameNumber", addressDetails.getHouseNameNumber(), "House name / number", errors);
+        validatePostcodeFormat(addressDetails.getCountry(), addressDetails.getPostcode(), errors);
+        validateRequiredField(
+            "addressLine1", addressDetails.getAddressLine1(), "Address line 1", errors);
+        validateRequiredField("cityTown", addressDetails.getCityTown(), "City / Town", errors);
+      } else {
+        validateComponentRequiredFields(addressDetails, errors);
       }
-      validatePostcodeFormat(addressDetails.getCountry(), addressDetails.getPostcode(), errors);
-      validateRequiredField(
-          "addressLine1", addressDetails.getAddressLine1(), "Address line 1", errors);
-      validateRequiredField("cityTown", addressDetails.getCityTown(), "City / Town", errors);
     } else if (addressDetails.getNoFixedAbode()) {
       validateNoFixedAbode(addressDetails, errors);
     }
@@ -67,6 +69,34 @@ public class ClientAddressDetailsValidator extends AbstractClientAddressValidato
     validateAddressLine2(addressDetails.getAddressLine2(), errors);
     validateCityTown(addressDetails.getCityTown(), errors);
     validateCounty(addressDetails.getCounty(), errors);
+  }
+
+  /** Required-field rules for the address component, in on-screen order with GOV.UK wording. */
+  private void validateComponentRequiredFields(
+      final ClientFormDataAddressDetails addressDetails, final Errors errors) {
+    hasRequiredText(
+        "addressLine1",
+        addressDetails.getAddressLine1(),
+        "Enter address line 1, typically the building and street",
+        errors);
+    hasRequiredText("cityTown", addressDetails.getCityTown(), "Enter town or city", errors);
+    if ("GBR".equals(addressDetails.getCountry())) {
+      if (hasRequiredText("postcode", addressDetails.getPostcode(), "Enter a postcode", errors)) {
+        validateUkPostcodeFormat(addressDetails.getPostcode(), false, errors);
+      }
+    } else {
+      validateInternationalPostcodeFormat(addressDetails.getPostcode(), false, errors);
+    }
+    hasRequiredText("country", addressDetails.getCountry(), "Select a country", errors);
+  }
+
+  private static boolean hasRequiredText(
+      final String field, final String value, final String message, final Errors errors) {
+    if (StringUtils.hasText(value)) {
+      return true;
+    }
+    errors.rejectValue(field, "required." + field, message);
+    return false;
   }
 
   /**
