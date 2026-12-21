@@ -83,24 +83,38 @@ class AddressFragmentsRenderTest {
   }
 
   @Test
-  void resultsReplayEscapedTermsAndRenderUnselectedLinkedRadios() throws Exception {
+  void resultsReplayEscapedTermsAndListEveryResultInOneUnselectedDropdown() throws Exception {
     mockMvc
         .perform(get("/test/address-fragments/results"))
         .andExpect(status().isOk())
         .andExpect(content().string(containsString("&lt;script&gt;alert(1)&lt;/script&gt;")))
         .andExpect(content().string(containsString("&lt;img src=x&gt;")))
         .andExpect(content().string(not(containsString("<script>"))))
-        .andExpect(content().string(containsString("id=\"test-address-result-0\"")))
-        .andExpect(content().string(containsString("for=\"test-address-result-0\"")))
-        .andExpect(content().string(containsString("id=\"test-address-result-1\"")))
-        .andExpect(content().string(not(containsString(" checked"))))
+        .andExpect(
+            content()
+                .string(
+                    containsString("<label class=\"govuk-label govuk-label--m\" for=\"uprn\">")))
+        .andExpect(
+            content()
+                .string(
+                    matchesPattern(
+                        "(?s).*<select\\s+class=\"govuk-select\"\\s+id=\"uprn\"\\s+name=\"uprn\">.*")))
+        .andExpect(
+            content().string(containsString("<option value=\"\">2 addresses found</option>")))
+        .andExpect(content().string(containsString("<option value=\"1001\">")))
+        .andExpect(
+            content()
+                .string(
+                    containsString("<option value=\"1002\">10 Example Street, London</option>")))
+        .andExpect(content().string(not(containsString("type=\"radio\""))))
+        .andExpect(content().string(not(containsString(" selected"))))
         .andExpect(content().string(containsString("href=\"/test/search\"")))
         .andExpect(content().string(containsString("href=\"/test/manual\"")))
         .andExpect(content().string(not(containsString("Next page"))));
   }
 
   @Test
-  void missingSelectionRendersSummaryAndLinkedRadioGroupError() throws Exception {
+  void missingSelectionRendersSummaryAndLinkedDropdownError() throws Exception {
     mockMvc
         .perform(get("/test/address-client-page/results-required-error"))
         .andExpect(status().isOk())
@@ -121,8 +135,11 @@ class AddressFragmentsRenderTest {
             content()
                 .string(
                     matchesPattern(
-                        "(?s).*<fieldset[^>]*"
-                            + "aria-describedby=\"address-results-hint uprn-error\"[^>]*>.*")));
+                        "(?s).*<select(?=[^>]*\\bid=\"uprn\")"
+                            + "(?=[^>]*\\bclass=\"govuk-select govuk-select--error\")"
+                            + "(?=[^>]*\\baria-describedby=\"uprn-error\")[^>]*>.*")))
+        .andExpect(content().string(containsString("href=\"#uprn\"")))
+        .andExpect(content().string(containsString("1 address found")));
   }
 
   @Test
@@ -392,7 +409,10 @@ class AddressFragmentsRenderTest {
             .andExpect(content().string(containsString("10 Example Street")))
             .andExpect(content().string(containsString("Use this address")))
             .andExpect(
-                content().string(containsString("aria-describedby=\"address-results-hint\"")))
+                content()
+                    .string(
+                        matchesPattern("(?s).*<select\\s+class=\"govuk-select\"\\s+id=\"uprn\".*")))
+            .andExpect(content().string(not(containsString("aria-describedby=\"uprn-error\""))))
             .andExpect(content().string(not(containsString("id=\"uprn-error\""))))
             .andExpect(content().string(not(containsString("govuk-form-group--error"))))
             .andReturn();
