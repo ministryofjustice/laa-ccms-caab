@@ -12,14 +12,14 @@ everything else to `#laa-pui-mod-alerts-non-prod`.
 
 | Source | What fires | Defined in |
 |---|---|---|
-| Prometheus, 14 rules per service | 5xx responses, crash looping, out-of-memory, pod not ready, CPU, slow endpoints, database connections, secret changes | `laa-ccms-caab-service/templates/prometheus-rules.yaml` in [laa-ccms-caab-helm-charts](https://github.com/ministryofjustice/laa-ccms-caab-helm-charts) |
-| Prometheus, 8 security rules (UI) | Bursts of failed sign-ins, access denials, CSRF and input rejections, CSP reports; malware found; antivirus scan failing; privileges changed | `charts/laa-ccms-caab-ui/templates/prometheus-security-rules-laa-ccms-caab-ui.yml` in the same repo |
+| Prometheus service rules, for every service | For example 5xx responses, crash looping, out-of-memory, pod not ready, slow endpoints and secret changes | `laa-ccms-caab-service/templates/prometheus-rules.yaml` in [laa-ccms-caab-helm-charts](https://github.com/ministryofjustice/laa-ccms-caab-helm-charts) |
+| Prometheus security rules, UI only | For example bursts of failed sign-ins or access denials, malware found, and privileges changed | `charts/laa-ccms-caab-ui/templates/prometheus-security-rules-laa-ccms-caab-ui.yml` in the same repo |
 | Sentry | A new or regressed error in the UI | See [error monitoring](error-monitoring.md) |
 
 Each Prometheus alert carries `tier` (`danger` or `warning`), `owner`, `environment` and `service`
-labels, and links to the service's dashboard and to its logs in OpenSearch. Seven of the security
-rules count the events `SecurityEventLogger` records in `pui_security_events_total`; the CSP rule
-counts `pui_csp_violation_reports_total`.
+labels, and links to the service's dashboard and to its logs in OpenSearch. Most security rules
+count the events `SecurityEventLogger` records in `pui_security_events_total`. The rule files are
+the source of truth for what fires and when.
 
 ## Checking health
 
