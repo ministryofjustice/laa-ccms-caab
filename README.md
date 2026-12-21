@@ -77,6 +77,9 @@ This project uses [spotless](https://github.com/diffplug/spotless) and [checksty
 
 ## Logging
 
+How the deployed service is monitored, who is alerted, and how to check its health and find its logs:
+see [Monitoring and alerting](docs/monitoring.md).
+
 The service writes its console logs as [Elastic Common Schema (ECS)](https://www.elastic.co/docs/reference/ecs)
 JSON, in line with the LAA monitoring and logging guardrail. This is configured under
 `logging.structured` in [`application.yml`](./src/main/resources/application.yml); there is deliberately no
