@@ -1,5 +1,6 @@
 package uk.gov.laa.ccms.caab.controller.application.search;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -41,6 +42,7 @@ import uk.gov.laa.ccms.caab.bean.validators.application.CaseSearchCriteriaValida
 import uk.gov.laa.ccms.caab.constants.SearchConstants;
 import uk.gov.laa.ccms.caab.exception.CaabApplicationException;
 import uk.gov.laa.ccms.caab.exception.TooManyResultsException;
+import uk.gov.laa.ccms.caab.logging.LogCapture;
 import uk.gov.laa.ccms.caab.mapper.EbsApplicationMapper;
 import uk.gov.laa.ccms.caab.model.ApplicationDetails;
 import uk.gov.laa.ccms.caab.model.BaseApplicationDetail;
@@ -289,5 +291,21 @@ public class CopyCaseSearchControllerTest {
     feeEarners.add(new ContactDetail().id(1).name("FeeEarner1"));
     feeEarners.add(new ContactDetail().id(2).name("FeeEarner2"));
     return feeEarners;
+  }
+
+  @Test
+  public void testInvalidCaseRefIsNotLogged() {
+    try (var logs = new LogCapture(CopyCaseSearchController.class)) {
+      assertThrows(
+          ServletException.class,
+          () ->
+              this.mockMvc.perform(
+                  get("/application/copy-case/{caseRef}/confirm", "typed-by-the-user")
+                      .sessionAttr(CASE_SEARCH_RESULTS, new ArrayList<BaseApplicationDetail>())
+                      .sessionAttr(APPLICATION_FORM_DATA, new ApplicationFormData())));
+
+      assertThat(logs.text()).contains("Invalid copyCaseReferenceNumber");
+      assertThat(logs.text()).doesNotContain("typed-by-the-user");
+    }
   }
 }

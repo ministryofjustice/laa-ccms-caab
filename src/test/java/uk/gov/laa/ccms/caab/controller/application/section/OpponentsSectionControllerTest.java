@@ -1,5 +1,6 @@
 package uk.gov.laa.ccms.caab.controller.application.section;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.any;
@@ -55,6 +56,7 @@ import uk.gov.laa.ccms.caab.bean.validators.opponent.OrganisationSearchCriteriaV
 import uk.gov.laa.ccms.caab.constants.CaseContext;
 import uk.gov.laa.ccms.caab.exception.CaabApplicationException;
 import uk.gov.laa.ccms.caab.exception.TooManyResultsException;
+import uk.gov.laa.ccms.caab.logging.LogCapture;
 import uk.gov.laa.ccms.caab.model.OrganisationResultRowDisplay;
 import uk.gov.laa.ccms.caab.model.ResultsDisplay;
 import uk.gov.laa.ccms.caab.service.AmendmentService;
@@ -1491,5 +1493,23 @@ class OpponentsSectionControllerTest {
             result ->
                 assertInstanceOf(CaabApplicationException.class, result.getResolvedException()));
     verifyNoInteractions(opponentService);
+  }
+
+  @Test
+  void selectSharedOrganisationGet_doesNotLogTheRejectedOrgId() throws Exception {
+    ResultsDisplay<OrganisationResultRowDisplay> resultsDisplay = new ResultsDisplay<>();
+    OrganisationResultRowDisplay organisationResultRowDisplay = new OrganisationResultRowDisplay();
+    organisationResultRowDisplay.setPartyId("different");
+    resultsDisplay.setContent(List.of(organisationResultRowDisplay));
+
+    try (var logs = new LogCapture(OpponentsSectionController.class)) {
+      mockMvc.perform(
+          get("/application/sections/opponents/organisation/{id}/select", "typed-by-the-user")
+              .sessionAttr(ORGANISATION_SEARCH_RESULTS, resultsDisplay)
+              .sessionAttr(USER_DETAILS, user));
+
+      assertThat(logs.text()).contains("Invalid organisation partyId");
+      assertThat(logs.text()).doesNotContain("typed-by-the-user");
+    }
   }
 }
