@@ -13,7 +13,7 @@ Each line is one ECS JSON object. Besides the ECS fields, authenticated requests
 |---|---|
 | `request_id` | One request. Sentry events carry the same value |
 | `sessionID` | A random ID for the HTTP session. It isn't the session cookie |
-| `user_id` | The first 16 hex characters of the SHA-256 of the lower-cased CCMS username. It is the same value for the same user, so activity can be followed without the username |
+| `user_id` | A pseudonymous identifier for the user. It is the same value for the same user, so activity can be followed without the username |
 | `source.ip`, `network.forwarded_ip` | The caller's address, only when `LOG_SOURCE_ADDRESS` is on |
 
 A security event adds `event_type` and `outcome`, and sometimes `event_detail`. A line looks like
