@@ -55,6 +55,7 @@ import uk.gov.laa.ccms.caab.security.SecurityEventLogger;
 import uk.gov.laa.ccms.caab.service.ClientService;
 import uk.gov.laa.ccms.caab.service.CounselService;
 import uk.gov.laa.ccms.data.model.ClientDetails;
+import uk.gov.laa.ccms.data.model.ClientSummary;
 import uk.gov.laa.ccms.data.model.CounselLookupDetail;
 import uk.gov.laa.ccms.data.model.UserDetail;
 
@@ -186,6 +187,25 @@ class PersonalDataInLogsTest {
     assertThatThrownBy(() -> counselSearchMvc().perform(counselSearch()));
 
     assertThatTheSearchReachedEbsWithThePersonalData();
+    assertThatNoPersonalDataWasLogged();
+  }
+
+  @Test
+  void clientRecordsReturnedByEbsAreNotLogged() throws Exception {
+    ebsAnswers(
+        HttpStatus.OK,
+        emptyPage(
+            new ClientDetails()
+                .totalElements(1)
+                .content(
+                    List.of(
+                        new ClientSummary()
+                            .firstName(FORENAME)
+                            .surname(SURNAME)
+                            .dateOfBirth(java.time.LocalDate.of(1980, 2, 3))))));
+
+    clientSearchMvc().perform(clientSearch());
+
     assertThatNoPersonalDataWasLogged();
   }
 
