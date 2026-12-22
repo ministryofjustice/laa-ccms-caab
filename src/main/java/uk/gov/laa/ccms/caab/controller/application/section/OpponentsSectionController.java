@@ -253,7 +253,7 @@ public class OpponentsSectionController {
             .anyMatch(org -> org.getPartyId().equals(organisationId));
 
     if (!validOrgId) {
-      log.error("Invalid organisation partyId {} supplied", organisationId);
+      log.error("Invalid organisation partyId supplied");
       throw new CaabApplicationException("Invalid organisation partyId supplied");
     }
 

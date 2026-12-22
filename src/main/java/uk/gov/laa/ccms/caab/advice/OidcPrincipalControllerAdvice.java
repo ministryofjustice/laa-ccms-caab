@@ -21,6 +21,7 @@ import org.springframework.web.servlet.HandlerMapping;
 import org.springframework.web.util.WebUtils;
 import uk.gov.laa.ccms.caab.controller.HomeController;
 import uk.gov.laa.ccms.caab.exception.CaabApplicationException;
+import uk.gov.laa.ccms.caab.logging.UserIdentifier;
 import uk.gov.laa.ccms.caab.security.ProviderContext;
 import uk.gov.laa.ccms.caab.security.ProviderSessionGeneration;
 import uk.gov.laa.ccms.caab.security.SecurityEventLogger;
@@ -127,7 +128,7 @@ public class OidcPrincipalControllerAdvice {
     try {
       return load.get();
     } catch (RuntimeException e) {
-      log.error("Unable to load user {}", loginId, e);
+      log.error("Unable to load user [{}]", UserIdentifier.pseudonymise(loginId), e);
       return null;
     }
   }
