@@ -2,9 +2,12 @@ package uk.gov.laa.ccms.caab.client;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.view;
 import static org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup;
 
 import ch.qos.logback.classic.Level;
@@ -51,6 +54,8 @@ import uk.gov.laa.ccms.caab.controller.client.ClientSearchResultsController;
 import uk.gov.laa.ccms.caab.mapper.ClientDetailMapper;
 import uk.gov.laa.ccms.caab.mapper.CounselLookupMapper;
 import uk.gov.laa.ccms.caab.mapper.ResultDisplayMapper;
+import uk.gov.laa.ccms.caab.model.ClientResultRowDisplay;
+import uk.gov.laa.ccms.caab.model.ClientResultsDisplay;
 import uk.gov.laa.ccms.caab.security.SecurityEventLogger;
 import uk.gov.laa.ccms.caab.service.ClientService;
 import uk.gov.laa.ccms.caab.service.CounselService;
@@ -204,7 +209,9 @@ class PersonalDataInLogsTest {
                             .surname(SURNAME)
                             .dateOfBirth(java.time.LocalDate.of(1980, 2, 3))))));
 
-    clientSearchMvc().perform(clientSearch());
+    clientSearchMvc()
+        .perform(clientSearch())
+        .andExpect(view().name("application/application-client-search-results"));
 
     assertThatNoPersonalDataWasLogged();
   }
@@ -276,9 +283,26 @@ class PersonalDataInLogsTest {
             new ClientSearchResultsController(
                 clientService,
                 new SecurityEventLogger(mock(PuiMetricService.class)),
-                mock(ResultDisplayMapper.class),
-                mock(SearchConstants.class)))
+                resultDisplayMapper(),
+                searchConstants()))
         .build();
+  }
+
+  private static ResultDisplayMapper resultDisplayMapper() {
+    var row = new ClientResultRowDisplay();
+    row.setFirstName(FORENAME);
+    row.setSurname(SURNAME);
+    var display = new ClientResultsDisplay();
+    display.setContent(List.of(row));
+    var mapper = mock(ResultDisplayMapper.class);
+    when(mapper.toClientResultsDisplay(any())).thenReturn(display);
+    return mapper;
+  }
+
+  private static SearchConstants searchConstants() {
+    var constants = mock(SearchConstants.class);
+    when(constants.getMaxSearchResultsClients()).thenReturn(100);
+    return constants;
   }
 
   private MockMvc counselSearchMvc() {
