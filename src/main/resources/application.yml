@@ -228,6 +228,8 @@ logging:
     org.springframework: ${SPRING_LOGGING_LEVEL:info}
     uk.gov.laa.ccms.caab: ${APP_LOGGING_LEVEL:info}
     reactor.netty: info
+    org.springframework.core.codec: info
+    org.springframework.web.HttpLogging: info
     org.springframework.web.servlet.view: info
     org.springframework.web.reactive.function.client: info
   source-address:

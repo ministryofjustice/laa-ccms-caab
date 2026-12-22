@@ -70,7 +70,7 @@ class PersonalDataInLogsTest {
   private static final String FORENAME = "Jemima";
   private static final String SURNAME = "Smithson";
   private static final String DATE_OF_BIRTH = "03/02/1980";
-  private static final String BIRTH_YEAR = "1980";
+  private static final String ISO_DATE_OF_BIRTH = "1980-02-03";
   private static final String NATIONAL_INSURANCE_NUMBER = "QQ123456C";
 
   private final ListAppender<ILoggingEvent> appender = new ListAppender<>();
@@ -115,6 +115,9 @@ class PersonalDataInLogsTest {
           originalLevels.putIfAbsent(logger, logger.getLevel());
           logger.setLevel(debugOn.contains(name) ? Level.DEBUG : Level.valueOf(level));
         });
+    Logger standInServer = loggerNamed("com.sun.net.httpserver");
+    originalLevels.putIfAbsent(standInServer, standInServer.getLevel());
+    standInServer.setLevel(Level.OFF);
     appender.start();
     rootLogger.addAppender(appender);
 
@@ -183,6 +186,23 @@ class PersonalDataInLogsTest {
     assertThatThrownBy(() -> counselSearchMvc().perform(counselSearch()));
 
     assertThatTheSearchReachedEbsWithThePersonalData();
+    assertThatNoPersonalDataWasLogged();
+  }
+
+  @Test
+  void aCounselSearchRejectedWithPersonalDataInTheResponseLeavesNoneOfItInTheLogs() {
+    ebsAnswers(
+        HttpStatus.BAD_REQUEST,
+        "{\"message\":\"No counsel named "
+            + FORENAME
+            + " "
+            + SURNAME
+            + " born "
+            + DATE_OF_BIRTH
+            + "\"}");
+
+    assertThatThrownBy(() -> counselSearchMvc().perform(counselSearch()));
+
     assertThatNoPersonalDataWasLogged();
   }
 
@@ -275,7 +295,8 @@ class PersonalDataInLogsTest {
   private void assertThatNoPersonalDataWasLogged() {
     assertThat(appender.list).isNotEmpty();
     assertThat(loggedOutput())
-        .doesNotContain(FORENAME, SURNAME, DATE_OF_BIRTH, BIRTH_YEAR, NATIONAL_INSURANCE_NUMBER);
+        .doesNotContain(
+            FORENAME, SURNAME, DATE_OF_BIRTH, ISO_DATE_OF_BIRTH, NATIONAL_INSURANCE_NUMBER);
   }
 
   private String loggedOutput() {
