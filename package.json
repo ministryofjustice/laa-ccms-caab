@@ -1,6 +1,6 @@
 {
   "devDependencies": {
-    "@ministryofjustice/frontend": "^13.0.0",
+    "@ministryofjustice/frontend": "^13.0.1",
     "accessible-autocomplete": "^3.0.2",
     "govuk-frontend": "^6.6.0",
     "gulp": "^5.0.0",
@@ -11,7 +11,7 @@
     "gulp-replace": "^1.1.4",
     "gulp-sass": "^6.0.0",
     "gulp-uglify": "^3.0.2",
-    "sass": "^1.108.2"
+    "sass": "^1.109.0"
   },
   "scripts": {
     "build:frontend": "gulp",
