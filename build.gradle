@@ -157,7 +157,7 @@ dependencies {
     testImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
     testImplementation 'io.projectreactor:reactor-test:3.9.0'
 
-    integrationTestImplementation 'org.wiremock:wiremock-standalone:3.13.2'
+    integrationTestImplementation 'org.wiremock:wiremock-standalone:3.13.3'
 
     testImplementation 'org.testcontainers:testcontainers'
     testImplementation 'org.testcontainers:testcontainers-junit-jupiter'
