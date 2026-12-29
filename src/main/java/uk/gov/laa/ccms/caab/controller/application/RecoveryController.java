@@ -79,7 +79,7 @@ public class RecoveryController {
     }
     final BaseAwardDetail award = loadRecoveryAward(ebsCase, user, awardPath, awardId);
     if (!"next".equals(action) && !"calculate".equals(action)) {
-      log.warn("Rejecting unsupported recovery action {}", action);
+      log.warn("Rejecting unsupported recovery action");
       errors.reject("recovery.action.invalid", "The recovery action is not supported.");
     }
     form.normaliseLegacyFields();

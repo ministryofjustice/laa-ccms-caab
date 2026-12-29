@@ -889,7 +889,7 @@ public class AssessmentService {
     try {
       return Optional.of(LocalDate.parse(date, ASSESSMENT_DATE_FORMATTER));
     } catch (DateTimeParseException exception) {
-      log.debug("Ignoring unparsable assessment date value [{}]", date);
+      log.debug("Ignoring unparsable assessment date value");
       return Optional.empty();
     }
   }
@@ -2409,7 +2409,7 @@ public class AssessmentService {
       if (proceedingEntity != null) {
         final String attributeValue =
             getAssessmentAttribute(proceedingEntity, REQUESTED_SCOPE).getValue();
-        log.debug("Assessment Scope Request value : " + attributeValue);
+        log.debug("Assessment scope request found");
 
         final String scopeInAssessment = getRequestedScopeForAssessmentInput(proceeding);
         if (scopeInAssessment != null && !scopeInAssessment.equalsIgnoreCase(attributeValue)) {

@@ -57,6 +57,8 @@ import uk.gov.laa.ccms.caab.bean.ActiveCase;
 import uk.gov.laa.ccms.caab.bean.provider.ProviderFirmFormData;
 import uk.gov.laa.ccms.caab.bean.validators.BaselineTextValidator;
 import uk.gov.laa.ccms.caab.bean.validators.provider.ProviderFirmValidator;
+import uk.gov.laa.ccms.caab.logging.LogCapture;
+import uk.gov.laa.ccms.caab.logging.UserIdentifier;
 import uk.gov.laa.ccms.caab.security.CcmsOidcUser;
 import uk.gov.laa.ccms.caab.security.ProviderContext;
 import uk.gov.laa.ccms.caab.security.SecurityEventLogger;
@@ -532,5 +534,43 @@ public class ProviderControllerTest {
 
     assertTrue(session.isInvalid());
     assertEquals(providerFirm1, userDetails.getProvider());
+  }
+
+  @Test
+  void aFailedUserReloadAfterSwitchingProviderDoesNotLogTheLoginId() throws Exception {
+    String loginId = "jane.doe@example.com";
+    BaseProvider providerFirm1 = new BaseProvider().id(12345).name("providerFirm1");
+    BaseProvider providerFirm2 = new BaseProvider().id(67890).name("providerFirm2");
+    UserDetail userDetails =
+        new UserDetail()
+            .userId(1)
+            .userType("testUserType")
+            .loginId(loginId)
+            .firms(List.of(providerFirm1, providerFirm2))
+            .provider(providerFirm1)
+            .functions(List.of("CA", "NOT"));
+    ProviderFirmFormData providerFirmFormData = new ProviderFirmFormData();
+    providerFirmFormData.setProviderFirmId(67890);
+    when(userService.updateUserOptions(67890, loginId, "testUserType"))
+        .thenReturn(Mono.just(new ClientTransactionResponse()));
+    when(userService.getUserByLoginId(loginId))
+        .thenReturn(Mono.error(new RuntimeException("User service unavailable")));
+
+    try (var logs = new LogCapture(ProviderController.class)) {
+      try {
+        this.mockMvc.perform(
+            post("/provider-switch")
+                .sessionAttr("user", userDetails)
+                .flashAttr("providerFirmFormData", providerFirmFormData));
+      } catch (Exception expected) {
+        // the switch is refused; only what was logged matters here
+      }
+
+      assertThat(logs.text())
+          .contains(UserIdentifier.pseudonymise(loginId))
+          .doesNotContain("jane.doe");
+    } finally {
+      SecurityContextHolder.clearContext();
+    }
   }
 }

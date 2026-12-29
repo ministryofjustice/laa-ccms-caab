@@ -179,7 +179,7 @@ public class CopyCaseSearchController {
                     application.getCaseReferenceNumber().equals(copyCaseReferenceNumber));
 
     if (!validCaseRef) {
-      log.error("Invalid copyCaseReferenceNumber {} supplied", copyCaseReferenceNumber);
+      log.error("Invalid copyCaseReferenceNumber supplied");
       throw new CaabApplicationException("Invalid copyCaseReferenceNumber supplied");
     }
 

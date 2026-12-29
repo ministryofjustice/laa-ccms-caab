@@ -53,6 +53,8 @@ import org.springframework.web.servlet.HandlerMapping;
 import reactor.core.publisher.Mono;
 import uk.gov.laa.ccms.caab.controller.HomeController;
 import uk.gov.laa.ccms.caab.exception.CaabApplicationException;
+import uk.gov.laa.ccms.caab.logging.LogCapture;
+import uk.gov.laa.ccms.caab.logging.UserIdentifier;
 import uk.gov.laa.ccms.caab.security.CcmsOidcUser;
 import uk.gov.laa.ccms.caab.security.ProviderContext;
 import uk.gov.laa.ccms.caab.security.SecurityEventLogger;
@@ -470,6 +472,32 @@ class OidcPrincipalControllerAdviceTest {
 
         assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
         verify(session).invalidate();
+      } finally {
+        SecurityContextHolder.clearContext();
+      }
+    }
+
+    @Test
+    @DisplayName("A failed user reload logs a pseudonym, not the login id")
+    public void failedReloadDoesNotLogTheLoginId() {
+      when(authentication.getName()).thenReturn("jane.doe@example.com");
+      when(session.getAttribute("user")).thenReturn(userDetails);
+      when(userService.getUserByLoginId(any()))
+          .thenReturn(Mono.error(new RuntimeException("User service unavailable")));
+      HandlerMethod handler = mock(HandlerMethod.class);
+      when(request.getAttribute(HandlerMapping.BEST_MATCHING_HANDLER_ATTRIBUTE))
+          .thenReturn(handler);
+      doReturn(HomeController.class).when(handler).getBeanType();
+      SecurityContextHolder.getContext().setAuthentication(authentication);
+
+      try (var logs = new LogCapture(OidcPrincipalControllerAdvice.class)) {
+        assertThrows(
+            CaabApplicationException.class,
+            () -> advice.addOidcPrincipalToModel(authentication, model, session, request));
+
+        assertThat(logs.text())
+            .contains("Unable to load user", UserIdentifier.pseudonymise("jane.doe@example.com"))
+            .doesNotContain("jane.doe");
       } finally {
         SecurityContextHolder.clearContext();
       }

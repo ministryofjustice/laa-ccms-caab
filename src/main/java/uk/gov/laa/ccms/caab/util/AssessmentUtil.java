@@ -259,12 +259,9 @@ public final class AssessmentUtil {
           return true;
         } else {
           log.info(
-              "CORRUPTED : Assessment : "
-                  + assessment.getCaseReferenceNumber()
-                  + ", EntityId : "
-                  + globalEntity.getName()
-                  + ", Attribute : "
-                  + attribute.getValue());
+              "CORRUPTED : Assessment : {}, EntityId : {}",
+              assessment.getCaseReferenceNumber(),
+              globalEntity.getName());
 
           return false;
         }
@@ -382,9 +379,8 @@ public final class AssessmentUtil {
       }
     }
     log.debug(
-        "Unable to parse stored date [{}] as dd-MM-yyyy or yyyy-MM-dd, "
-            + "will use the un-formatted date on the overview screen",
-        value);
+        "Unable to parse stored date as dd-MM-yyyy or yyyy-MM-dd, "
+            + "will use the un-formatted date on the overview screen");
     return value;
   }
 

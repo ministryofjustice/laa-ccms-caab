@@ -43,6 +43,7 @@ import uk.gov.laa.ccms.caab.bean.award.RecoveryFormData;
 import uk.gov.laa.ccms.caab.bean.validators.BaselineTextValidator;
 import uk.gov.laa.ccms.caab.bean.validators.awards.RecoveryValidator;
 import uk.gov.laa.ccms.caab.constants.FunctionConstants;
+import uk.gov.laa.ccms.caab.logging.LogCapture;
 import uk.gov.laa.ccms.caab.mapper.LiablePartiesDisplayMapper;
 import uk.gov.laa.ccms.caab.mapper.RecoveryMapper;
 import uk.gov.laa.ccms.caab.model.ApplicationDetail;
@@ -679,5 +680,21 @@ class RecoveryControllerTest {
 
   private String url(String path) {
     return "/case/outcome-and-awards/" + path + "/7/recovery";
+  }
+
+  @Test
+  void anUnsupportedActionIsRejectedWithoutLoggingIt() throws Exception {
+    stubAward("cost-award", null);
+    try (var logs = new LogCapture(RecoveryController.class)) {
+      mvc.perform(
+          post(url("cost-award"))
+              .param("action", "typed-by-the-user")
+              .param("solicitorRecoveryAmount", "-1")
+              .sessionAttr(CASE, ebsCase)
+              .sessionAttr(USER_DETAILS, user));
+
+      assertThat(logs.text()).contains("Rejecting unsupported recovery action");
+      assertThat(logs.text()).doesNotContain("typed-by-the-user");
+    }
   }
 }

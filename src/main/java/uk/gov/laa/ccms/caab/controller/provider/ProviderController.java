@@ -20,6 +20,7 @@ import org.springframework.web.util.WebUtils;
 import uk.gov.laa.ccms.caab.bean.provider.ProviderFirmFormData;
 import uk.gov.laa.ccms.caab.bean.validators.provider.ProviderFirmValidator;
 import uk.gov.laa.ccms.caab.exception.CaabApplicationException;
+import uk.gov.laa.ccms.caab.logging.UserIdentifier;
 import uk.gov.laa.ccms.caab.security.ProviderContext;
 import uk.gov.laa.ccms.caab.security.ProviderSessionGeneration;
 import uk.gov.laa.ccms.caab.security.SecurityEventLogger;
@@ -107,7 +108,9 @@ public class ProviderController {
     if (reloadedUser == null
         || reloadedUser.getProvider() == null
         || !newProvider.getId().equals(reloadedUser.getProvider().getId())) {
-      log.error("User {} could not be reloaded for the selected provider", user.getLoginId());
+      log.error(
+          "User [{}] could not be reloaded for the selected provider",
+          UserIdentifier.pseudonymise(user.getLoginId()));
       SecurityContextHolder.clearContext();
       ProviderContext.clear();
       session.invalidate();
@@ -131,7 +134,7 @@ public class ProviderController {
     try {
       return userService.getUserByLoginId(loginId).block();
     } catch (RuntimeException e) {
-      log.error("Unable to reload user {}", loginId, e);
+      log.error("Unable to reload user [{}]", UserIdentifier.pseudonymise(loginId), e);
       return null;
     }
   }

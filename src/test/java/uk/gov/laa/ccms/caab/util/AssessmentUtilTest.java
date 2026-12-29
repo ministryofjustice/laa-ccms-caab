@@ -1,5 +1,6 @@
 package uk.gov.laa.ccms.caab.util;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -23,6 +24,7 @@ import uk.gov.laa.ccms.caab.assessment.model.AssessmentEntityDetail;
 import uk.gov.laa.ccms.caab.assessment.model.AssessmentEntityTypeDetail;
 import uk.gov.laa.ccms.caab.assessment.model.AssessmentRelationshipDetail;
 import uk.gov.laa.ccms.caab.constants.assessment.AssessmentRelationship;
+import uk.gov.laa.ccms.caab.logging.LogCapture;
 
 public class AssessmentUtilTest {
 
@@ -218,5 +220,42 @@ public class AssessmentUtilTest {
         AssessmentUtil.getRelatedEntities(relationshipDetail, assessment);
 
     assertTrue(result.isEmpty());
+  }
+
+  @Test
+  void aMismatchedAttributeValueIsNotLogged() {
+    final AssessmentDetail assessment = new AssessmentDetail();
+    assessment.setCaseReferenceNumber("CASE123");
+    final AssessmentEntityDetail globalEntity = new AssessmentEntityDetail();
+    globalEntity.setName("CASE123");
+    final AssessmentAttributeDetail attributeDetail = new AssessmentAttributeDetail();
+    attributeDetail.setName(APPLICATION_CASE_REF.name());
+    attributeDetail.setValue("typed-by-the-user");
+    globalEntity.setAttributes(Collections.singletonList(attributeDetail));
+    final AssessmentEntityTypeDetail globalEntityType = new AssessmentEntityTypeDetail();
+    globalEntityType.setName(GLOBAL.getType());
+    globalEntityType.setEntities(Collections.singletonList(globalEntity));
+    assessment.setEntityTypes(Collections.singletonList(globalEntityType));
+
+    try (var logs = new LogCapture(AssessmentUtil.class)) {
+      AssessmentUtil.isAssessmentReferenceConsistent(assessment);
+
+      assertThat(logs.text()).contains("CORRUPTED", "CASE123");
+      assertThat(logs.text()).doesNotContain("typed-by-the-user");
+    }
+  }
+
+  @Test
+  void anUnparsableStoredDateIsNotLogged() {
+    final AssessmentAttributeDetail attribute = new AssessmentAttributeDetail();
+    attribute.setValue("31-31-1980");
+    attribute.setType("DATE");
+
+    try (var logs = new LogCapture(AssessmentUtil.class)) {
+      AssessmentUtil.getFormattedAttributeValue(attribute);
+
+      assertThat(logs.text()).contains("Unable to parse stored date");
+      assertThat(logs.text()).doesNotContain("31-31-1980");
+    }
   }
 }
