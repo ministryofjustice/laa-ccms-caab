@@ -7,13 +7,13 @@ them see [Monitoring and alerting](monitoring.md). For what Sentry receives see
 
 ## Fields on every line
 
-Each line is one ECS JSON object. Besides the ECS fields, authenticated requests add:
+Each line is one ECS JSON object. Besides the ECS fields, every request adds `request_id` and `sessionID`, and an authenticated request adds `user_id`:
 
 | Field | Meaning |
 |---|---|
 | `request_id` | One request. Sentry events carry the same value |
-| `sessionID` | A random ID for the HTTP session. It isn't the session cookie |
-| `user_id` | A pseudonymous identifier for the user. It is the same value for the same user, so activity can be followed without the username |
+| `sessionID` | A random ID, reused across the requests of one HTTP session. A request with no session gets its own new ID. It isn't the session cookie |
+| `user_id` | Authenticated requests only. A pseudonymous identifier for the user. It is the same value for the same user, so activity can be followed without the username |
 | `source.ip`, `network.forwarded_ip` | The caller's address, only when `LOG_SOURCE_ADDRESS` is on |
 
 A security event adds `event_type` and `outcome`, and sometimes `event_detail`. A line looks like
@@ -66,8 +66,8 @@ the values.
 
 ## Samples
 
-These lines were produced by running `SecurityEventLogger` through the production ECS encoder. The
-identifiers are made up.
+These lines were produced by running `SecurityEventLogger` and the EBS error handler through the
+production ECS encoder. The identifiers are made up, and the stack trace on the error line is left out.
 
 Sign-in succeeded, and a sign-in refused because the user has no CCMS account:
 
@@ -80,7 +80,7 @@ Sign-out, and a refused request:
 
 ```json
 { "log": { "level": "INFO" }, "message": "User logged out", "request_id": "7f3c1a9e-5b2d-4e68-9c41-0a8d2f6b3e17", "sessionID": "9f5de6e6-b841-4398-932d-d95fb651748c", "user_id": "d48722fc2e5ea8d2", "event_type": "LOGOUT", "outcome": "SUCCESS" }
-{ "log": { "level": "WARN" }, "message": "Access denied", "request_id": "7f3c1a9e-5b2d-4e68-9c41-0a8d2f6b3e17", "sessionID": "9f5de6e6-b841-4398-932d-d95fb651748c", "user_id": "d48722fc2e5ea8d2", "event_type": "AUTHORIZATION_DENIED", "outcome": "DENIED", "event_detail": "GET /notifications/{id}" }
+{ "log": { "level": "WARN" }, "message": "Access denied", "request_id": "7f3c1a9e-5b2d-4e68-9c41-0a8d2f6b3e17", "sessionID": "9f5de6e6-b841-4398-932d-d95fb651748c", "user_id": "d48722fc2e5ea8d2", "event_type": "AUTHORIZATION_DENIED", "outcome": "DENIED", "event_detail": "GET /notifications/{notification_id}" }
 ```
 
 Permissions at sign-in, and a change within a session:
@@ -93,15 +93,24 @@ Permissions at sign-in, and a change within a session:
 A notification viewed, and a client search:
 
 ```json
-{ "log": { "level": "INFO", "logger": "uk.gov.laa.ccms.caab.audit" }, "message": "Case or client data accessed", "user_id": "d48722fc2e5ea8d2", "event_type": "DATA_ACCESS", "action": "VIEW", "outcome": "SUCCESS", "session_case_reference": "300000001", "session_client_reference": "CL1234567", "notification_id": "9876543", "path": "/notifications/{id}" }
+{ "log": { "level": "INFO", "logger": "uk.gov.laa.ccms.caab.audit" }, "message": "Case or client data accessed", "user_id": "d48722fc2e5ea8d2", "event_type": "DATA_ACCESS", "action": "VIEW", "outcome": "SUCCESS", "session_case_reference": "300000001", "session_client_reference": "CL1234567", "notification_id": "9876543", "path": "/notifications/{notification_id}" }
 { "log": { "level": "INFO", "logger": "uk.gov.laa.ccms.caab.audit" }, "message": "Records searched", "user_id": "d48722fc2e5ea8d2", "event_type": "DATA_ACCESS", "action": "SEARCH", "outcome": "SUCCESS", "search_type": "CLIENT", "criteria_fields": "forename,surname,dateOfBirth", "result_count": 3, "page": 0 }
+```
+
+A change that failed, an upload the antivirus scan rejected, input refused, and a request refused for its CSRF token:
+
+```json
+{ "log": { "level": "INFO", "logger": "uk.gov.laa.ccms.caab.audit" }, "message": "Case or client data accessed", "request_id": "7f3c1a9e-5b2d-4e68-9c41-0a8d2f6b3e17", "sessionID": "9f5de6e6-b841-4398-932d-d95fb651748c", "user_id": "d48722fc2e5ea8d2", "event_type": "DATA_ACCESS", "action": "CHANGE", "outcome": "FAILURE", "session_case_reference": "300000001", "session_client_reference": "CL1234567", "proceeding_id": "12345", "path": "/case/{case_id}/proceedings/{proceeding_id}" }
+{ "log": { "level": "WARN" }, "message": "Uploaded file scanned", "request_id": "7f3c1a9e-5b2d-4e68-9c41-0a8d2f6b3e17", "sessionID": "9f5de6e6-b841-4398-932d-d95fb651748c", "user_id": "d48722fc2e5ea8d2", "event_type": "FILE_SCAN", "outcome": "DENIED", "case_reference": "300000001", "ccms_module": "APPLICATION" }
+{ "log": { "level": "WARN" }, "message": "Request input rejected", "request_id": "7f3c1a9e-5b2d-4e68-9c41-0a8d2f6b3e17", "sessionID": "9f5de6e6-b841-4398-932d-d95fb651748c", "user_id": "d48722fc2e5ea8d2", "event_type": "INPUT_REJECTED", "outcome": "DENIED", "event_detail": "MissingServletRequestParameterException", "http_method": "POST", "path": "/case/{case_id}/proceedings" }
+{ "log": { "level": "WARN" }, "message": "Request refused: CSRF token rejected", "request_id": "7f3c1a9e-5b2d-4e68-9c41-0a8d2f6b3e17", "sessionID": "9f5de6e6-b841-4398-932d-d95fb651748c", "user_id": "d48722fc2e5ea8d2", "event_type": "CSRF_REJECTED", "outcome": "DENIED", "event_detail": "InvalidCsrfTokenException", "http_method": "POST", "path": "/case/{case_id}/proceedings" }
 ```
 
 An upload refused, and an error from a failed call to EBS:
 
 ```json
 { "log": { "level": "WARN" }, "message": "Uploaded file rejected", "user_id": "d48722fc2e5ea8d2", "event_type": "FILE_REJECTED", "outcome": "DENIED", "event_detail": "EXTENSION_NOT_ALLOWED" }
-{ "log": { "level": "ERROR", "logger": "uk.gov.laa.ccms.caab.client.AbstractApiClientErrorHandler" }, "message": "Failed to retrieve Clients with parameters: first-name, surname - the API responded: [status 500]", "request_id": "7f3c1a9e-5b2d-4e68-9c41-0a8d2f6b3e17", "sessionID": "9f5de6e6-b841-4398-932d-d95fb651748c", "user_id": "d48722fc2e5ea8d2" }
+{ "log": { "level": "ERROR", "logger": "uk.gov.laa.ccms.caab.client.AbstractApiClientErrorHandler" }, "message": "Failed to retrieve Clients with parameters: first-name, surname - the API responded: status=500", "request_id": "7f3c1a9e-5b2d-4e68-9c41-0a8d2f6b3e17", "sessionID": "9f5de6e6-b841-4398-932d-d95fb651748c", "user_id": "d48722fc2e5ea8d2" }
 ```
 
 ## What is kept out of the logs
@@ -115,7 +124,7 @@ Logs carry identifiers, not personal data. The rules:
   parameters, never their values.
 - **API error bodies** are logged through `LogMasker.errorSummary`, which keeps only the status and
   the code and field name of each error, and reports anything else as omitted.
-- **URLs** are logged with their query string removed, and routes by template (`/notifications/{id}`)
+- **URLs** are logged with their query string removed, and routes by template (`/notifications/{notification_id}`)
   so ids in the path aren't repeated.
 - **Exception messages** aren't printed. A stack trace keeps its exception classes and locations. The
   JSON output drops the message of an exception (`ErrorMessageRedactingJsonMembersCustomizer`), and
