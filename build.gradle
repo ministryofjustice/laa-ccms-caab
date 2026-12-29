@@ -58,6 +58,11 @@ configurations.configureEach {
             details.useVersion '3.1.10'
             details.because 'Snyk override (SNYK-JAVA-TOOLSJACKSONCORE-24426172 and three related); the Boot BOM pins 3.1.8'
         }
+        if (details.requested.group == 'org.apache.httpcomponents.client5'
+                && details.requested.name == 'httpclient5') {
+            details.useVersion '5.6.6'
+            details.because 'Snyk override (SNYK-JAVA-ORGAPACHEHTTPCOMPONENTSCLIENT5-24872700 and -24872755); the Boot BOM pins 5.6.5'
+        }
     }
 }
 
