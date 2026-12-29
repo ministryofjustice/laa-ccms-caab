@@ -54,7 +54,7 @@ writes these. Each one is also counted in the Prometheus counter `pui_security_e
 | `AUTHORIZATION_DENIED` | `DENIED` | warn | A rule or a controller refuses a signed-in user | `event_detail`: method and route template; `missing_functions` when a rule names them |
 | `PERMISSIONS_LOADED` | `SUCCESS` | info | The user's CCMS functions are loaded at sign-in | `event_detail`: the function codes |
 | `PRIVILEGES_CHANGED` | `SUCCESS` | info, or warn when one is added | The user's functions change within a session | `privileges_added`, `privileges_removed` |
-| `DATA_ACCESS` | `SUCCESS`, `FAILURE` | info | A case, client, notification or document is viewed, changed, searched or downloaded | `action`, `session_case_reference`, `session_client_reference`, the ids requested, `path` |
+| `DATA_ACCESS` | `SUCCESS`, `FAILURE` | info | A case, client, notification or document is viewed, changed, searched or downloaded | `action`, `session_case_reference`, `session_client_reference`, the ids requested, `path`. A search (`action` `SEARCH`) has `search_type`, `criteria_fields`, `result_count` and `page` instead, and `event_detail` when it fails |
 | `FILE_SCAN` | `SUCCESS`, `DENIED`, `FAILURE` | info, warn, error | An uploaded file is scanned for malware | `case_reference`, `ccms_module` |
 | `FILE_REJECTED` | `DENIED` | warn | An upload is refused before it is scanned | `event_detail`: the reason code |
 | `INPUT_REJECTED` | `DENIED` | warn | Request input fails validation or binding | `event_detail`: exception class; `http_method`, `path` |
@@ -124,8 +124,9 @@ Logs carry identifiers, not personal data. The rules:
   parameters, never their values.
 - **API error bodies** are logged through `LogMasker.errorSummary`, which keeps only the status and
   the code and field name of each error, and reports anything else as omitted.
-- **URLs** are logged with their query string removed, and routes by template (`/notifications/{notification_id}`)
-  so ids in the path aren't repeated.
+- **URLs** are logged without their query string. Security and data-access events record the route
+  template (`/notifications/{notification_id}`), so ids in the path aren't repeated. The request line
+  logged for each controller request is the path as requested, so it can carry an id.
 - **Exception messages** aren't printed. A stack trace keeps its exception classes and locations. The
   JSON output drops the message of an exception (`ErrorMessageRedactingJsonMembersCustomizer`), and
   `MessagelessStackTracePrinter` does the same for the stack trace.
