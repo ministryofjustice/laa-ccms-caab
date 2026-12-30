@@ -42,3 +42,20 @@ Alternatively, run the Gradle task, which runs `npm ci` and then the same build:
 
 If Gradle reports `A problem occurred starting process 'command 'npm''` but `npm --version`
 works in the same terminal, try a fresh Gradle daemon with `./gradlew buildFrontend --no-daemon`.
+
+### Dependency pull requests
+
+GitHub Actions rebuilds assets when a pull request changes `package.json` or
+`package-lock.json`. On ordinary PRs, the check fails if the rebuilt files differ from the
+committed files. On an npm Dependabot PR to the default branch that changes only those
+manifests, a separate workflow commits the generated files to the same PR. It does not run
+npm, execute PR code, or overwrite a newer PR head. The `[dependabot skip]` commit marker
+lets Dependabot replace the generated commit during a rebase, triggering a rebuild.
+
+This requires a GitHub app to be installed on this repository with the **Contents:
+Read and write** permission. The pipeline uses the `LAA_CCMS_CAAB_SERVICE_APP_ID` Actions variable
+and `LAA_CCMS_CAAB_SERVICE_KEY` Actions secret. The App token is scoped to
+this repository and lets the generated commit trigger the existing push-based feature build.
+The publisher workflow must be on the default branch before it can run. If write-back is
+unavailable or the PR needs source changes as part of the upgrade, rebuild and commit the
+assets manually.

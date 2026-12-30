@@ -1,0 +1,102 @@
+name: Publish Dependabot frontend assets
+
+on:
+  workflow_run:
+    workflows: [Check frontend assets]
+    types: [completed]
+    branches: ['dependabot/npm_and_yarn/**']
+
+permissions:
+  actions: read
+  contents: read
+  pull-requests: read
+
+jobs:
+  publish:
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.actor.login == 'dependabot[bot]' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+      HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+      ARTIFACT_NAME: frontend-assets-${{ github.event.workflow_run.run_attempt }}.json
+    steps:
+      - name: Verify source run and current pull request
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          WORKFLOW_ID: ${{ github.event.workflow_run.workflow_id }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          workflow=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/check-frontend-assets.yml" --jq '.id')
+          if [[ "$WORKFLOW_ID" != "$workflow" || "$HEAD_BRANCH" != dependabot/npm_and_yarn/* ]]; then
+            echo "::error::Unexpected frontend asset source workflow or branch."
+            exit 1
+          fi
+
+          artifact=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/artifacts" \
+            -f "name=$ARTIFACT_NAME" --jq '.artifacts[] | select(.expired == false) | .id')
+          if [[ -z "$artifact" ]]; then
+            echo "No generated changes to publish."
+            exit 0
+          fi
+
+          prs=$(gh api --method GET "repos/$GITHUB_REPOSITORY/pulls" \
+            -f state=open -f "base=$DEFAULT_BRANCH" -f "head=$GITHUB_REPOSITORY_OWNER:$HEAD_BRANCH")
+          pr=$(jq -r --arg sha "$HEAD_SHA" --arg repo "$GITHUB_REPOSITORY" '
+            .[] | select(.user.login == "dependabot[bot]" and .head.sha == $sha and
+              .head.repo.full_name == $repo) | .number' <<< "$prs")
+          if [[ -z "$pr" ]]; then
+            echo "The Dependabot pull request is closed or no longer at the built revision."
+            exit 0
+          fi
+          if [[ ! "$artifact" =~ ^[0-9]+$ || ! "$pr" =~ ^[0-9]+$ ]]; then
+            echo "::error::Expected exactly one source artifact and pull request."
+            exit 1
+          fi
+
+          files=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/pulls/$pr/files")
+          if ! jq -e 'add | length > 0 and all(.[]; .status == "modified" and
+              (.filename == "package.json" or .filename == "package-lock.json"))' <<< "$files" >/dev/null; then
+            echo "::error::Automatic publication only supports Dependabot PRs that modify the npm manifests. Rebuild and commit the assets manually for this PR."
+            exit 1
+          fi
+          echo "artifact=$artifact" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.source.outputs.artifact != ''
+        with:
+          # workflow_run uses the default branch; never check out or run the PR here.
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: steps.source.outputs.artifact != ''
+        with:
+          artifact-ids: ${{ steps.source.outputs.artifact }}
+          github-token: ${{ github.token }}
+          run-id: ${{ github.event.workflow_run.id }}
+          path: ${{ runner.temp }}/frontend-upload
+          skip-decompress: true
+      - name: Validate generated files
+        if: steps.source.outputs.artifact != ''
+        run: |
+          bash scripts/frontend-asset-changes.sh prepare \
+            "$RUNNER_TEMP/frontend-upload/$ARTIFACT_NAME" \
+            "$GITHUB_REPOSITORY" "$HEAD_BRANCH" "$HEAD_SHA" > "$RUNNER_TEMP/frontend-commit.json"
+      - name: Create repository-scoped App token
+        id: app
+        if: steps.source.outputs.artifact != ''
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.LAA_CCMS_CAAB_SERVICE_APP_ID }}
+          private-key: ${{ secrets.LAA_CCMS_CAAB_SERVICE_KEY }}
+          permission-contents: write
+      - name: Commit the assets if the PR head still matches
+        if: steps.source.outputs.artifact != ''
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+        run: gh api graphql --input "$RUNNER_TEMP/frontend-commit.json" --jq '.data.createCommitOnBranch.commit.url'
