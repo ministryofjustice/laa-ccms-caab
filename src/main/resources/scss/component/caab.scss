@@ -51,67 +51,6 @@
     background: #dee0e2;
 }
 
-.ccms-header-strip__content {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 4px 24px;
-}
-
-.ccms-header-strip__case,
-.ccms-header-strip__provider {
-    min-width: 0;
-    overflow-wrap: anywhere;
-}
-
-.ccms-header-strip__provider-name {
-    font-weight: 700;
-}
-
-@media (max-width: 40.0525em) {
-    .ccms-header-strip {
-        padding: 0;
-        border-bottom: 0;
-    }
-
-    .ccms-header-strip__content {
-        flex-direction: column-reverse;
-        flex-wrap: nowrap;
-        align-items: stretch;
-        gap: 0;
-        margin: 0;
-    }
-
-    .ccms-header-strip__case,
-    .ccms-header-strip__provider {
-        padding: 10px 15px;
-        border-bottom: 1px solid #cecece;
-    }
-
-    .ccms-header-strip__case {
-        padding-right: 0;
-    }
-
-    .ccms-header-strip__provider {
-        background: #f4f8fb;
-        border-bottom-color: #8eb8dc;
-    }
-
-    .ccms-header-strip__provider-name {
-        font-weight: 400;
-    }
-
-    .ccms-header-strip__label {
-        position: absolute;
-        width: 1px;
-        height: 1px;
-        overflow: hidden;
-        clip-path: inset(50%);
-        white-space: nowrap;
-    }
-}
-
 .ccms-nowrap {
     white-space: nowrap;
 }

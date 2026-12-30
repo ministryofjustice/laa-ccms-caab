@@ -24,8 +24,26 @@
 
 .moj-header__account-list {
   align-items: center;
+  gap: 12px 25px;
 }
 
 .ccms-account-details {
+  line-height: 1.25;
   overflow-wrap: anywhere;
+
+  .js-inline & {
+    text-align: right;
+  }
+
+  .govuk-link {
+    text-underline-offset: 3px;
+  }
+}
+
+.ccms-account-details__line {
+  display: block;
+
+  & + & {
+    margin-top: 5px;
+  }
 }

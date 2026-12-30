@@ -1,25 +1,13 @@
-<div th:fragment="phase-banner"
-     th:if="${user != null and (activeCase != null or user.provider != null)}"
-     class="govuk-phase-banner ccms-header-strip"
-     th:classappend="${activeCase != null} ? 'ccms-phase-banner-active'">
-  <div class="govuk-width-container ccms-header-strip__content">
-    <p th:if="${activeCase != null}"
-       class="govuk-body govuk-!-font-size-16 govuk-!-margin-bottom-0 ccms-header-strip__case">
+<div th:fragment="phase-banner" th:if="${user != null and activeCase != null}"
+     class="govuk-phase-banner ccms-phase-banner-active">
+  <div class="govuk-width-container">
+    <p class="govuk-body govuk-!-font-size-16 govuk-!-margin-bottom-0 ccms-nowrap">
       <img class="govuk-!-padding-left-2 govuk-!-padding-right-2"
            th:src="@{/assets/ccms/case-open.png}" alt="case"/>
       <span class="govuk-!-padding-right-2" th:text="${activeCase.client}"></span>
       <span class="govuk-!-padding-right-2" th:text="${activeCase.caseReferenceNumber}"></span>
-      <span th:text="${activeCase.providerCaseReferenceNumber}"></span>
-    </p>
-    <p th:if="${user.provider != null}"
-       class="govuk-body govuk-!-font-size-16 govuk-!-margin-bottom-0 ccms-header-strip__provider">
-      <span class="ccms-header-strip__label" th:text="#{site.header.onBehalfOf}"></span>
-      <span class="ccms-header-strip__provider-name" th:text="${user.provider.name}"></span>
-      <a th:if="${pageCategory == 'home' and #lists.size(user.firms) > 1}"
-         id="switch-provider-link"
-         class="govuk-link govuk-link--no-visited-state"
-         th:href="@{/provider-switch}">[[#{site.header.change}]]<span
-          class="govuk-visually-hidden" th:text="| #{site.header.provider}|"></span></a>
+      <span class="govuk-!-padding-right-2"
+            th:text="${activeCase.providerCaseReferenceNumber}"></span>
     </p>
   </div>
 </div>

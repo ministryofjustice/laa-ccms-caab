@@ -39,7 +39,18 @@
                 <ul class="moj-header__list moj-header__account-list">
                     <li class="moj-header__list-item ccms-account-details govuk-!-font-size-16">
                         <span class="govuk-visually-hidden" th:text="#{site.header.loggedInAs}"></span>
-                        <span sec:authentication="name"></span>
+                        <span class="ccms-account-details__line" sec:authentication="name"></span>
+                        <span th:if="${user.provider != null}" class="ccms-account-details__line"
+                              th:with="canSwitch=${pageCategory == 'home' and #lists.size(user.firms) > 1}">
+                            <span class="govuk-visually-hidden" th:text="#{site.header.onBehalfOf}"></span>
+                            <a th:if="${canSwitch}"
+                               id="switch-provider-link"
+                               class="govuk-link govuk-link--inverse"
+                               th:href="@{/provider-switch}"
+                               th:aria-label="#{site.header.switchProvider(${user.provider.name})}"
+                               th:text="${user.provider.name}"></a>
+                            <span th:unless="${canSwitch}" th:text="${user.provider.name}"></span>
+                        </span>
                     </li>
                     <li class="moj-header__list-item moj-header__account-list-item">
                         <a class="moj-header__link govuk-!-font-weight-bold" th:href="@{/logout}"
