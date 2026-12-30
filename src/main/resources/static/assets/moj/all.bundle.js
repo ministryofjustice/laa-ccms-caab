@@ -14,7 +14,7 @@
    *
    * {@link https://github.com/ministryofjustice/moj-frontend/releases}
    */
-  const version = '13.0.0';
+  const version = '13.1.0';
 
   /**
    * GOV.UK Frontend helpers
