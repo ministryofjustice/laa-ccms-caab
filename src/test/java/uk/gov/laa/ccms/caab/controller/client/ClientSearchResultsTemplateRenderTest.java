@@ -6,7 +6,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup;
 
 import java.util.List;
-import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -25,6 +24,7 @@ import org.thymeleaf.templatemode.TemplateMode;
 import uk.gov.laa.ccms.caab.bean.ClientSearchCriteria;
 import uk.gov.laa.ccms.caab.model.ClientResultRowDisplay;
 import uk.gov.laa.ccms.caab.model.ClientResultsDisplay;
+import uk.gov.laa.ccms.data.model.UserDetail;
 
 class ClientSearchResultsTemplateRenderTest {
 
@@ -116,7 +116,7 @@ class ClientSearchResultsTemplateRenderTest {
       results.setTotalPages(1);
       model.addAttribute("clientSearchCriteria", criteria);
       model.addAttribute("clientSearchResults", results);
-      model.addAttribute("user", Map.of("functions", List.of()));
+      model.addAttribute("user", new UserDetail().functions(List.of()));
       return "application/application-client-search-results";
     }
   }

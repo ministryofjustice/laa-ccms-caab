@@ -42,6 +42,7 @@ import org.thymeleaf.templatemode.TemplateMode;
 import org.thymeleaf.templateresolver.ClassLoaderTemplateResolver;
 import org.thymeleaf.web.IWebExchange;
 import org.thymeleaf.web.servlet.JakartaServletWebApplication;
+import uk.gov.laa.ccms.caab.bean.ActiveCase;
 import uk.gov.laa.ccms.caab.config.UserRoleProvider;
 import uk.gov.laa.ccms.caab.model.BaseNotificationAttachmentDetail;
 import uk.gov.laa.ccms.caab.util.UserRoleUtil;
@@ -235,30 +236,66 @@ class PrivilegeTemplateRenderTest {
             ">Help</a>")
         .containsPattern(
             "(?s)<nav [^>]*aria-label=\"Account navigation\"[^>]*>.*?"
-                + "Logged in as:.*?>user</span>.*?On behalf of:.*?>Test Provider</span>.*?"
+                + "Logged in as:</span>\\s*<span>user</span>\\s*</li>.*?"
                 + "href=\"/logout\">Sign out</a>\\s*</li>\\s*</ul>\\s*</nav>")
         .containsPattern(
             "(?s)class=\"govuk-service-navigation__service-name\">\\s*"
                 + "<a [^>]*href=\"/home\"\\s+aria-current=\"page\">"
                 + "Client and Cost Management System</a>\\s*</span>\\s*<nav")
         .doesNotContainPattern("(?s)<a\\b[^>]*>\\s*Home\\s*</a>")
-        .doesNotContain("switch-provider-link", "class=\"govuk-phase-banner");
+        .doesNotContain("switch-provider-link", "ccms-phase-banner-active");
   }
 
   @Test
-  void accountNavigationPreservesTheProviderSwitchLinkForUsersWithMultipleFirms() {
-    final var provider = new BaseProvider().name("Test Provider");
-    final var user =
-        new UserDetail()
-            .functions(List.of("YCA"))
-            .provider(provider)
-            .firms(List.of(provider, new BaseProvider().name("Other Provider")));
+  void headerStripShowsTheProviderWithoutAChangeLinkForUsersWithOneFirm() {
+    assertThat(renderHome("YCA"))
+        .containsOnlyOnce(">Test Provider</span>")
+        .containsPattern(
+            "(?s)ccms-header-strip__provider\".*?>Acting on behalf of:</span>.*?>Test Provider<")
+        .doesNotContain("switch-provider-link", "ccms-phase-banner-active");
+  }
 
-    assertThat(renderHome(Map.of("user", user), "YCA"))
+  @Test
+  void headerStripLinksToTheProviderSwitchOnHomeForUsersWithMultipleFirms() {
+    assertThat(renderHome(Map.of("user", userWithTwoFirms()), "YCA"))
         .containsOnlyOnce("id=\"switch-provider-link\"")
         .containsPattern(
-            "(?s)<nav [^>]*aria-label=\"Account navigation\"[^>]*>.*?"
-                + "id=\"switch-provider-link\"[^>]*href=\"/provider-switch\">Test Provider</a>");
+            "(?s)>Test Provider</span>\\s*<a id=\"switch-provider-link\"[^>]*"
+                + "href=\"/provider-switch\">Change<span\\s+"
+                + "class=\"govuk-visually-hidden\"> provider</span></a>");
+  }
+
+  @Test
+  void headerStripShowsTheCaseAndProviderWithoutAChangeLinkAwayFromHome() {
+    final var activeCase =
+        ActiveCase.builder().client("Jane Example").caseReferenceNumber("300001234567").build();
+
+    assertThat(renderHeader(Map.of("user", userWithTwoFirms(), "activeCase", activeCase)))
+        .containsOnlyOnce("ccms-phase-banner-active")
+        .containsSubsequence("Jane Example", "300001234567", "Test Provider")
+        .doesNotContain("switch-provider-link");
+  }
+
+  @Test
+  void headerStripIsHiddenWithoutAProviderOrActiveCase() {
+    assertThat(renderHeader(Map.of("user", new UserDetail())))
+        .contains("Sign out")
+        .doesNotContain("ccms-header-strip");
+  }
+
+  private String renderHeader(final Map<String, Object> extraVariables) {
+    return render(
+        new TemplateSpec("partials/header", Set.of("header"), TemplateMode.HTML, null),
+        extraVariables,
+        "YCA");
+  }
+
+  private static UserDetail userWithTwoFirms() {
+    final var provider = new BaseProvider().name("Test Provider");
+    return new UserDetail()
+        .functions(List.of("YCA"))
+        .provider(provider)
+        .firms(List.of(provider, new BaseProvider().name("Other Provider")));
   }
 
   @Test

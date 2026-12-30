@@ -27,12 +27,5 @@
 }
 
 .ccms-account-details {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
   overflow-wrap: anywhere;
-}
-
-.ccms-account-value {
-  grid-column: 2;
-  justify-self: start;
 }

@@ -27,8 +27,11 @@ MoJ to keep asset URLs under `/civil/assets/`.
 
 The shared header uses MoJ's identity and account markup. The service name in GOV.UK
 Service Navigation links to Home. The account details can use the remaining space when
-the header is inline and wrap when space is limited. The phase banner is only shown when
-there is an active case.
+the header is inline and wrap when space is limited. The strip below the
+navigation (`partials/phase-banner.html`) shows the provider firm the user is acting for on
+every page, beside the case details when there is an active case. On mobile the firm has its
+own row above the case. The link to change provider is only shown on Home, to users with more
+than one firm.
 
 ### Rebuild with Gradle
 
