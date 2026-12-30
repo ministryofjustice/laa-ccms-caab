@@ -74,6 +74,7 @@ import uk.gov.laa.ccms.caab.bean.validators.client.FindAddressValidator;
 import uk.gov.laa.ccms.caab.client.OrdinanceSurveyApiClient;
 import uk.gov.laa.ccms.caab.config.CreateClientRegistrationInterceptor;
 import uk.gov.laa.ccms.caab.config.SessionStateLockFilter;
+import uk.gov.laa.ccms.caab.logging.LogCapture;
 import uk.gov.laa.ccms.caab.mapper.AddressFormDataMapper;
 import uk.gov.laa.ccms.caab.mapper.ClientAddressResultDisplayMapper;
 import uk.gov.laa.ccms.caab.mapper.ClientDetailMapper;
@@ -542,7 +543,13 @@ class ClientAddressJourneyTest {
     assertEquals(confirmedAddress, clientFlowFormData.getAddressDetails());
     assertSame(clientFlowFormData.getAddressDetails(), addressFlow.getAddressDetails());
     verify(ordinanceSurveyApiClient).getAddresses("SA5 8AB");
-    submitSavedAddress(contextPath, clientFlowFormData.getAddressDetails());
+    final String log = submitSavedAddress(contextPath, clientFlowFormData.getAddressDetails());
+    assertThat(
+        log,
+        containsString(
+            "Client create submitted with address source SEARCHED (transaction test-transaction)"));
+    assertThat(log, not(containsString("Example Office")));
+    assertThat(log, not(containsString("SA5 8AB")));
   }
 
   @ParameterizedTest
@@ -706,7 +713,12 @@ class ClientAddressJourneyTest {
     assertEquals("Swansea", clientFlowFormData.getAddressDetails().getCityTown());
     assertEquals("SA5 8AB", clientFlowFormData.getAddressDetails().getPostcode());
     assertSame(clientFlowFormData.getAddressDetails(), flow.getAddressDetails());
-    submitSavedAddress(contextPath, clientFlowFormData.getAddressDetails());
+    final String log = submitSavedAddress(contextPath, clientFlowFormData.getAddressDetails());
+    assertThat(
+        log,
+        containsString(
+            "Client create submitted with address source MANUAL (transaction test-transaction)"));
+    assertThat(log, not(containsString("10 Example Street")));
   }
 
   @ParameterizedTest
@@ -1312,7 +1324,7 @@ class ClientAddressJourneyTest {
     return recovery;
   }
 
-  private void submitSavedAddress(
+  private String submitSavedAddress(
       final String contextPath, final ClientFormDataAddressDetails expectedAddress)
       throws Exception {
     when(clientService.createClient(any(), any()))
@@ -1322,15 +1334,18 @@ class ClientAddressJourneyTest {
               assertSame(expectedAddress, submitted.getAddressDetails());
               return Mono.just(new ClientTransactionResponse().transactionId("test-transaction"));
             });
-    mockMvc
-        .perform(
-            post(contextPath + "/application/client/details/summary")
-                .contextPath(contextPath)
-                .session(session)
-                .param("registrationId", clientFlowFormData.getRegistrationId()))
-        .andExpect(status().is3xxRedirection())
-        .andExpect(redirectedUrl(contextPath + "/application/client-create"));
-    verify(clientService).createClient(any(), any());
+    try (LogCapture log = new LogCapture(ClientSummaryController.class)) {
+      mockMvc
+          .perform(
+              post(contextPath + "/application/client/details/summary")
+                  .contextPath(contextPath)
+                  .session(session)
+                  .param("registrationId", clientFlowFormData.getRegistrationId()))
+          .andExpect(status().is3xxRedirection())
+          .andExpect(redirectedUrl(contextPath + "/application/client-create"));
+      verify(clientService).createClient(any(), any());
+      return log.text();
+    }
   }
 
   private void supplySummaryLookups() {

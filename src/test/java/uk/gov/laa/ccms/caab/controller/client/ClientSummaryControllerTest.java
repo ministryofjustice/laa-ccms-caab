@@ -1,5 +1,8 @@
 package uk.gov.laa.ccms.caab.controller.client;
 
+import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -39,6 +42,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -57,6 +61,7 @@ import uk.gov.laa.ccms.caab.bean.validators.client.ClientAddressDetailsValidator
 import uk.gov.laa.ccms.caab.bean.validators.client.ClientBasicDetailsValidator;
 import uk.gov.laa.ccms.caab.bean.validators.client.ClientContactDetailsValidator;
 import uk.gov.laa.ccms.caab.bean.validators.client.ClientEqualOpportunitiesMonitoringDetailsValidator;
+import uk.gov.laa.ccms.caab.logging.LogCapture;
 import uk.gov.laa.ccms.caab.mapper.ClientDetailMapper;
 import uk.gov.laa.ccms.caab.model.PossibleDuplicateClient;
 import uk.gov.laa.ccms.caab.model.PossibleDuplicateClient.MatchedOn;
@@ -231,6 +236,36 @@ public class ClientSummaryControllerTest {
 
     verify(lookupService, times(1)).getClientLookups(any());
     verify(lookupService, times(1)).addCommonLookupsToModel(anyList(), any(Model.class));
+  }
+
+  @ParameterizedTest
+  @CsvSource({"false, UNKNOWN", "true, NONE"})
+  void submissionLogsHowTheAddressWasCapturedButNotTheAddress(
+      final boolean noFixedAbode, final String expectedSource) throws Exception {
+    if (noFixedAbode) {
+      final ClientFormDataAddressDetails noAddress = new ClientFormDataAddressDetails();
+      noAddress.setNoFixedAbode(true);
+      clientFlowFormData.setAddressDetails(noAddress);
+    }
+    when(clientService.createClient(any(), any()))
+        .thenReturn(Mono.just(new ClientTransactionResponse().transactionId("tx-1")));
+
+    try (LogCapture log = new LogCapture(ClientSummaryController.class)) {
+      mockMvc
+          .perform(
+              post("/application/client/details/summary")
+                  .sessionAttr(USER_DETAILS, userDetails)
+                  .flashAttr(CLIENT_FLOW_FORM_DATA, clientFlowFormData))
+          .andExpect(status().is3xxRedirection());
+
+      assertThat(
+          log.text(),
+          containsString(
+              "Client create submitted with address source "
+                  + expectedSource
+                  + " (transaction tx-1)"));
+      assertThat(log.text(), not(containsString("10 Example Street")));
+    }
   }
 
   @Test
