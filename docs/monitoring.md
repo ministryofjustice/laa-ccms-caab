@@ -5,6 +5,9 @@ list of alert rules, and what to do for each, is on the
 [Alerting rules](https://dsdmoj.atlassian.net/wiki/spaces/CCMS/pages/5656084560/Alerting+rules)
 Confluence page.
 
+What CAAB logs about security, with samples, and what it keeps out of its logs, is in
+[Logging](logging.md).
+
 ## Alerts
 
 The PUI Modernisation team owns every alert. Production alerts go to `#laa-pui-mod-alerts-prod`,
