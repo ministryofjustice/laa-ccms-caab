@@ -12,7 +12,6 @@ import static org.springframework.test.web.servlet.setup.MockMvcBuilders.standal
 
 import java.util.Collections;
 import java.util.List;
-import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -83,24 +82,38 @@ class AddressFragmentsRenderTest {
   }
 
   @Test
-  void resultsReplayEscapedTermsAndRenderUnselectedLinkedRadios() throws Exception {
+  void resultsReplayEscapedTermsAndListEveryResultInOneUnselectedDropdown() throws Exception {
     mockMvc
         .perform(get("/test/address-fragments/results"))
         .andExpect(status().isOk())
         .andExpect(content().string(containsString("&lt;script&gt;alert(1)&lt;/script&gt;")))
         .andExpect(content().string(containsString("&lt;img src=x&gt;")))
         .andExpect(content().string(not(containsString("<script>"))))
-        .andExpect(content().string(containsString("id=\"test-address-result-0\"")))
-        .andExpect(content().string(containsString("for=\"test-address-result-0\"")))
-        .andExpect(content().string(containsString("id=\"test-address-result-1\"")))
-        .andExpect(content().string(not(containsString(" checked"))))
+        .andExpect(
+            content()
+                .string(
+                    containsString("<label class=\"govuk-label govuk-label--m\" for=\"uprn\">")))
+        .andExpect(
+            content()
+                .string(
+                    matchesPattern(
+                        "(?s).*<select\\s+class=\"govuk-select\"\\s+id=\"uprn\"\\s+name=\"uprn\">.*")))
+        .andExpect(
+            content().string(containsString("<option value=\"\">2 addresses found</option>")))
+        .andExpect(content().string(containsString("<option value=\"1001\">")))
+        .andExpect(
+            content()
+                .string(
+                    containsString("<option value=\"1002\">10 Example Street, London</option>")))
+        .andExpect(content().string(not(containsString("type=\"radio\""))))
+        .andExpect(content().string(not(containsString(" selected"))))
         .andExpect(content().string(containsString("href=\"/test/search\"")))
         .andExpect(content().string(containsString("href=\"/test/manual\"")))
         .andExpect(content().string(not(containsString("Next page"))));
   }
 
   @Test
-  void missingSelectionRendersSummaryAndLinkedRadioGroupError() throws Exception {
+  void missingSelectionRendersSummaryAndLinkedDropdownError() throws Exception {
     mockMvc
         .perform(get("/test/address-client-page/results-required-error"))
         .andExpect(status().isOk())
@@ -121,8 +134,11 @@ class AddressFragmentsRenderTest {
             content()
                 .string(
                     matchesPattern(
-                        "(?s).*<fieldset[^>]*"
-                            + "aria-describedby=\"address-results-hint uprn-error\"[^>]*>.*")));
+                        "(?s).*<select(?=[^>]*\\bid=\"uprn\")"
+                            + "(?=[^>]*\\bclass=\"govuk-select govuk-select--error\")"
+                            + "(?=[^>]*\\baria-describedby=\"uprn-error\")[^>]*>.*")))
+        .andExpect(content().string(containsString("href=\"#uprn\"")))
+        .andExpect(content().string(containsString("1 address found")));
   }
 
   @Test
@@ -287,21 +303,13 @@ class AddressFragmentsRenderTest {
   }
 
   @Test
-  void noResultsAndConfirmationUseProvidedNavigationAndEscapeAddressText() throws Exception {
+  void noResultsUsesProvidedNavigation() throws Exception {
     mockMvc
         .perform(get("/test/address-fragments/no-results"))
         .andExpect(status().isOk())
         .andExpect(content().string(containsString("No addresses matched your search.")))
         .andExpect(content().string(containsString("href=\"/test/search\"")))
         .andExpect(content().string(containsString("href=\"/test/manual\"")));
-
-    mockMvc
-        .perform(get("/test/address-fragments/confirmation"))
-        .andExpect(status().isOk())
-        .andExpect(content().string(containsString("&lt;img src=x onerror=alert(1)&gt;")))
-        .andExpect(content().string(not(containsString("<img src=x"))))
-        .andExpect(content().string(containsString("action=\"/test/confirm\"")))
-        .andExpect(content().string(containsString("href=\"/test/change\"")));
   }
 
   @Test
@@ -309,9 +317,9 @@ class AddressFragmentsRenderTest {
     mockMvc
         .perform(get("/test/address-fragments/existing"))
         .andExpect(status().isOk())
-        .andExpect(content().string(containsString("12A")))
-        .andExpect(content().string(containsString("Office")))
-        .andExpect(content().string(containsString("United Kingdom")))
+        .andExpect(content().string(containsString("<span>12A</span>")))
+        .andExpect(content().string(containsString("<span>&lt;b&gt;12 Example Street</span>")))
+        .andExpect(content().string(containsString("<span>United Kingdom</span>")))
         .andExpect(content().string(containsString("href=\"/test/change\"")))
         .andExpect(content().string(containsString("Change address")))
         .andExpect(content().string(not(containsString("Enter address manually"))))
@@ -392,7 +400,10 @@ class AddressFragmentsRenderTest {
             .andExpect(content().string(containsString("10 Example Street")))
             .andExpect(content().string(containsString("Use this address")))
             .andExpect(
-                content().string(containsString("aria-describedby=\"address-results-hint\"")))
+                content()
+                    .string(
+                        matchesPattern("(?s).*<select\\s+class=\"govuk-select\"\\s+id=\"uprn\".*")))
+            .andExpect(content().string(not(containsString("aria-describedby=\"uprn-error\""))))
             .andExpect(content().string(not(containsString("id=\"uprn-error\""))))
             .andExpect(content().string(not(containsString("govuk-form-group--error"))))
             .andReturn();
@@ -592,8 +603,7 @@ class AddressFragmentsRenderTest {
   @ParameterizedTest
   @ValueSource(strings = {"", "/civil", "/custom-context"})
   void sharedAddressNavigationIncludesTheContextPath(final String contextPath) throws Exception {
-    for (final String view :
-        List.of("search", "results", "no-results", "confirmation", "existing", "manual")) {
+    for (final String view : List.of("search", "results", "no-results", "existing", "manual")) {
       final String html =
           mockMvc
               .perform(
@@ -605,13 +615,10 @@ class AddressFragmentsRenderTest {
       if (!List.of("existing", "manual").contains(view)) {
         assertThat(html, containsString("href=\"" + contextPath + "/test/manual\""));
       }
-      if ("confirmation".equals(view)) {
-        assertThat(html, containsString("action=\"" + contextPath + "/test/confirm\""));
-      }
-      if (List.of("results", "no-results", "confirmation", "manual").contains(view)) {
+      if (List.of("results", "no-results", "manual").contains(view)) {
         assertThat(html, containsString("href=\"" + contextPath + "/test/search\""));
       }
-      if (List.of("confirmation", "existing").contains(view)) {
+      if ("existing".equals(view)) {
         assertThat(html, containsString("href=\"" + contextPath + "/test/change\""));
       }
     }
@@ -677,47 +684,36 @@ class AddressFragmentsRenderTest {
 
   private void assertConfirmedClientAddressFields(final MvcResult result) throws Exception {
     final String html = result.getResponse().getContentAsString();
-    for (final var field :
-        Map.of(
-                "houseNameNumber", "10",
-                "addressLine1", "10 Example Street",
-                "addressLine2", "Example district",
-                "cityTown", "Swansea",
-                "county", "West Glamorgan",
-                "postcode", "SA5 8AB")
-            .entrySet()) {
+    for (final String line :
+        List.of(
+            "10",
+            "10 Example Street",
+            "Example district",
+            "Swansea",
+            "West Glamorgan",
+            "SA5 8AB",
+            "United Kingdom")) {
       assertThat(
           html,
           matchesPattern(
-              "(?s).*<fieldset[^>]*\\bdisabled\\b[^>]*>.*<input"
-                  + "(?=[^>]*\\bname=\""
-                  + field.getKey()
-                  + "\")"
-                  + "(?=[^>]*\\bvalue=\""
-                  + field.getValue()
-                  + "\")[^>]*>.*</fieldset>.*"));
+              "(?s).*<p[^>]*id=\"saved-address\"[^>]*>.*<span>" + line + "</span>.*</p>.*"));
     }
-    assertThat(html, containsString("name=\"country\""));
-    assertThat(html, containsString("value=\"GBR\" selected=\"selected\">United Kingdom"));
+    assertThat(html, not(containsString("disabled")));
+    for (final String field :
+        List.of("houseNameNumber", "addressLine1", "addressLine2", "cityTown", "postcode")) {
+      assertThat(html, not(containsString("name=\"" + field + "\"")));
+    }
   }
 
   private void assertConfirmedAddressErrorTarget(final MvcResult result, final List<String> fields)
       throws Exception {
     final String html = result.getResponse().getContentAsString();
-    final String describedBy =
-        "confirmed-address-instruction "
-            + String.join(" ", fields.stream().map(field -> field + "-error").toList());
     assertThat(
         html,
         matchesPattern(
-            "(?s).*<fieldset(?=[^>]*\\bdisabled\\b)[^>]*>"
-                + "(?:(?!<fieldset\\b).)*</fieldset>\\s*"
-                + "<fieldset(?=[^>]*\\bid=\"confirmed-address-errors\")"
-                + "(?=[^>]*\\btabindex=\"-1\")"
-                + "(?=[^>]*\\baria-describedby=\""
-                + describedBy
-                + "\")(?![^>]*\\bdisabled\\b)[^>]*>\\s*"
-                + "<legend[^>]*>There is a problem with the selected address</legend>.*"));
+            "(?s).*<div(?=[^>]*\\bid=\"confirmed-address-errors\")"
+                + "(?=[^>]*\\btabindex=\"-1\")[^>]*>\\s*"
+                + "<p[^>]*>There is a problem with the selected address</p>.*"));
     assertEquals(1, html.split("id=\"confirmed-address-errors\"", -1).length - 1);
     assertEquals(1, html.split("id=\"confirmed-address-instruction\"", -1).length - 1);
     assertThat(
@@ -742,8 +738,8 @@ class AddressFragmentsRenderTest {
       final AddressFormData addressDetails = new AddressFormData();
       if ("existing".equals(view)) {
         addressDetails.setHouseNameNumber("12A");
-        addressDetails.setCareOf("Office");
-        addressDetails.setAddressLine1("12 Example Street");
+        addressDetails.setAddressLine1("<b>12 Example Street");
+        addressDetails.setCountry("GBR");
       }
       final AddressResultRowDisplay firstResult = new AddressResultRowDisplay();
       firstResult.setUprn("1001");

@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -17,6 +18,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.validation.BeanPropertyBindingResult;
 import org.springframework.validation.Errors;
+import org.springframework.validation.FieldError;
 import uk.gov.laa.ccms.caab.bean.ClientFormDataAddressDetails;
 
 @ExtendWith(MockitoExtension.class)
@@ -214,6 +216,44 @@ class ClientAddressDetailsValidatorTest {
     addressDetails.setHouseNameNumber(null);
     clientAddressDetailsValidator.validateForAddressComponent(addressDetails, errors);
     assertFalse(errors.hasErrors());
+  }
+
+  @Test
+  public void validateForAddressComponent_usesGovukMessagesInOnScreenOrder() {
+    addressDetails.setAddressLine1(null);
+    addressDetails.setCityTown(" ");
+    addressDetails.setPostcode(null);
+    addressDetails.setCountry(null);
+    clientAddressDetailsValidator.validateForAddressComponent(addressDetails, errors);
+    assertEquals(
+        List.of(
+            "Enter address line 1, typically the building and street",
+            "Enter town or city",
+            "Select a country"),
+        errors.getFieldErrors().stream().map(FieldError::getDefaultMessage).toList());
+  }
+
+  @Test
+  public void validateForAddressComponent_missingUkPostcodeAsksForAPostcode() {
+    addressDetails.setPostcode(" ");
+    clientAddressDetailsValidator.validateForAddressComponent(addressDetails, errors);
+    assertEquals("Enter a postcode", errors.getFieldError("postcode").getDefaultMessage());
+  }
+
+  @Test
+  public void validateForAddressComponent_invalidUkPostcodeAsksForAFullPostcode() {
+    addressDetails.setPostcode("SA5");
+    clientAddressDetailsValidator.validateForAddressComponent(addressDetails, errors);
+    assertEquals("Enter a full UK postcode", errors.getFieldError("postcode").getDefaultMessage());
+  }
+
+  @Test
+  public void validate_keepsLegacyMessagesOutsideTheAddressComponent() {
+    addressDetails.setAddressLine1(null);
+    clientAddressDetailsValidator.validate(addressDetails, errors);
+    assertEquals(
+        "Please complete 'Address line 1'.",
+        errors.getFieldError("addressLine1").getDefaultMessage());
   }
 
   private ClientFormDataAddressDetails buildClientFormDataAddressDetails() {

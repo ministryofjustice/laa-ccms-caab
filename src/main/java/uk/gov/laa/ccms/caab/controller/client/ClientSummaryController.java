@@ -1,6 +1,7 @@
 package uk.gov.laa.ccms.caab.controller.client;
 
 import static uk.gov.laa.ccms.caab.constants.SessionConstants.CLIENT_FLOW_FORM_DATA;
+import static uk.gov.laa.ccms.caab.constants.SessionConstants.CREATE_CLIENT_ADDRESS_FLOW;
 import static uk.gov.laa.ccms.caab.constants.SessionConstants.SUBMISSION_RESULT;
 import static uk.gov.laa.ccms.caab.constants.SessionConstants.SUBMISSION_TRANSACTION_ID;
 import static uk.gov.laa.ccms.caab.constants.SessionConstants.USER_DETAILS;
@@ -20,13 +21,16 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.SessionAttribute;
 import org.springframework.web.bind.annotation.SessionAttributes;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
+import uk.gov.laa.ccms.caab.bean.AddressLookupFlowData;
 import uk.gov.laa.ccms.caab.bean.ClientFlowFormData;
 import uk.gov.laa.ccms.caab.bean.ClientFormDataAddressDetails;
 import uk.gov.laa.ccms.caab.bean.validators.BaselineTextValidator;
 import uk.gov.laa.ccms.caab.bean.validators.client.ClientAddressDetailsValidator;
+import uk.gov.laa.ccms.caab.config.CreateClientRegistrationInterceptor;
 import uk.gov.laa.ccms.caab.mapper.ClientDetailMapper;
 import uk.gov.laa.ccms.caab.service.ClientService;
 import uk.gov.laa.ccms.caab.service.LookupService;
+import uk.gov.laa.ccms.caab.util.AddressFlowIdentity;
 import uk.gov.laa.ccms.data.model.UserDetail;
 import uk.gov.laa.ccms.soa.gateway.model.ClientTransactionResponse;
 
@@ -94,11 +98,30 @@ public class ClientSummaryController extends AbstractClientSummaryController {
 
     final ClientTransactionResponse response =
         clientService.createClient(clientFlowFormData, user).block();
+    log.info(
+        "Client create submitted with address source {} (transaction {})",
+        addressSource(clientFlowFormData, session),
+        response.getTransactionId());
 
     session.removeAttribute(SUBMISSION_RESULT);
     session.setAttribute(SUBMISSION_TRANSACTION_ID, response.getTransactionId());
 
     return "redirect:/application/%s".formatted(SUBMISSION_CREATE_CLIENT);
+  }
+
+  /** For investigations: how the submitted address was captured. Never logs the address. */
+  private static String addressSource(
+      final ClientFlowFormData clientFlowFormData, final HttpSession session) {
+    final ClientFormDataAddressDetails address = clientFlowFormData.getAddressDetails();
+    if (Boolean.TRUE.equals(clientFlowFormData.getBasicDetails().getVulnerableClient())
+        || Boolean.TRUE.equals(address.getNoFixedAbode())) {
+      return "NONE";
+    }
+    return session.getAttribute(CREATE_CLIENT_ADDRESS_FLOW) instanceof AddressLookupFlowData<?> flow
+            && AddressFlowIdentity.belongsTo(
+                flow, CreateClientRegistrationInterceptor.owner(clientFlowFormData))
+        ? flow.getSource().name()
+        : AddressLookupFlowData.Source.UNKNOWN.name();
   }
 
   private boolean savedAddressIsValid(final ClientFlowFormData clientFlowFormData) {

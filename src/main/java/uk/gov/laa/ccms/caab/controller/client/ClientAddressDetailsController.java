@@ -10,6 +10,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.lang.Nullable;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
+import org.springframework.util.StringUtils;
 import org.springframework.validation.BindingResult;
 import org.springframework.validation.beanvalidation.SpringValidatorAdapter;
 import org.springframework.web.bind.WebDataBinder;
@@ -113,6 +114,12 @@ public class ClientAddressDetailsController {
         || addressFlow.getStep() == AddressLookupFlowData.Step.NO_RESULTS) {
       addressFlow.searchAgain();
     }
+    if (addressFlow.getStep() == AddressLookupFlowData.Step.SEARCH
+        && addressFlow.getSource() == AddressLookupFlowData.Source.UNKNOWN
+        && addressFlow.getAddressDetails() == null
+        && hasSavedAddress(clientFlowFormData.getAddressDetails())) {
+      addressFlow.showExistingAddress(clientFlowFormData.getAddressDetails());
+    }
     session.setAttribute(CREATE_CLIENT_ADDRESS_FLOW, addressFlow);
     final ClientFormDataAddressDetails currentAddressDetails =
         addressFlow.getAddressDetails() != null
@@ -145,6 +152,12 @@ public class ClientAddressDetailsController {
     final ClientFormDataAddressDetails searchDetails = new ClientFormDataAddressDetails();
     searchDetails.setPostcode(addressFlow.getOriginalPostcode());
     searchDetails.setHouseNameNumber(addressFlow.getOriginalBuildingSearch());
+    final ClientFormDataAddressDetails savedAddress = addressFlow.getAddressDetails();
+    if (searchDetails.getPostcode() == null
+        && savedAddress != null
+        && "GBR".equals(savedAddress.getCountry())) {
+      searchDetails.setPostcode(savedAddress.getPostcode());
+    }
     addressFlow.setAddressDetails(searchDetails);
     addressFlow.searchAgain();
     return "redirect:" + ADDRESS_URL;
@@ -208,7 +221,11 @@ public class ClientAddressDetailsController {
       session.setAttribute(CREATE_CLIENT_ADDRESS_FLOW, addressFlow);
       findAddressValidator.validate(addressDetails, bindingResult);
     } else {
-      if (addressFlow.getSource() == AddressLookupFlowData.Source.SEARCHED) {
+      if (addressFlow.getStep() == AddressLookupFlowData.Step.EXISTING_ADDRESS
+          && addressFlow.getAddressDetails() != null) {
+        copyAddressFields(addressFlow.getAddressDetails(), addressDetails);
+        clientAddressDetailsValidator.validateForAddressComponent(addressDetails, bindingResult);
+      } else if (addressFlow.getSource() == AddressLookupFlowData.Source.SEARCHED) {
         if (addressFlow.getStep() != AddressLookupFlowData.Step.CONFIRMED_ADDRESS
             || addressFlow.getSelectedAddress() == null) {
           bindingResult.reject("address.selection.invalid", "Select an address from the results");
@@ -261,10 +278,11 @@ public class ClientAddressDetailsController {
       addressFlow.setSearchResults(filteredAddressResults);
       session.setAttribute(CREATE_CLIENT_ADDRESS_FLOW, addressFlow);
     } else {
-      if (!addressExempt && addressFlow.getSource() != AddressLookupFlowData.Source.SEARCHED) {
-        addressFlow.setSource(AddressLookupFlowData.Source.MANUAL);
+      if (addressExempt) {
+        addressFlow.setAddressDetails(addressDetails);
+      } else {
+        addressFlow.showExistingAddress(addressDetails);
       }
-      addressFlow.setAddressDetails(addressDetails);
       clientFlowFormData.setAddressDetails(addressDetails);
       model.addAttribute(CLIENT_FLOW_FORM_DATA, clientFlowFormData);
       session.setAttribute(CREATE_CLIENT_ADDRESS_FLOW, addressFlow);
@@ -287,6 +305,23 @@ public class ClientAddressDetailsController {
 
   private void populateDropdowns(Model model) {
     new DropdownBuilder(model).addDropdown("countries", lookupService.getCountries()).build();
+  }
+
+  private static boolean hasSavedAddress(final ClientFormDataAddressDetails addressDetails) {
+    return addressDetails != null
+        && !Boolean.TRUE.equals(addressDetails.getNoFixedAbode())
+        && StringUtils.hasText(addressDetails.getAddressLine1());
+  }
+
+  private static void copyAddressFields(
+      final ClientFormDataAddressDetails from, final ClientFormDataAddressDetails to) {
+    to.setCountry(from.getCountry());
+    to.setHouseNameNumber(from.getHouseNameNumber());
+    to.setPostcode(from.getPostcode());
+    to.setAddressLine1(from.getAddressLine1());
+    to.setAddressLine2(from.getAddressLine2());
+    to.setCityTown(from.getCityTown());
+    to.setCounty(from.getCounty());
   }
 
   private void clearAddressFields(final ClientFormDataAddressDetails addressDetails) {

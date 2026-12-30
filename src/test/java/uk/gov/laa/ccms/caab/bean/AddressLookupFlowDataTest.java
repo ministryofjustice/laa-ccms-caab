@@ -80,11 +80,46 @@ class AddressLookupFlowDataTest {
     assertEquals(6L, flow.getRevision());
     flow.markLookupUnavailable();
     assertEquals(7L, flow.getRevision());
-    flow.showExistingAddress();
+    flow.showExistingAddress("saved");
     assertEquals(8L, flow.getRevision());
 
     assertEquals(flowId, flow.getFlowId());
     assertEquals(owner, flow.getOwner());
+  }
+
+  @Test
+  void showExistingAddressKeepsHowTheAddressWasCaptured() {
+    AddressLookupFlowData<String> flow = new AddressLookupFlowData<>("case:123");
+    flow.enterManualEntry("blank");
+
+    flow.showExistingAddress("saved");
+
+    assertEquals(AddressLookupFlowData.Step.EXISTING_ADDRESS, flow.getStep());
+    assertEquals(AddressLookupFlowData.Source.MANUAL, flow.getSource());
+    assertEquals("saved", flow.getAddressDetails());
+  }
+
+  @Test
+  void showExistingAddressKeepsTheSearchedSelection() {
+    AddressLookupFlowData<String> flow = new AddressLookupFlowData<>("case:123");
+    flow.setSearchResults(results("123"));
+    flow.setSelectedAddress(address("123"));
+    flow.confirmSelectedAddress();
+
+    flow.showExistingAddress("saved");
+
+    assertEquals(AddressLookupFlowData.Source.SEARCHED, flow.getSource());
+    assertEquals(address("123"), flow.getSelectedAddress());
+    assertNull(flow.getSearchResults());
+  }
+
+  @Test
+  void showExistingAddressMarksAnUnknownSourceAsExisting() {
+    AddressLookupFlowData<String> flow = new AddressLookupFlowData<>("case:123");
+
+    flow.showExistingAddress("saved");
+
+    assertEquals(AddressLookupFlowData.Source.EXISTING, flow.getSource());
   }
 
   @Test
