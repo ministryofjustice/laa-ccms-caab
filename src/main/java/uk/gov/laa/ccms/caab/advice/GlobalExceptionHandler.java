@@ -6,6 +6,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
 import java.io.IOException;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.catalina.connector.ClientAbortException;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.ApplicationEventPublisherAware;
 import org.springframework.security.access.AccessDeniedException;
@@ -16,6 +17,7 @@ import org.springframework.security.web.access.AccessDeniedHandler;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.ControllerAdvice;
 import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.context.request.async.AsyncRequestNotUsableException;
 import uk.gov.laa.ccms.caab.client.InvoiceAssessmentReadException;
 import uk.gov.laa.ccms.caab.constants.SessionConstants;
 import uk.gov.laa.ccms.caab.security.NotAuthorisedAccessDeniedHandler;
@@ -64,6 +66,19 @@ public class GlobalExceptionHandler implements ApplicationEventPublisherAware {
               new AuthorizationDecision(false)));
     }
     refusal.handle(request, response, exception);
+  }
+
+  /**
+   * Ends a request whose client has disconnected, as there is no one to send an error page to.
+   *
+   * @param response unused, but declaring it tells Spring the response is complete, so no view is
+   *     rendered
+   * @param exception the disconnection
+   */
+  @ExceptionHandler({ClientAbortException.class, AsyncRequestNotUsableException.class})
+  public void handleClientDisconnected(
+      final HttpServletResponse response, final IOException exception) {
+    log.debug("Client disconnected before the response completed", exception);
   }
 
   /**

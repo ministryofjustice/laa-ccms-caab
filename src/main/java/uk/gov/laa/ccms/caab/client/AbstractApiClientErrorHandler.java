@@ -120,6 +120,8 @@ public abstract class AbstractApiClientErrorHandler {
   /**
    * Handles not found errors occurring during API retrieve operations for a specific resource.
    *
+   * <p>Logged at info because absence can be expected: a draft application has no case in EBS yet.
+   *
    * @param clientResponse the error response for the API operation.
    * @param resourceType the type of resource involved in the retrieve operation.
    * @param resourceIdType the type of the resource ID.
@@ -135,7 +137,7 @@ public abstract class AbstractApiClientErrorHandler {
     final String identifier = identifierForLog(resourceIdType, resourceId);
     final String message =
         "Not found: %s with %s: %s".formatted(resourceType, resourceIdType, identifier);
-    log.error("Not found: {} with {}: {}", resourceType, resourceIdType, identifier);
+    log.info("Not found: {} with {}: {}", resourceType, resourceIdType, identifier);
     return Mono.error(
         createException(message, HttpStatus.resolve(clientResponse.statusCode().value())));
   }
