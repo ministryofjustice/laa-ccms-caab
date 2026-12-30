@@ -235,7 +235,7 @@ class PrivilegeTemplateRenderTest {
             ">Help</a>")
         .containsPattern(
             "(?s)<nav [^>]*aria-label=\"Account navigation\"[^>]*>.*?"
-                + "Logged in as:.*?>user</span>.*?On behalf of:.*?>Test Provider</span>.*?"
+                + "Logged in as:.*?>user</span>.*?Acting on behalf of:.*?>Test Provider</span>.*?"
                 + "href=\"/logout\">Sign out</a>\\s*</li>\\s*</ul>\\s*</nav>")
         .containsPattern(
             "(?s)class=\"govuk-service-navigation__service-name\">\\s*"
@@ -246,19 +246,42 @@ class PrivilegeTemplateRenderTest {
   }
 
   @Test
-  void accountNavigationPreservesTheProviderSwitchLinkForUsersWithMultipleFirms() {
-    final var provider = new BaseProvider().name("Test Provider");
-    final var user =
-        new UserDetail()
-            .functions(List.of("YCA"))
-            .provider(provider)
-            .firms(List.of(provider, new BaseProvider().name("Other Provider")));
-
-    assertThat(renderHome(Map.of("user", user), "YCA"))
+  void accountDetailsLinkTheProviderToTheSwitchPageOnHomeForUsersWithMultipleFirms() {
+    assertThat(renderHome(Map.of("user", userWithTwoFirms()), "YCA"))
         .containsOnlyOnce("id=\"switch-provider-link\"")
         .containsPattern(
             "(?s)<nav [^>]*aria-label=\"Account navigation\"[^>]*>.*?"
-                + "id=\"switch-provider-link\"[^>]*href=\"/provider-switch\">Test Provider</a>");
+                + "id=\"switch-provider-link\"[^>]*href=\"/provider-switch\"\\s+"
+                + "aria-label=\"Test Provider, change provider\">Test Provider</a>");
+  }
+
+  @Test
+  void accountDetailsShowTheProviderAsTextAwayFromHome() {
+    assertThat(renderHeader(Map.of("user", userWithTwoFirms())))
+        .containsOnlyOnce(">Test Provider</span>")
+        .doesNotContain("switch-provider-link");
+  }
+
+  @Test
+  void accountDetailsOmitTheProviderWhenThereIsNone() {
+    assertThat(renderHeader(Map.of("user", new UserDetail())))
+        .contains("Sign out")
+        .doesNotContain("Acting on behalf of:");
+  }
+
+  private String renderHeader(final Map<String, Object> extraVariables) {
+    return render(
+        new TemplateSpec("partials/header", Set.of("header"), TemplateMode.HTML, null),
+        extraVariables,
+        "YCA");
+  }
+
+  private static UserDetail userWithTwoFirms() {
+    final var provider = new BaseProvider().name("Test Provider");
+    return new UserDetail()
+        .functions(List.of("YCA"))
+        .provider(provider)
+        .firms(List.of(provider, new BaseProvider().name("Other Provider")));
   }
 
   @Test

@@ -7,7 +7,6 @@ import static org.springframework.test.web.servlet.setup.MockMvcBuilders.standal
 
 import java.math.BigDecimal;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -28,6 +27,7 @@ import org.thymeleaf.templatemode.TemplateMode;
 import uk.gov.laa.ccms.caab.model.sections.LiablePartiesDisplay;
 import uk.gov.laa.ccms.caab.model.sections.LiablePartyDisplay;
 import uk.gov.laa.ccms.caab.model.sections.PartyListRow;
+import uk.gov.laa.ccms.data.model.UserDetail;
 
 class LiablePartiesTemplateRenderTest {
 
@@ -311,7 +311,7 @@ class LiablePartiesTemplateRenderTest {
       model.addAttribute("awardId", 7);
       model.addAttribute("partyId", 101);
       model.addAttribute("partyName", named ? "Jane Smith" : null);
-      model.addAttribute("user", Map.of("functions", List.of()));
+      model.addAttribute("user", new UserDetail().functions(List.of()));
       return "application/remove-party-confirmation-screen";
     }
 
@@ -395,7 +395,7 @@ class LiablePartiesTemplateRenderTest {
       model.addAttribute("parties", parties);
       model.addAttribute("awardPath", path);
       model.addAttribute("awardId", 7);
-      model.addAttribute("user", Map.of("functions", List.of()));
+      model.addAttribute("user", new UserDetail().functions(List.of()));
       model.addAttribute("firstSelectablePartyKey", empty ? null : "id-11");
       model.addAttribute("partyListErrorMessage", error);
       model.addAttribute("invalidPartyKeys", invalid);
