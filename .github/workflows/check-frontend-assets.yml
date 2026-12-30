@@ -1,0 +1,49 @@
+name: Check frontend assets
+
+on:
+  pull_request:
+    paths:
+      - package.json
+      - package-lock.json
+
+permissions:
+  contents: read
+
+jobs:
+  rebuild:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      ARTIFACT_NAME: frontend-assets-${{ github.run_attempt }}.json
+      DEPENDABOT_UPDATE: ${{ github.actor == 'dependabot[bot]' && github.event.pull_request.user.login == 'dependabot[bot]' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'dependabot/npm_and_yarn/') }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts
+      - run: npm run build:frontend
+      - name: Check generated files
+        id: changes
+        run: |
+          artifact="$RUNNER_TEMP/$ARTIFACT_NAME"
+          bash scripts/frontend-asset-changes.sh collect "$artifact"
+          if [[ ! -s "$artifact" ]]; then
+            exit 0
+          fi
+          if [[ "$DEPENDABOT_UPDATE" != true ]]; then
+            echo "::error::Frontend assets are stale. Run npm ci && npm run build:frontend and commit the generated files."
+            exit 1
+          fi
+          echo "generated=true" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.changes.outputs.generated == 'true'
+        with:
+          path: ${{ runner.temp }}/${{ env.ARTIFACT_NAME }}
+          archive: false
+          if-no-files-found: error
+          retention-days: 3
