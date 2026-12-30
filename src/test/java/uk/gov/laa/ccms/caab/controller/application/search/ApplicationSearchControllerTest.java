@@ -319,6 +319,22 @@ public class ApplicationSearchControllerTest {
     }
   }
 
+  @Test
+  @DisplayName("Opening the search results without having searched returns to the search form")
+  void applicationSearchResultsWithoutSearchRedirectsToSearch() {
+    MockHttpSession session = new MockHttpSession();
+
+    assertThat(
+            mockMvc.perform(
+                get("/application/search/results")
+                    .session(session)
+                    .sessionAttr(USER_DETAILS, user)))
+        .hasStatus3xxRedirection()
+        .hasRedirectedUrl("/application/search");
+
+    assertThat(session.getAttribute("SEARCH_URL")).isNull();
+  }
+
   @Nested
   class ApplicationViewTests {
 

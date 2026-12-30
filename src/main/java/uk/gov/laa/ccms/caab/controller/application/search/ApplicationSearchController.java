@@ -174,19 +174,26 @@ public class ApplicationSearchController {
    *
    * @param page Page number for pagination.
    * @param size Size of results per page.
-   * @param caseSearchResults The full un-paginated search results list.
    * @param request The HTTP request.
    * @param model Model to store attributes for the view.
-   * @return The appropriate view based on the search results.
+   * @return The search results view, or a redirect to the search form if there are no results in
+   *     the session.
    */
   @GetMapping("/application/search/results")
   public String applicationSearchResults(
       @RequestParam(value = "page", defaultValue = "0") final int page,
       @RequestParam(value = "size", defaultValue = "10") final int size,
-      @ModelAttribute(CASE_SEARCH_RESULTS) final List<BaseApplicationDetail> caseSearchResults,
       final HttpServletRequest request,
       final HttpSession httpSession,
       final Model model) {
+
+    @SuppressWarnings("unchecked")
+    final List<BaseApplicationDetail> caseSearchResults =
+        (List<BaseApplicationDetail>) model.getAttribute(CASE_SEARCH_RESULTS);
+
+    if (caseSearchResults == null) {
+      return "redirect:/application/search";
+    }
 
     // Paginate the results list, and convert to the Page wrapper object for display
     ApplicationDetails applicationDetails =
