@@ -16,7 +16,7 @@ everything else to `#laa-pui-mod-alerts-non-prod`.
 | Source | What fires | Defined in |
 |---|---|---|
 | Prometheus service rules, for every service | For example 5xx responses, crash looping, out-of-memory, pod not ready, slow endpoints and secret changes | `laa-ccms-caab-service/templates/prometheus-rules.yaml` in [laa-ccms-caab-helm-charts](https://github.com/ministryofjustice/laa-ccms-caab-helm-charts) |
-| Prometheus security rules, UI only | For example bursts of failed sign-ins or access denials, malware found, and privileges changed | `charts/laa-ccms-caab-ui/templates/prometheus-security-rules-laa-ccms-caab-ui.yml` in the same repo |
+| Prometheus security rules, for the UI and each API | For example bursts of failed sign-ins, access denials or rejected input on every service, and malware found or privileges changed on the UI | UI: `laa-ccms-caab-service/charts/laa-ccms-caab-ui/templates/prometheus-security-rules-laa-ccms-caab-ui.yml`; APIs: `laa-ccms-caab-service/templates/_api-security-rules.tpl`; both in the same repo |
 | Sentry | A new or regressed error in the UI | See [error monitoring](error-monitoring.md) |
 
 Each Prometheus alert carries `tier` (`danger` or `warning`), `owner`, `environment` and `service`
