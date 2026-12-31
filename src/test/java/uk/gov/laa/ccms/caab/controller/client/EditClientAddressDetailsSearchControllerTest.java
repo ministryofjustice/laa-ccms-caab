@@ -16,7 +16,7 @@ import static uk.gov.laa.ccms.caab.constants.SessionConstants.CLIENT_FLOW_FORM_D
 import static uk.gov.laa.ccms.caab.constants.SessionConstants.EDIT_CLIENT_ADDRESS_FLOW;
 import static uk.gov.laa.ccms.caab.util.ConversionServiceUtils.getConversionService;
 
-import java.util.ArrayList;
+import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -63,7 +63,7 @@ class EditClientAddressDetailsSearchControllerTest {
     addressSearch = new AddressSearchFormData();
 
     searchResults = new ResultsDisplay<>();
-    searchResults.setContent(new ArrayList<>());
+    searchResults.setContent(List.of(new AddressResultRowDisplay()));
     addressFlow = new AddressLookupFlowData<>("edit-client");
     addressFlow.setSearchResults(searchResults);
 
@@ -106,12 +106,12 @@ class EditClientAddressDetailsSearchControllerTest {
 
       doAnswer(
               invocation -> {
-                Errors errors = (Errors) invocation.getArguments()[1];
+                Errors errors = (Errors) invocation.getArguments()[2];
                 errors.rejectValue("uprn", "required.uprn", "Please complete 'UPRN'.");
                 return null;
               })
           .when(addressSearchValidator)
-          .validate(any(), any());
+          .validateSelection(any(), any(), any());
 
       mockMvc
           .perform(
@@ -162,12 +162,12 @@ class EditClientAddressDetailsSearchControllerTest {
 
       doAnswer(
               invocation -> {
-                Errors errors = (Errors) invocation.getArguments()[1];
+                Errors errors = (Errors) invocation.getArguments()[2];
                 errors.rejectValue("uprn", "required.uprn", "Please complete 'UPRN'.");
                 return null;
               })
           .when(addressSearchValidator)
-          .validate(any(), any());
+          .validateSelection(any(), any(), any());
 
       mockMvc
           .perform(

@@ -7,11 +7,30 @@
 <body>
 <div class="govuk-width-container">
     <div id="breadcrumbs">
-        <a th:href="@{/application/client/details/cancel}" class="govuk-back-link" th:text="#{site.cancelAndReturnToClientSearch}"></a>
+        <a th:href="@{/application/client/details/cancel(registrationId=${registrationId})}" class="govuk-back-link" th:text="#{site.cancelAndReturnToClientSearch}"></a>
     </div>
     <div id="main-content">
         <form action="#" th:action="@{/application/client/details/address}" th:object="${addressDetails}" method="post">
-            <div th:replace="~{partials/error-summary :: error-summary}"></div>
+            <input type="hidden" name="registrationId" th:value="${registrationId}">
+            <div th:replace="~{application/partials/address-fragments :: flowIdentity(${addressFlow})}"></div>
+            <div th:if="${addressSubmissionError == true}" class="govuk-error-summary" data-module="govuk-error-summary">
+                <div role="alert">
+                    <h2 class="govuk-error-summary__title" th:text="#{address.component.submission.errors.title}"></h2>
+                    <p class="govuk-body" th:text="#{address.component.submission.errors.instruction}"></p>
+                </div>
+            </div>
+            <th:block th:with="errorSummaryTargets=${componentEnabled == true
+                and addressDetails.vulnerableClient != true
+                and addressFlow != null and addressFlow.step.name() == 'CONFIRMED_ADDRESS'}
+                ? ${({'houseNameNumber': 'confirmed-address-errors',
+                    'addressLine1': 'confirmed-address-errors',
+                    'addressLine2': 'confirmed-address-errors',
+                    'cityTown': 'confirmed-address-errors',
+                    'county': 'confirmed-address-errors',
+                    'postcode': 'confirmed-address-errors',
+                    'country': 'confirmed-address-errors'})} : ${null}">
+                <div th:replace="~{partials/error-summary :: error-summary}"></div>
+            </th:block>
             <span class="govuk-caption-l" th:text="#{client.about}"></span>
             <h1 class="govuk-heading-l" th:text="#{client.address}"></h1>
             <p class="govuk-body-l" th:text="#{client.address.leadParagraph}"></p>
@@ -20,7 +39,7 @@
                 <div class="govuk-grid-column-two-thirds">
                     <div class="govuk-button-group">
                         <govuk:button type="submit" th:text="#{site.next}"/>
-                        <a th:href="@{/application/client/details/contact}" class="govuk-link" th:text="#{site.back}"></a>
+                        <a th:href="@{/application/client/details/contact(registrationId=${registrationId})}" class="govuk-link" th:text="#{site.back}"></a>
                     </div>
                 </div>
             </div>
