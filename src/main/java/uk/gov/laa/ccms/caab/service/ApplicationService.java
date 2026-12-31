@@ -1,5 +1,6 @@
 package uk.gov.laa.ccms.caab.service;
 
+import static uk.gov.laa.ccms.caab.constants.ApplicationConstants.APP_TYPE_EXCEPTIONAL_CASE_FUNDING;
 import static uk.gov.laa.ccms.caab.constants.ApplicationConstants.APP_TYPE_SUBSTANTIVE_DEVOLVED_POWERS;
 import static uk.gov.laa.ccms.caab.constants.ApplicationConstants.EMERGENCY_APPLICATION_TYPE_CODES;
 import static uk.gov.laa.ccms.caab.constants.ApplicationConstants.OPPONENT_TYPE_INDIVIDUAL;
@@ -2315,6 +2316,17 @@ public class ApplicationService {
    */
   public boolean isCategoryOfLawValid(ApplicationDetail application, UserDetail user) {
     String categoryOfLaw = application.getCategoryOfLaw().getId();
+
+    if (application.getApplicationType() != null
+        && APP_TYPE_EXCEPTIONAL_CASE_FUNDING.equalsIgnoreCase(
+            application.getApplicationType().getId())) {
+      return lookupService
+          .getCategoryOfLaw(categoryOfLaw)
+          .map(Optional::isPresent)
+          .blockOptional()
+          .orElse(false);
+    }
+
     ApplicationProviderDetails providerDetails = application.getProviderDetails();
     return soaApiClient
         .getContractDetails(

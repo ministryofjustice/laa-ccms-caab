@@ -23,6 +23,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static uk.gov.laa.ccms.caab.constants.ApplicationConstants.APP_TYPE_EMERGENCY;
+import static uk.gov.laa.ccms.caab.constants.ApplicationConstants.APP_TYPE_EXCEPTIONAL_CASE_FUNDING;
 import static uk.gov.laa.ccms.caab.constants.ApplicationConstants.APP_TYPE_SUBSTANTIVE;
 import static uk.gov.laa.ccms.caab.constants.ApplicationConstants.APP_TYPE_SUBSTANTIVE_DEVOLVED_POWERS;
 import static uk.gov.laa.ccms.caab.constants.ApplicationConstants.OPPONENT_TYPE_INDIVIDUAL;
@@ -3103,6 +3104,46 @@ class ApplicationServiceTest {
   @Nested
   @DisplayName("isCategoryOfLawValid")
   class IsCategoryOfLawValidTests {
+
+    @Test
+    @DisplayName("Should use the EBS category of law lookup for an ECF amendment")
+    void shouldUseEbsCategoryOfLawForEcfAmendment() {
+      String categoryOfLaw = "categoryOfLaw";
+      ApplicationDetail application =
+          new ApplicationDetail()
+              .amendment(true)
+              .applicationType(new ApplicationType().id(APP_TYPE_EXCEPTIONAL_CASE_FUNDING))
+              .categoryOfLaw(new StringDisplayValue().id(categoryOfLaw));
+
+      when(lookupService.getCategoryOfLaw(categoryOfLaw))
+          .thenReturn(
+              Mono.just(Optional.of(new CategoryOfLawLookupValueDetail().code(categoryOfLaw))));
+
+      boolean actual = applicationService.isCategoryOfLawValid(application, new UserDetail());
+
+      assertTrue(actual);
+      verify(lookupService).getCategoryOfLaw(categoryOfLaw);
+      verifyNoInteractions(soaApiClient);
+    }
+
+    @Test
+    @DisplayName("Should reject an ECF amendment category missing from EBS")
+    void shouldRejectEcfAmendmentCategoryMissingFromEbs() {
+      String categoryOfLaw = "categoryOfLaw";
+      ApplicationDetail application =
+          new ApplicationDetail()
+              .amendment(true)
+              .applicationType(new ApplicationType().id(APP_TYPE_EXCEPTIONAL_CASE_FUNDING))
+              .categoryOfLaw(new StringDisplayValue().id(categoryOfLaw));
+
+      when(lookupService.getCategoryOfLaw(categoryOfLaw)).thenReturn(Mono.just(Optional.empty()));
+
+      boolean actual = applicationService.isCategoryOfLawValid(application, new UserDetail());
+
+      assertFalse(actual);
+      verify(lookupService).getCategoryOfLaw(categoryOfLaw);
+      verifyNoInteractions(soaApiClient);
+    }
 
     @Test
     @DisplayName(
